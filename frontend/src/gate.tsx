@@ -176,7 +176,7 @@ function Setup({ onDone }: { onDone: () => Promise<void> }) {
         </form>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); create(); }}>
-          <div><h1>{t("Create the administrator account")}</h1><p className="muted">{t("The first account has all permissions.")}</p></div>
+          <div><h1>{t("Create the administrator account")}</h1></div>
           {err && <div className="note bad" role="alert">{err}</div>}
           <div className="cols" style={{ gridTemplateColumns: "1fr 1fr", gap: 12 }}><Field label={t("Your name")}><input {...bind("display_name")} autoComplete="name" autoFocus maxLength={120} /></Field><Field label={t("Username")}><input {...bind("username")} required autoCapitalize="none" spellCheck={false} autoComplete="username" pattern="[A-Za-z0-9._@\-]{2,64}" title={t("Letters without accents, digits and . _ @ -")} /></Field></div>
           <Field label={t("Password")}><PasswordInput id="su-pw" autoComplete="new-password" readOnly={DEMO} value={f.password} onChange={(password) => set({ ...f, password })} onFocusChange={setShut} /></Field>
@@ -220,7 +220,7 @@ export function Enroll({ me, reload }: { me: Me; reload: () => Promise<void> }) 
       <Frame foot={foot} at="totp" dir={dir} locked={open} busy={busy} jolt={jolt}>
         {steps}
         <button className="btn quiet back" onClick={() => { setTotp(null); setCode(""); setDir("back"); }}><ArrowLeft size={18} />{t("Back")}</button>
-        <div><h1>{t("Connect your app")}</h1><p className="muted">{t("Scan the QR code with your authenticator app.")}</p></div>
+        <div><h1>{t("Connect your app")}</h1></div>
         <div className="row" style={{ flexWrap: "nowrap", alignItems: "flex-start", gap: 18 }}><img className="qr" src={totp.qr} alt={t("QR code for the authenticator app")} /><div className="grow small"><span className="muted">{t("Or enter this key manually:")}</span><div style={{ overflowWrap: "anywhere", userSelect: "all", marginTop: 6, fontFamily: "var(--mono)" }}>{totp.secret.match(/.{1,4}/g)?.join(" ")}</div></div></div>
         <form onSubmit={(e) => { e.preventDefault(); confirm(code); }}><CodeInput label={t("Code from the app")} value={code} onChange={setCode} onFull={confirm} /><button className="btn primary wide" disabled={busy}>{t("Confirm")}</button></form>
       </Frame>

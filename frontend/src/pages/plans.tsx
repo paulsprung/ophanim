@@ -87,7 +87,6 @@ export default function PlansPage() {
         {data!.length > 1 && <div className="seg" role="group" aria-label={t("Site plans")} style={{ justifySelf: "start" }}>{data!.map((x, i) => <button type="button" key={x.id} aria-pressed={x.id === p.id} onClick={() => choose(i)}>{x.name}</button>)}</div>}
         <div className="stack tight">
           <PlanView plan={p} cams={cams} selected={sel} onPick={setSel} onMove={(c, x, y) => patch(c, { x, y })} />
-          {!!p.markers.length && <p className="muted small">{t("Drag a camera to move it. Click it to set direction and field of view.")}</p>}
         </div>
         <div className="cols plan-fields">
           <Field label={t("Plan name")}><input id="plan-name" className="input" required maxLength={120} value={p.name} onChange={(e) => setP({ ...p, name: e.target.value })} /></Field>

@@ -158,7 +158,7 @@ function PushPanel() {
     <div className="settings">
       <Row label={t("Push on this device")} hint={!ok ? t("This browser does not support push. On iPhone, add the page to the home screen first.")
         : why ? <span className="line warn">{why}{why === certText && <> <a href={`http://${location.host}/ophanim-root.crt`}>{t("Download certificate")}</a></>}</span>
-        : t("On iPhone, add the page to the home screen first.")}>
+        : undefined}>
         <input type="checkbox" className="switch" role="switch" checked={!!sub} disabled={busy || !ok || !!why} onChange={(e) => (e.target.checked ? enable() : disable())} />
       </Row>
       {sub && <Row as="div" label={t("Test message")}><button className="btn" disabled={busy} onClick={() => run(async () => { await api("/push/test", "POST"); toast(t("Test message sent.")); })}>{t("Send test")}</button></Row>}

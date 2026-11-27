@@ -74,7 +74,7 @@ function UserDialog({ u, groups, onClose, onSaved }: { u: UserRow; groups: Group
           <Row label={t("Username")}><input className="input" required pattern="[A-Za-z0-9._@\-]{2,64}" autoCapitalize="none" title={t("Letters without accents, digits and . _ @ -")} value={f.username} onChange={(e) => set({ ...f, username: e.target.value })} /></Row>
           <Row label={t("Email for alarms")}><input className="input" type="email" value={f.email} onChange={(e) => set({ ...f, email: e.target.value })} /></Row>
           <Row label={t("Role")} hint={ROLE_HINT[f.role]}><Select label={t("Role")} value={f.role} onChange={(v) => set({ ...f, role: v as UserRow["role"] })} options={Object.entries(ROLE).map(([k, v]) => ({ value: k, label: v }))} /></Row>
-          <Row label={t("Account expires")} hint={t("Leave empty for no end date.")}><DateTime label={t("Account expires")} clearable emptyTime="23:59:59" value={f.expires_at ? toLocalInput(f.expires_at).slice(0, 16) : ""} onChange={(v) => set({ ...f, expires_at: v ? fromLocalInput(v) : null })} /></Row>
+          <Row label={t("Account expires")}><DateTime label={t("Account expires")} clearable emptyTime="23:59:59" value={f.expires_at ? toLocalInput(f.expires_at).slice(0, 16) : ""} onChange={(v) => set({ ...f, expires_at: v ? fromLocalInput(v) : null })} /></Row>
           <Row label={t("Active")} hint={t("Disabling ends all sessions immediately.")}><input type="checkbox" className="switch" role="switch" checked={f.enabled} disabled={self} onChange={(e) => set({ ...f, enabled: e.target.checked })} /></Row>
         </div>
         {f.role !== "admin" && <>
@@ -104,7 +104,7 @@ function UserDialog({ u, groups, onClose, onSaved }: { u: UserRow; groups: Group
         {!!u.id && !self && <>
           <h3 className="dlg-group">{t("Reset sign-in")}</h3>
           <div className="settings">
-            <Row as="div" label={t("New password")} hint={t("Creates a one-time link.")}><button type="button" className="btn" onClick={() => run(async () => { const r = await api(`/users/${u.id}/reset`, "POST"); onSaved(r.invite); })}>{t("Create link")}</button></Row>
+            <Row as="div" label={t("New password")}><button type="button" className="btn" onClick={() => run(async () => { const r = await api(`/users/${u.id}/reset`, "POST"); onSaved(r.invite); })}>{t("Create link")}</button></Row>
             <Row as="div" label={t("Second factor")} hint={t("Removes the authenticator app and passkeys. Verify the person's identity first.")}><button type="button" className="btn" disabled={!u.totp && !u.passkeys} onClick={async () => (await ask(t("Reset second factor?"), t("This removes the authenticator app and all passkeys and ends all sessions. Verify the person's identity first."), t("Reset"))) && run(async () => { await api(`/users/${u.id}/reset-2fa`, "POST"); toast(t("Second factor reset.")); onSaved(); })}>{t("Reset")}</button></Row>
           </div>
         </>}

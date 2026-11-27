@@ -45,7 +45,6 @@ const de: Record<string, string> = {
   "Letters without accents, digits and . _ @ -": "Buchstaben ohne Umlaute, Ziffern und . _ @ -",
   "Email for alarms": "E-Mail für Alarme",
   "Account expires": "Zugang endet",
-  "Leave empty for no end date.": "Leer lassen für unbefristet.",
   "Disabling ends all sessions immediately.": "Sperren beendet alle Sitzungen sofort.",
   "No camera groups yet": "Noch keine Kameragruppe",
   "Access is granted per group. Create one first.": "Freigaben gelten je Gruppe. Lege zuerst eine an.",
@@ -63,7 +62,6 @@ const de: Record<string, string> = {
   "Grant access to a group": "Gruppe freigeben",
   "Reset sign-in": "Zugang zurücksetzen",
   "New password": "Neues Passwort",
-  "Creates a one-time link.": "Erzeugt einen Einmal-Link.",
   "Create link": "Link erzeugen",
   "Removes the authenticator app and passkeys. Verify the person's identity first.": "Entfernt App und Passkeys. Vorher die Identität prüfen.",
   "Reset second factor?": "Zweiten Faktor zurücksetzen?",
@@ -85,7 +83,6 @@ const de: Record<string, string> = {
   "Alarm rules": "Alarmregeln",
   "Add rule": "Regel anlegen",
   "No rules yet": "Noch keine Regel",
-  "A rule decides who gets notified about which event.": "Eine Regel legt fest, wer bei welchem Ereignis benachrichtigt wird.",
   "Add first rule": "Erste Regel anlegen",
   "Rule": "Regel",
   "Trigger": "Auslöser",
@@ -126,7 +123,6 @@ const de: Record<string, string> = {
 
   // Lagepläne
   "Plan added. Now place the cameras.": "Plan angelegt. Platziere jetzt die Kameras.",
-  "Drag a camera to move it. Click it to set direction and field of view.": "Ziehe eine Kamera, um sie zu verschieben. Klicke sie an, um Blickrichtung und Blickwinkel einzustellen.",
   "Optional. Without a name, the file name is used.": "Optional. Ohne Namen gilt der Dateiname.",
   "Share of the plan width.": "Anteil an der Planbreite.",
   "Discard changes?": "Änderungen verwerfen?",

@@ -22,7 +22,7 @@ export default function AiPage() {
   return (
     <div className="page-in narrow">
       <div className="page-head"><h1>{t("AI access")}</h1><button className="btn primary" onClick={() => { set({ name: "", scopes: ["read"], nets: "", days: 90 }); setToken(""); setAdd(true); }}><Plus size={18} />{t("Create key")}</button></div>
-      <Section title={t("Access")} about={t("Local AI applications query Ophanim over MCP. Every call is recorded in the audit log. Deleting, exporting and user management are blocked.")}>
+      <Section title={t("Access")} about={t("Every call is recorded in the audit log. Deleting, exporting and user management are blocked.")}>
       <div className="settings"><label className="setting"><div>{t("MCP access")}<small>{t("When off, all keys are rejected.")}</small></div>
         <input id="mcp-on" type="checkbox" role="switch" className="switch" checked={data.enabled} onChange={(e) => run(async () => { await api("/settings", "PUT", { mcp_enabled: e.target.checked }); await reload(); toast(e.target.checked ? t("AI access is on.") : t("AI access is off.")); })} /></label></div>
       </Section>
@@ -34,7 +34,7 @@ export default function AiPage() {
             <td className="num nowrap">{!tok.expires_at ? t("Unlimited") : tok.expires_at < Date.now() / 1000 ? <span className="tag red">{t("Expired")}</span> : fDay(tok.expires_at)}</td>
             <td><div className="row end"><button className="btn quiet danger" onClick={async () => (await ask(t("Delete key?"), t("“{name}” loses access immediately.", { name: tok.name }), t("Delete key"))) && run(async () => { await api(`/mcp/tokens/${tok.id}`, "DELETE"); await reload(); })}>{t("Delete")}</button></div></td></tr>))}</tbody></table></div>)}
       </Section>
-      <Section title={t("Connect")} about={t("Streamable HTTP with the key as a bearer token. The application must trust this server's certificate.")} action={<button className="btn" onClick={() => copy(config, t("Configuration copied."))}><Copy size={16} />{t("Copy")}</button>}>
+      <Section title={t("Connect")} about={t("Streamable HTTP with the key as a bearer token.")} action={<button className="btn" onClick={() => copy(config, t("Configuration copied."))}><Copy size={16} />{t("Copy")}</button>}>
         <pre className="code">{config}</pre>
         <div className="certnote">
           <p>{t("If Ophanim uses its own certificate, install the root certificate on the computer running the AI, or point the application at the file:")} <a href={rootCert} download>ophanim-root.crt</a></p>

@@ -105,7 +105,7 @@ export default function AuditPage() {
         <Field label={t("To")}><DateTime label={t("To")} clearable placeholder={t("Until now")} emptyTime="23:59:59" value={f.to} onChange={(v) => set({ ...f, to: v })} /></Field>
       </div></Section>
       <Section flush>
-      {rows && !rows.length ? <Empty title={t("No entries found")}>{filtered && <><p>{t("Change or clear the filters.")}</p><button className="btn" onClick={() => set({ user: "", action: "", from: "", to: "" })}>{t("Clear filters")}</button></>}</Empty> : <div className="scroll-x"><table className="list audit"><thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th className="opt">{t("Details")}</th></tr></thead><tbody>{rows?.map((r) => (
+      {rows && !rows.length ? <Empty title={t("No entries found")}>{filtered && <button className="btn" onClick={() => set({ user: "", action: "", from: "", to: "" })}>{t("Clear filters")}</button>}</Empty> : <div className="scroll-x"><table className="list audit"><thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th className="opt">{t("Details")}</th></tr></thead><tbody>{rows?.map((r) => (
         <tr key={r.id}><td className="num nowrap">{fDateTime(r.ts)}</td><td className="nowrap">{who(r.user)}<div className="muted small">{r.ip}</div></td><td>{A[r.action] ?? r.action}</td><td>{target(r)}</td><td className="opt detail">{detail(r, cams)}</td></tr>))}</tbody></table></div>}
       </Section>
       {more && rows && <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => load(rows.at(-1)!.id)}>{t("Load older")}</button></div>}

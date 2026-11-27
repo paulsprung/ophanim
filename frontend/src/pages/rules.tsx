@@ -20,7 +20,7 @@ export default function RulesPage() {
     <div className="page-in">
       <div className="page-head"><h1>{t("Alarm rules")}</h1><button className="btn primary" onClick={() => setEdit(blank)}><Plus size={18} />{t("Add rule")}</button></div>
       <Section flush>
-      {data && !data.length && <Empty title={t("No rules yet")}><p>{t("A rule decides who gets notified about which event.")}</p><button className="btn primary" onClick={() => setEdit(blank)}><Plus size={18} />{t("Add first rule")}</button></Empty>}
+      {data && !data.length && <Empty title={t("No rules yet")}><button className="btn primary" onClick={() => setEdit(blank)}><Plus size={18} />{t("Add first rule")}</button></Empty>}
       {!!data?.length && <div className="scroll-x"><table className="list"><thead><tr><th>{t("Rule")}</th><th>{t("Trigger")}</th><th className="opt">{t("Cameras")}</th><th>{t("Actions")}</th></tr></thead><tbody>{data.map((r) => (
         <tr key={r.id} className="click" tabIndex={0} onClick={() => setEdit(r)} onKeyDown={(e) => e.key === "Enter" && setEdit(r)}>
           <td><b>{r.name}</b><div className="row" style={{ gap: 4 }}>{!r.enabled && <span className="tag">{t("Off")}</span>}{r.only_armed && <span className="tag blue">{t("Only when armed")}</span>}</div></td>

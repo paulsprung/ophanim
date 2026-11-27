@@ -177,7 +177,7 @@ export function Desk() {
             <Jump key={`${live}${seekTick}`} at={time()} onSeek={seek} />
             <Seg label={t("Timeline")} value={SPANS.find((s) => Math.abs(s.value - span) < 1)?.value ?? 0} options={SPANS} onChange={setSpan} />
           </>}
-          {canAny("arm") && <button className={`btn quiet icon ${me.armed ? "on" : ""}`} aria-pressed={me.armed} aria-label={me.armed ? t("System is armed") : t("System is disarmed")} title={me.armed ? t("Armed. Click to disarm") : t("Disarmed. Click to arm")} onClick={async () => { try { await api("/arm", "POST", { armed: !me.armed }); await reloadMe(); toast(me.armed ? t("Alarm system disarmed.") : t("Alarm system armed.")); } catch (e) { toastError(e); } }}>{me.armed ? <Shield size={19} /> : <ShieldOff size={19} />}</button>}
+          {canAny("arm") && <button className={`btn quiet icon ${me.armed ? "on" : ""}`} aria-pressed={me.armed} aria-label={me.armed ? t("System is armed") : t("System is disarmed")} title={me.armed ? t("System is armed") : t("System is disarmed")} onClick={async () => { try { await api("/arm", "POST", { armed: !me.armed }); await reloadMe(); toast(me.armed ? t("Alarm system disarmed.") : t("Alarm system armed.")); } catch (e) { toastError(e); } }}>{me.armed ? <Shield size={19} /> : <ShieldOff size={19} />}</button>}
           {/* Seltenes steht im Menü, damit die Leiste auch bei 1280 Pixeln in eine Zeile passt. */}
           <More items={[
             one && canPlay && can(one.id, "review") && { label: t("Add bookmark"), icon: <BookmarkPlus size={17} />, run: () => setMark(time()) },
@@ -216,7 +216,7 @@ function Tree({ usable, groups, view, single, active, onView, onCam, onEdit }: {
       {groups.map((g) => { const list = usable.filter((c) => g.camera_ids.includes(c.id) && match(c)); return !!list.length && <div className="tree-g" key={g.id}><button className="head" aria-pressed={!single && view === `g:${g.id}`} onClick={() => onView(`g:${g.id}`)}><span className="ell">{g.name}</span></button>{list.map(row)}</div>; })}
       {!!rest.filter(match).length && <div className="tree-g">{!!groups.length && <button className="head" onClick={() => onView("all")}><span className="ell">{t("No group")}</span></button>}{rest.filter(match).map(row)}</div>}
       <div className="tree-g foot">
-        {me.layouts.map((l) => <div key={l.name} style={{ display: "flex" }}><button aria-pressed={!single && view === `l:${l.name}`} onClick={() => onView(`l:${l.name}`)} onDoubleClick={() => onEdit(l)} title={t("Double-click to edit")}><span className="ell">{l.name}</span></button></div>)}
+        {me.layouts.map((l) => <div key={l.name} style={{ display: "flex" }}><button aria-pressed={!single && view === `l:${l.name}`} onClick={() => onView(`l:${l.name}`)} onDoubleClick={() => onEdit(l)}><span className="ell">{l.name}</span></button></div>)}
         <button className="head" onClick={() => onEdit(me.layouts.find((l) => view === `l:${l.name}`) ?? "new")}><Plus size={16} /><span className="ell">{view.startsWith("l:") ? t("Edit view") : t("Custom view")}</span></button>
       </div>
     </aside>
@@ -303,7 +303,7 @@ function LayoutDialog({ current, onClose, onSaved, cams }: { current?: Layout; o
       <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await save([...me.layouts.filter((x) => x.name !== (current?.name ?? l.name)), l]); onSaved(l.name); }); }}>
         <div className="cols"><Field label={t("Name")}><input id="lay-name" className="input" required maxLength={40} value={l.name} onChange={(e) => set({ ...l, name: e.target.value })} /></Field>
           <Field label={t("Columns")}><Select id="lay-cols" label={t("Columns")} value={l.cols} onChange={(v) => set({ ...l, cols: v })} options={[{ value: 0, label: t("Automatic") }, ...[1, 2, 3, 4, 5, 6].map((n) => ({ value: n, label: String(n) }))]} /></Field></div>
-        <Check checked={!!l.fill} onChange={(v) => set({ ...l, fill: v })} label={t("Fill tiles completely")} hint={t("No black bars.")} />
+        <Check checked={!!l.fill} onChange={(v) => set({ ...l, fill: v })} label={t("Fill tiles completely")} />
         <div className="stack tight"><span className="legend">{t("Camera order")}</span>
           {l.cameras.map((id, i) => { const c = cams.find((x) => x.id === id); return c && (
             <div className="row" key={id} style={{ flexWrap: "nowrap" }}><span className="grow">{c.name}</span>
