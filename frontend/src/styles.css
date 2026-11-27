@@ -515,7 +515,12 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .setting small .cmd { display: block; margin-top: 6px; font: 13px/1.5 var(--mono); color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); padding: 6px 10px; overflow-x: auto; white-space: pre; user-select: all; }
 /* Updates: eine Zeile mit Symbol, Name, Version und Build, darunter der Stand, rechts die Knöpfe */
 .upcard { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
-.upicon { flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--r3); background: color-mix(in srgb, var(--beryl) 15%, transparent); color: var(--beryl); }
+.upicon { --tone: var(--ink-2); flex: none; width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--r3); background: color-mix(in srgb, var(--tone) 15%, transparent); color: var(--tone); transition: background-color 0.2s, color 0.2s; }
+.upicon.ok, .upicon.busy { --tone: var(--beryl); }
+.upicon.new, .upicon.warn { --tone: var(--amber); }
+.upicon.busy svg { animation: up-spin 1.4s linear infinite; }
+@keyframes up-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .upicon.busy svg { animation: none; } }
 .upmain { flex: 1 1 220px; min-width: 0; display: grid; gap: 3px; }
 .uptitle { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 17px; line-height: 1.3; }
 .uptitle b { font-weight: 700; }
@@ -525,6 +530,16 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .upsub .warn { color: var(--amber); }
 .upactions { margin-left: auto; flex-wrap: nowrap; }
 @media (max-width: 560px) { .upactions { margin-left: 54px; flex-wrap: wrap; } }
+/* Letztes Update: eine Zeile wie eine Quittung, das Log dahinter zum Aufklappen */
+.uplast { display: flex; align-items: flex-start; gap: 12px; }
+.uplast-mark { flex: none; width: 24px; height: 24px; margin-top: 1px; display: grid; place-items: center; border-radius: 50%; background: color-mix(in srgb, var(--beryl) 15%, transparent); color: var(--beryl); }
+.uplast.bad .uplast-mark { background: color-mix(in srgb, var(--red) 15%, transparent); color: var(--red); }
+.uplast-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.uplast-text > span { font-weight: 600; }
+.uplast.bad .uplast-text > span { color: var(--red); }
+.uplog-toggle { flex: none; margin: -6px -8px 0 0; color: var(--ink-2); font-size: 14px; min-height: 32px; padding: 0 10px; }
+.uplog-toggle svg { transition: transform 0.18s var(--ease); }
+.uplog-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .changes { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
 .changes li { display: flex; justify-content: space-between; gap: 16px; font-size: 15px; }
 .changes li span { min-width: 0; overflow-wrap: anywhere; }
@@ -536,8 +551,8 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .upsteps li.now { border-top-color: var(--act); color: var(--ink); font-weight: 600; animation: up-now 1.6s ease-in-out infinite; }
 @keyframes up-now { 50% { border-top-color: var(--line); } }
 @media (prefers-reduced-motion: reduce) { .upsteps li.now { animation: none; } }
-.uplog summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
-.uplog pre { margin: 8px 0 0; max-height: 260px; overflow: auto; font: 12.5px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.setting:has(+ .setting > .uplog) { border-bottom: 0; padding-bottom: 4px; }
+.uplog { margin: 0; max-height: 260px; overflow: auto; font: 12.5px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .certnote { display: grid; gap: 8px; margin-top: 14px; }
 .certnote p { margin: 0; color: var(--ink-2); font-size: 15px; max-width: 70ch; }
 .bars { display: flex; align-items: flex-end; gap: 2px; height: 46px; }

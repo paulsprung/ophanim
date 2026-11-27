@@ -1,11 +1,11 @@
-import { Download } from "lucide-react";
+import { Check, ChevronDown, Download, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, fDate, fDuration, fTime, getTz } from "../api";
 import { locale, plural, t } from "../i18n";
 import { ask, Row, Section, toast, useBusy, useLoad } from "../ui";
 
 interface Commit { commit: string; committed_at: number; subject: string }
-interface Result { finished_at: number; status: "ok" | "error"; reason: string; stage: string; rolled_back: 0 | 1 | 2; from_version: string; version: string; backup: string }
+interface Result { finished_at: number; status: "ok" | "error"; reason: string; stage: string; rolled_back: 0 | 1 | 2; from_version: string; version: string; from_commit?: string; commit?: string; backup: string }
 export interface UpdateStatus {
   version: string; agent_installed: boolean; running: boolean; pending: boolean; stage: string; started_at: number | null; checking: boolean;
   available: { checked_at: number | null; behind: number; latest: string; commits: Commit[]; error: string; detail: string };
@@ -36,6 +36,14 @@ const ago = (ts: number, now: number) => {
 };
 const buildDay = (ts: number) => new Intl.DateTimeFormat(locale(), { timeZone: getTz(), day: "numeric", month: "short" }).format(ts * 1000);
 
+/** Was das letzte Update gemacht hat. Gleiche Version heißt nicht gleicher Stand: Dann zählt der Build. */
+const lastTitle = (r: Result) => {
+  if (r.status === "error") return `${t("The update did not work.")} ${reasonText(r.reason)}`;
+  if (r.from_version && r.from_version !== r.version) return t("Updated from {from} to {to}", { from: r.from_version, to: r.version });
+  if (r.commit && r.from_commit !== r.commit) return t("Updated to build {commit}", { commit: r.commit.slice(0, 7) });
+  return t("Rebuilt version {version}", { version: r.version });
+};
+
 const CONNECT = "sudo /opt/ophanim/update.sh --connect https://github.com/OWNER/NAME";
 
 /** Updates per Knopfdruck. update.sh läuft auf dem Server, die Seite zeigt nur, wie weit es ist. */
@@ -43,11 +51,14 @@ export default function UpdatesSection() {
   const [fast, setFast] = useState(false);
   const { data: u, error, reload } = useLoad<UpdateStatus>("/system/update", fast ? 2000 : 15000);
   const [busy, run] = useBusy();
+  const [logOpen, setLogOpen] = useState<boolean | null>(null);
   const loaded = useRef<string | null>(null);
   const active = !!u && (u.running || u.pending);
   // Während eines Updates öfter fragen. Ist die App gerade weg (Neustart), ebenfalls.
   useEffect(() => { setFast(active || (!!error && fast)); }, [active, error]);
   useEffect(() => { if (u && !loaded.current) loaded.current = u.version; }, [u]);
+  // Ein neues Update zeigt sein Log wieder von selbst.
+  useEffect(() => { if (active) setLogOpen(null); }, [active]);
   if (!u) return null;
 
   const a = u.available;
@@ -75,9 +86,14 @@ export default function UpdatesSection() {
   if (u.checking) sub = t("Checking for a new version …");
   if (active) sub = a.latest && a.latest !== u.version ? t("Updating to version {version}.", { version: a.latest }) : t("Update is running.");
   const ready = u.agent_installed && a.error !== "not_connected" && !active;
+  // Das Symbol links ist das eine Signal für den Zustand: aktuell, neue Version, läuft, Problem.
+  const state = active || restarting ? "busy" : !u.agent_installed || a.error ? "warn" : a.behind ? "new" : a.checked_at ? "ok" : "idle";
+  const StateIcon = { busy: RefreshCw, warn: TriangleAlert, new: Download, ok: Check, idle: Download }[state];
 
   const last = u.last;
   const showLast = last && !active && u.server_time - last.finished_at < 7 * 86400;
+  // Das Log bleibt zu, außer während eines Updates und nach einem Fehler.
+  const showLog = logOpen ?? (active || last?.status === "error");
   const at = STAGES.indexOf(u.stage as (typeof STAGES)[number]);
 
   return (
@@ -85,7 +101,7 @@ export default function UpdatesSection() {
       <div className="settings">
         <div className="setting wide">
           <div className="upcard">
-            <span className="upicon" aria-hidden="true"><Download size={20} /></span>
+            <span className={`upicon ${state}`} aria-hidden="true"><StateIcon size={20} /></span>
             <div className="upmain">
               <div className="uptitle">
                 <b>Ophanim</b> <span className="upver">v{u.version}</span>
@@ -134,25 +150,30 @@ export default function UpdatesSection() {
 
         {showLast && !newer && (
           <div className="setting wide">
-            <div>
-              {last.status === "ok"
-                ? t("Updated from {from} to {to}, {when}.", { from: last.from_version, to: last.version, when: `${fDate(last.finished_at)} ${fTime(last.finished_at, false)}` })
-                : <span className="line bad">{t("The update on {when} did not work.", { when: `${fDate(last.finished_at)} ${fTime(last.finished_at, false)}` })} {reasonText(last.reason)}</span>}
-              {last.status === "error" && <small>
-                {last.rolled_back === 1 ? t("Ophanim went back to version {version} and runs as before.", { version: last.from_version })
-                  : last.rolled_back === 2 ? <span className="line bad">{t("Version {version} did not start again either. Check the server: docker compose logs app", { version: last.from_version })}</span>
-                  : t("Nothing was changed. Ophanim runs version {version}.", { version: last.version })}
-              </small>}
-              {last.backup && <small>{t("Backup before the update: {name}", { name: last.backup })}</small>}
+            <div className={`uplast ${last.status === "ok" ? "ok" : "bad"}`}>
+              <span className="uplast-mark" aria-hidden="true">{last.status === "ok" ? <Check size={16} /> : <TriangleAlert size={16} />}</span>
+              <div className="uplast-text">
+                <span>{lastTitle(last)}</span>
+                {last.status === "error" && <small>
+                  {last.rolled_back === 1 ? t("Ophanim went back to version {version} and runs as before.", { version: last.from_version })
+                    : last.rolled_back === 2 ? <span className="line bad">{t("Version {version} did not start again either. Check the server: docker compose logs app", { version: last.from_version })}</span>
+                    : t("Nothing was changed. Ophanim runs version {version}.", { version: last.version })}
+                </small>}
+                <small>{[`${fDate(last.finished_at)} ${fTime(last.finished_at, false)}`, last.backup && t("backup {name}", { name: last.backup })].filter(Boolean).join(" · ")}</small>
+              </div>
+              {u.log.length > 0 && (
+                <button type="button" className="btn quiet uplog-toggle" aria-expanded={showLog} aria-controls="uplog" onClick={() => setLogOpen(!showLog)}>
+                  {showLog ? t("Hide log") : t("Show log")}<ChevronDown size={16} />
+                </button>
+              )}
             </div>
           </div>
         )}
 
-        {u.log.length > 0 && (active || showLast) && (
-          <details className="setting wide uplog" open={active || last?.status === "error"}>
-            <summary>{t("Log")}</summary>
-            <pre>{u.log.slice(active ? -14 : -40).join("\n")}</pre>
-          </details>
+        {u.log.length > 0 && showLog && (active || showLast) && (
+          <div className="setting wide">
+            <pre id="uplog" className="uplog">{u.log.slice(active ? -14 : -40).join("\n")}</pre>
+          </div>
         )}
       </div>
     </Section>
