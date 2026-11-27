@@ -417,7 +417,14 @@ class ReolinkLink:
         await self._require().set_siren(self.ch, on, max(1, seconds // 5) if seconds else None)
 
     async def spotlight(self, on: bool) -> None:
-        await self._require().set_spotlight(self.ch, on)
+        # Zuerst nur ein- oder ausschalten, wie die Reolink-App. set_spotlight stellt zusätzlich Zeitplan und Modus 3 ein,
+        # das lehnen manche Kameras ab (E1 Outdoor Pro: SetWhiteLed -13, "set config failed").
+        h = self._require()
+        try:
+            await h.set_whiteled(self.ch, state=on)
+        except ReolinkError as e:
+            log.info("Spotlight: switching alone was refused (%s), trying with schedule and mode", e)
+            await h.set_spotlight(self.ch, on)
 
     async def reboot(self) -> None:
         await self._require().reboot(self.ch)
