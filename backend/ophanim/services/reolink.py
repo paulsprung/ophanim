@@ -124,7 +124,7 @@ def _osd_options(h: Host, ch: int) -> list:
 CONTROLS: list[Control] = [
     # Verfolgung
     Control("auto_track", "Tracking", "Auto-tracking", "switch", _sup("auto_track"), lambda h, c: h.auto_track_enabled(c),
-            lambda h, c, v: h.set_auto_tracking(c, enable=v), hint="The camera follows detected people, vehicles and animals."),
+            lambda h, c, v: h.set_auto_tracking(c, enable=v)),
     Control("auto_track_method", "Tracking", "Method", "select", _sup("auto_track_method"), lambda h, c: h.auto_track_method(c),
             lambda h, c, v: h.set_auto_tracking(c, method=v), options=_enum(TrackMethodEnum)),
     Control("auto_track_disappear", "Tracking", "Return after target is lost", "range", _sup("auto_track_disappear_time"),
@@ -208,7 +208,7 @@ CONTROLS: list[Control] = [
     Control("sd_recording", "Privacy and storage", "Also record to SD card", "switch", _sup("recording"),
             lambda h, c: h.recording_enabled(c), lambda h, c, v: h.set_recording(c, v)),
     Control("cloud_push", "Privacy and storage", "Push via Reolink cloud", "switch", _sup("push"), lambda h, c: h.push_enabled(c),
-            lambda h, c, v: h.set_push(c, v), hint="Not needed, Ophanim sends its own notifications. Recommended: off."),
+            lambda h, c, v: h.set_push(c, v), hint="Not needed, Ophanim sends its own notifications."),
     Control("cam_email", "Privacy and storage", "Email from the camera", "switch", _sup("email"), lambda h, c: h.email_enabled(c),
             lambda h, c, v: h.set_email(c, v)),
     Control("cam_ftp", "Privacy and storage", "FTP upload from the camera", "switch", _sup("ftp"), lambda h, c: h.ftp_enabled(c),

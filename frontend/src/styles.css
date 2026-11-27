@@ -904,6 +904,22 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin-right: 4p
 .results-head .area-pick { justify-items: end; }
 .results-head .area-pick small { padding: 0 14px 0 0; }
 
+/* Bedienpult statt Web-Karten: Kästen mit Kopfleiste, engere Zeilen, kleinere Rundung.
+   Die Kopfleiste trennt Titel und Inhalt wie in einer Konsole, statt dass jeder Kasten wie eine eigene Karte schwebt. */
+.panel { border-radius: var(--r2); }
+.panel-head { padding: 11px 20px 10px; min-height: 0; border-bottom: 1px solid var(--line); }
+.panel-head h2 { font-size: 15px; font-weight: 650; letter-spacing: 0; }
+.panel-head p { font-size: 13px; margin-top: 1px; }
+.panel-head + .panel-body { padding-top: 4px; }
+.panel.flush .panel-head + .panel-body { padding-top: 0; }
+.panel-body { padding-bottom: 12px; }
+.setting { padding: 9px 0; }
+.setting small, .field small { font-size: 13px; }
+.page-in.narrow { gap: 14px; }
+.page-in.narrow h1, .admin h1 { font-size: 24px; }
+.tab-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; margin-left: 6px; border-radius: 9px; background: var(--amber); color: var(--bg); font-size: 12px; font-weight: 700; vertical-align: 1px; }
+.tabs button .lamp { margin-left: 7px; vertical-align: 1px; }
+
 /* ---- Release polish C: alarms, users, AI, audit, system, alerts ---- */
 /* Fokusring einer Tabellenzeile innen, sonst schneidet .scroll-x ihn ab. */
 table.list tr.click:focus-visible { outline-offset: -2px; }
@@ -914,7 +930,7 @@ table.list tr.click:focus-visible { outline-offset: -2px; }
 code.hint { font: 500 13px/1.3 var(--mono); color: var(--ink-2); }
 table.list.audit td.detail { overflow-wrap: anywhere; min-width: 12ch; }
 /* Rechte der KI-Schlüssel dürfen umbrechen, damit "Löschen" bei 1100 px sichtbar bleibt. */
-table.list.keys .chips .tag { white-space: normal; }
+table.list.tokens .chips .tag { white-space: normal; }
 /* Speicher: Legende mit Farbfeldern wie im Balken. */
 .meter i.other { background: var(--rec); }
 .legend-line { display: flex; flex-wrap: wrap; gap: 4px 16px; }

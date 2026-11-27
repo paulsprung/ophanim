@@ -59,7 +59,7 @@ const POS: Record<number, [number, number, number]> = SITE ? { 1: [-0.9, 0.1, 1.
 const ctl: Record<number, any[]> = {};
 const OSD_POS = [{ value: "Off", label: t("Off") }, { value: "Upper Left", label: t("Top left") }, { value: "Top Center", label: t("Top center") }, { value: "Upper Right", label: t("Top right") }, { value: "Lower Left", label: t("Bottom left") }, { value: "Bottom Center", label: t("Bottom center") }, { value: "Lower Right", label: t("Bottom right") }];
 const controls = (id: number) => (ctl[id] ??= [
-  { key: "auto_track", section: t("Tracking"), group: "tracking", label: t("Auto-tracking"), kind: "switch", value: ptz(id).track, hint: t("The camera follows detected people, vehicles and animals.") },
+  { key: "auto_track", section: t("Tracking"), group: "tracking", label: t("Auto-tracking"), kind: "switch", value: ptz(id).track, hint: "" },
   { key: "guard", section: t("Tracking"), group: "tracking", label: t("Return to home position"), kind: "switch", value: true, hint: "" },
   { key: "guard_time", section: t("Tracking"), group: "tracking", label: t("Return after"), kind: "range", value: 60, min: 10, max: 300, unit: " s", hint: "" },
   { key: "spotlight_mode", section: t("Light and alarm"), group: "light-and-alarm", label: t("Spotlight mode"), kind: "select", value: 1, hint: "", options: [{ value: 0, label: t("Off") }, { value: 1, label: t("Automatic") }, { value: 2, label: t("On at night") }] },
@@ -76,7 +76,7 @@ const controls = (id: number) => (ctl[id] ??= [
   { key: "osd_date", section: t("Overlay"), group: "overlay", label: t("Date format"), kind: "select", value: "DD/MM/YYYY", hint: "", options: [{ value: "DD/MM/YYYY", label: "27/11/2026" }, { value: "YYYY/MM/DD", label: "2026/11/27" }, { value: "MM/DD/YYYY", label: "11/27/2026" }] },
   { key: "privacy_mode", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Privacy mode"), kind: "switch", value: false, hint: t("The camera sends no image, so nothing is recorded.") },
   { key: "sd_recording", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Also record to SD card"), kind: "switch", value: true, hint: "" },
-  { key: "cloud_push", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Push via Reolink cloud"), kind: "switch", value: false, hint: t("Not needed, Ophanim sends its own notifications. Recommended: off.") },
+  { key: "cloud_push", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Push via Reolink cloud"), kind: "switch", value: false, hint: t("Not needed, Ophanim sends its own notifications.") },
 ]);
 
 let exportsList: ExportRow[] = SITE ? [

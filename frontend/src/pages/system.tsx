@@ -1,5 +1,6 @@
 import { LANGS, locale, plural, t } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { Copy, Download } from "lucide-react";
 import { api, DEMO, fBytes, fDateTime, fDay, fDuration, fTime, type CamStatus, type Sched } from "../api";
 import { useApp } from "../app";
@@ -25,6 +26,9 @@ const prom = (url: string, key: string) => `scrape_configs:
     static_configs:
       - targets: ["${url.replace(/^https?:\/\//, "")}"]`;
 
+// Drei Reiter statt einer langen Seite, jeder mit eigener Adresse: /admin/system, /admin/system/updates, /admin/system/monitoring.
+const TABS = [["", t("Settings")], ["updates", t("Updates and backup")], ["monitoring", t("Monitoring")]] as const;
+
 const ZONES: string[] = (() => { try { return (Intl as any).supportedValuesOf("timeZone"); } catch { return []; } })();
 
 export default function SystemPage() {
@@ -35,6 +39,9 @@ export default function SystemPage() {
   const [f, set] = useState<Set | null>(null);
   const [busy, run] = useBusy();
   const [metricsKey, setMetricsKey] = useState("");
+  const { tab: part = "" } = useParams();
+  const nav = useNavigate();
+  const tab = TABS.some(([k]) => k === part) ? part : "";
   const base = useMemo(() => (conf ? { ...conf, smtp_password: "" } : null), [conf]);
   useEffect(() => { if (base) set(base); }, [base]);
   const dirty = !!f && !!base && JSON.stringify(f) !== JSON.stringify(base);
@@ -77,8 +84,14 @@ export default function SystemPage() {
   return (
     <div className="page-in narrow">
       <div className="page-head"><h1>{t("System")}</h1><span className="muted">{t("Running for {duration}", { duration: fDuration(Date.now() / 1000 - s.started_at) })}</span></div>
-      <form className="stack" style={{ gap: 26 }} onSubmit={save}>
-        <UpdatesSection />
+      <div className="tabs" role="tablist">{TABS.map(([k, l]) => (
+        <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => nav(`/admin/system${k ? `/${k}` : ""}`, { replace: true })}>
+          {l}{k === "monitoring" && findings.some((x) => x.severity !== "low") && <span className="tab-count">{findings.filter((x) => x.severity !== "low").length}</span>}
+          {k === "updates" && (s.backup.ok === false || others.length > 0) && <i className="lamp bad" aria-label={t("Needs attention")} />}
+        </button>))}</div>
+      <form className="stack" style={{ gap: 20 }} onSubmit={save}>
+        {tab === "updates" && <UpdatesSection />}
+        {tab === "" && <>
 
         <Section title={t("General")}>
           <div className="settings">
@@ -86,7 +99,7 @@ export default function SystemPage() {
             <Row label={t("Time zone")}>
               {ZONES.length ? <Select label={t("Time zone")} value={f.timezone} onChange={(v) => set({ ...f, timezone: v })} options={[...(ZONES.includes(f.timezone) ? [] : [f.timezone]), ...ZONES].map((z) => ({ value: z, label: z.replace(/_/g, " ") }))} /> : <input {...txt("timezone")} />}
             </Row>
-            <Row label={t("Language")} hint={t("For emails, push notifications and system alerts. Users can choose their own under Account.")}>
+            <Row label={t("Language")} hint={t("For emails, push and system alerts. Users set their own under Account.")}>
               <Select<string> label={t("Language")} value={f.language || me.server_language || "en"} onChange={(v) => set({ ...f, language: v })} options={LANGS} />
             </Row>
           </div>
@@ -105,13 +118,15 @@ export default function SystemPage() {
 
         <Section title={t("Exports and audit log")}>
           <div className="settings">
-            <Row label={t("Two-person approval")} hint={t("Requires a reason and approval from a second person.")}><input type="checkbox" className="switch" role="switch" checked={f.four_eyes_export} onChange={(e) => set({ ...f, four_eyes_export: e.target.checked })} /></Row>
+            <Row label={t("Two-person approval")} hint={t("Exports need a reason and a second person's approval.")}><input type="checkbox" className="switch" role="switch" checked={f.four_eyes_export} onChange={(e) => set({ ...f, four_eyes_export: e.target.checked })} /></Row>
             <Row label={t("Delete finished exports after")}>{num("export_days", t("days"), 1, 365)}</Row>
             <Row label={t("Export space per user")}>{num("export_quota_gb", "GB", 1, 2000)}</Row>
             <Row label={t("Keep audit log for")}>{num("audit_days", t("days"), 30, 3650)}</Row>
           </div>
         </Section>
 
+        </>}
+        {tab === "updates" && <>
         <Section title={t("Storage")} about={<span className="legend-line">
           <span><i className={`swatch ${hot ? "hot" : ""}`} />{t("Recordings {size}", { size: fBytes(s.recordings_bytes) })}</span>
           <span><i className="swatch other" />{t("Other {size}", { size: fBytes(other) })}</span>
@@ -125,11 +140,13 @@ export default function SystemPage() {
           })}</tbody></table></div>
         </Section>
 
+        </>}
+        {tab === "" && <>
         <Section title={t("Arming")} about={t("Alarm rules only trigger while the system is armed.")}>
           <ScheduleEdit value={f.arm_schedule} onChange={(v) => set({ ...f, arm_schedule: v })} empty={t("No schedule. Arm manually in the live view.")} />
         </Section>
 
-        <Section title={t("Email")} about={t("For alarms with images and for system alerts to administrators.")}>
+        <Section title={t("Email")}>
           <div className="settings">
             <Row label={t("Mail server")}><input {...txt("smtp_host")} placeholder={t("smtp.example.com")} autoComplete="off" /></Row>
             <Row label={t("Port")}><span className="unit bare"><NumInput label={t("Port")} min={1} max={65535} value={f.smtp_port} onChange={(v) => v !== null && set({ ...f, smtp_port: v })} /></span></Row>
@@ -145,11 +162,13 @@ export default function SystemPage() {
 
         <Section title={t("Webhook")} about={t("Ophanim sends JSON to this address on every alarm, for example for Teams or Home Assistant.")}>
           <div className="settings">
-            <Row label={t("Address")} hint={t("Leave empty to turn off.")}><input {...txt("webhook_url")} placeholder="https://" inputMode="url" /></Row>
+            <Row label={t("Address")}><input {...txt("webhook_url")} placeholder="https://" inputMode="url" /></Row>
           </div>
         </Section>
 
-        <Section title={t("Operations")}>
+        </>}
+        {tab === "updates" && <>
+        <Section title={t("Backup")}>
           <div className="settings">
             <Row as="div" label={t("Backup")} hint={<>
               <span className="line">{s.backup.ts ? t("Last backup {date} at {time} ({size}).", { date: fDay(s.backup.ts), time: fTime(s.backup.ts, false), size: fBytes(s.backup.size ?? 0) }) : t("None yet.")} {t("Runs nightly at {hour}:00, keeps {keep}.", { hour: s.backup.hour, keep: s.backup.keep })}</span>
@@ -175,13 +194,15 @@ export default function SystemPage() {
           ))}</div>}
         </Section>
 
-        {!!findings.length && <Section title={t("Checks")} about={t("What makes the system easier to attack or less reliable.")}>
+        </>}
+        {tab === "monitoring" && <>
+        {!!findings.length && <Section title={t("Checks")}>
           <div className="status-list notices flat">{findings.map((x, i) => (
             <div key={i}><span className={`lamp ${x.severity === "high" ? "bad" : x.severity === "medium" ? "warn" : ""}`} /><span className="grow">{x.text}</span><span className="small muted">{x.severity === "high" ? t("Urgent") : x.severity === "medium" ? t("Important") : t("Info")}</span></div>
           ))}</div>
         </Section>}
 
-        <Section title={t("Monitoring")} about={t("Prometheus metrics for Grafana, Zabbix or other monitoring tools. Covers cameras, recording, disks and backup.")}>
+        <Section title={t("Monitoring")} about={t("Prometheus metrics for Grafana, Zabbix or other monitoring tools.")}>
           <div className="settings">
             <Row as="div" label={t("Metrics address")} hint={<span className="line num">{s.public_url}/api/metrics</span>}>
               <button type="button" className="btn" onClick={() => copy(`${s.public_url}/api/metrics`, t("Address copied."))}><Copy size={16} />{t("Copy")}</button>
@@ -199,6 +220,7 @@ export default function SystemPage() {
           <dl className="kv"><dt>{t("Processor")}</dt><dd>{s.cpu.toLocaleString(locale())} %</dd><dt>{t("Memory")}</dt><dd>{s.memory.toLocaleString(locale())} %</dd><dt>{t("Streaming")}</dt><dd>{s.go2rtc ? t("running") : t("stopped")}</dd><dt>{t("Server AI")}</dt><dd>{s.detector.available ? (s.detector.inference_ms ? t("ready ({provider}, {ms} ms per image)", { provider: s.detector.provider.replace("ExecutionProvider", ""), ms: s.detector.inference_ms.toLocaleString(locale()) }) : t("ready ({provider})", { provider: s.detector.provider.replace("ExecutionProvider", "") })) : s.detector.error || t("off")}</dd><dt>{t("Events")}</dt><dd>{s.events.toLocaleString(locale())}</dd><dt>{t("Address")}</dt><dd>{s.public_url}</dd></dl>
         </Section>
 
+        </>}
         {metricsKey && <Dialog title={t("Metrics key")} onClose={() => setMetricsKey("")}>
           <p>{t("Shown only once. Enter it in Prometheus.")}</p>
           <input className="input code-in" readOnly aria-label={t("Metrics key")} value={metricsKey} onFocus={(e) => e.target.select()} />

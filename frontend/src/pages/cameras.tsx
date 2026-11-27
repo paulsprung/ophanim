@@ -42,8 +42,8 @@ function List() {
         ))}
       </div>
       {admin && (
-        <Section flush title={t("Camera groups")} about={t("Permissions apply per group.")} action={<button className="btn" onClick={() => setEdit({ id: 0, name: "", description: "", camera_ids: [] })}><Plus size={17} />{t("Create group")}</button>}>
-          {!groups?.length ? <Empty title={t("No groups yet")}><p>{t("You grant permissions per group, for example “Outdoor” for gate and yard.")}</p></Empty> : (
+        <Section flush title={t("Camera groups")} action={<button className="btn" onClick={() => setEdit({ id: 0, name: "", description: "", camera_ids: [] })}><Plus size={17} />{t("Create group")}</button>}>
+          {!groups?.length ? <Empty title={t("No groups yet")}><p>{t("Permissions apply per group.")}</p></Empty> : (
             <div className="scroll-x"><table className="list"><thead><tr><th>{t("Group")}</th><th>{t("Cameras")}</th></tr></thead><tbody>{groups.map((g) => (
               <tr key={g.id} className="click" tabIndex={0} onClick={() => setEdit(g)} onKeyDown={(e) => e.key === "Enter" && setEdit(g)}><td><b>{g.name}</b>{g.description && <div className="muted small">{g.description}</div>}</td><td>{g.camera_ids.map((id) => cams.find((c) => c.id === id)?.name).filter(Boolean).join(", ") || t("none")}</td></tr>))}</tbody></table></div>
           )}
@@ -277,7 +277,7 @@ function Recording({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
       {on && (
         <Section title={t("Content")}>
           <div className="settings">
-            <Row label={t("Also record the sub stream (SD)")} hint={t("Uses little space and plays smoothly.")}><input type="checkbox" className="switch" role="switch" checked={f.record_sub} onChange={(e) => set({ ...f, record_sub: e.target.checked })} /></Row>
+            <Row label={t("Also record the sub stream (SD)")}><input type="checkbox" className="switch" role="switch" checked={f.record_sub} onChange={(e) => set({ ...f, record_sub: e.target.checked })} /></Row>
             <Row label={t("Audio")}><input type="checkbox" className="switch" role="switch" checked={f.record_audio} onChange={(e) => set({ ...f, record_audio: e.target.checked })} /></Row>
           </div>
           {f.record_audio && <div className="note bad">{t("Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first.")}</div>}
@@ -298,8 +298,8 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
     <form className="stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); save(f); }}>
       <Section title={t("Detection")}>
         <div className="settings">
-          {cam.kind === "reolink" && <Row label={t("Use camera AI")} hint={t("No cloud, no load on the server.")}><input type="checkbox" className="switch" role="switch" checked={f.detect_camera} onChange={(e) => set({ ...f, detect_camera: e.target.checked })} /></Row>}
-          <Row label={t("Use server AI")} hint={t("With bounding boxes, confidence scores and zones.")}><input type="checkbox" className="switch" role="switch" checked={f.detect_server} onChange={(e) => set({ ...f, detect_server: e.target.checked })} /></Row>
+          {cam.kind === "reolink" && <Row label={t("Use camera AI")}><input type="checkbox" className="switch" role="switch" checked={f.detect_camera} onChange={(e) => set({ ...f, detect_camera: e.target.checked })} /></Row>}
+          <Row label={t("Use server AI")}><input type="checkbox" className="switch" role="switch" checked={f.detect_server} onChange={(e) => set({ ...f, detect_server: e.target.checked })} /></Row>
           <Row as="div" wide label={t("Triggers an event")}>
             <Chips label={t("Triggers")} value={triggers} options={TRIGGERS.map((l) => ({ value: l, label: l === "motion" ? t("Any motion") : labelName(l), color: `var(--ev-${l})` }))}
               onChange={(v) => set({ ...f, detect_labels: v.filter((x) => x !== "motion"), detect_motion_events: v.includes("motion") })} />
@@ -308,7 +308,7 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
           {f.detect_server && <Row as="div" label={t("Motion sensitivity")}><Range label={t("Motion sensitivity")} value={f.motion_sensitivity} min={1} max={100} onCommit={(v) => set({ ...f, motion_sensitivity: v })} /></Row>}
         </div>
       </Section>
-      {f.detect_server && <Section title={t("Zones")} about={t("Without zones, the whole image counts. On PTZ cameras, zones apply only in the home position.")}><ZoneEditor cam={cam} zones={f.zones} onChange={(zones) => set({ ...f, zones })} /></Section>}
+      {f.detect_server && <Section title={t("Zones")} about={t("On PTZ cameras, zones apply only in the home position.")}><ZoneEditor cam={cam} zones={f.zones} onChange={(zones) => set({ ...f, zones })} /></Section>}
       <SaveBar dirty={dirty} busy={busy} onReset={reset} />
     </form>
   );
@@ -375,7 +375,6 @@ function Device({ cam }: { cam: CameraFull }) {
   };
   return (
     <div className="stack" style={{ gap: 16 }}>
-      <p className="muted small">{t("Changes apply to the camera immediately.")}</p>
       {sections.length > 3 && <nav className="jumpbar" aria-label={t("Sections")}>{sections.map((s) => <button key={s} type="button" className="chip" onClick={() => go(s)}>{s}</button>)}</nav>}
       {sections.map((s) => (
         <div key={s} id={anchor(s)} className="jump-target"><Section title={s}>
@@ -406,7 +405,7 @@ function SdCard({ cam }: { cam: CameraFull }) {
   }, [day, cam.id]);
   const trig = (x: string) => ({ person: t("Person"), vehicle: t("Vehicle"), animal: t("Animal"), motion: t("Motion"), visitor: t("Doorbell"), package: t("Package"), face: t("Face") } as Record<string, string>)[x] ?? x;
   return (
-    <Section flush about={t("You can import missing footage to the server.")} action={<span style={{ width: 170 }}><DateTime date label={t("Day")} value={day} max={toLocalInput(Date.now() / 1000).slice(0, 10)} onChange={(v) => v && setDay(v)} /></span>}>
+    <Section flush action={<span style={{ width: 170 }}><DateTime date label={t("Day")} value={day} max={toLocalInput(Date.now() / 1000).slice(0, 10)} onChange={(v) => v && setDay(v)} /></span>}>
       {err && <div className="note bad" style={{ margin: "0 20px 12px" }}>{err}</div>}
       {!list && !err && <p className="muted" style={{ padding: "0 20px 12px" }}>{t("Reading the SD card.")}</p>}
       {list && !list.length && <Empty title={t("No recordings on this day")}><p>{t("No card inserted or SD recording is off.")}</p></Empty>}

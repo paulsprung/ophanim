@@ -179,7 +179,7 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
                 <Route path="users" element={<UsersPage />} />
                 <Route path="ai" element={<AiPage />} />
                 <Route path="audit" element={<AuditPage />} />
-                <Route path="system" element={<SystemPage />} />
+                <Route path="system/:tab?" element={<SystemPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
             </Route>

@@ -82,7 +82,6 @@ const de: Record<string, string> = {
   "Bottom right": "Unten rechts",
   "Tracking": "Verfolgung",
   "Auto-tracking": "Automatische Verfolgung",
-  "The camera follows detected people, vehicles and animals.": "Die Kamera schwenkt erkannten Personen, Fahrzeugen und Tieren nach.",
   "Return to home position": "Zur Grundposition zurückkehren",
   "Return after": "Rückkehr nach",
   "Light and alarm": "Licht und Alarm",
@@ -111,7 +110,7 @@ const de: Record<string, string> = {
   "The camera sends no image, so nothing is recorded.": "Die Kamera sendet kein Bild, daher wird nichts aufgenommen.",
   "Also record to SD card": "Zusätzlich auf SD-Karte aufnehmen",
   "Push via Reolink cloud": "Push über Reolink-Cloud",
-  "Not needed, Ophanim sends its own notifications. Recommended: off.": "Nicht nötig, Ophanim benachrichtigt selbst. Empfehlung: aus.",
+  "Not needed, Ophanim sends its own notifications.": "Nicht nötig, Ophanim benachrichtigt selbst.",
 
   // demo/api.ts: Protokoll
   "Key owned by {user}. {args}": "Schlüssel von {user}. {args}",
