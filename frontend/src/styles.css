@@ -889,8 +889,9 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin-right: 4p
 }
 
 /* ---- Feinschliff nach dem Release-Durchgang ---- */
-/* In der Verwaltung stehen schmale Seiten bündig neben der Navigation, damit der Inhalt beim Wechsel von Liste zu Kamera nicht springt. */
-.admin .page-in.narrow { margin-inline: 0; }
+/* In der Verwaltung sitzen schmale Seiten in derselben mittigen Spalte wie die Listen, links darin. So bleibt die Seite mittig und springt beim Wechsel von Liste zu Kamera nicht. */
+.admin .page-in.narrow { max-width: 1180px; }
+.admin .page-in.narrow > * { width: 100%; max-width: 808px; }
 /* Kamerakarten: Lampe am Namen, Text nur bei Abweichung */
 .card-name { display: flex; align-items: center; gap: 8px; }
 .card { align-content: start; }
