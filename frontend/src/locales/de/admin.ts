@@ -1,6 +1,9 @@
 // Deutsche Übersetzungen, englischer Satz → deutscher Satz. Bereich: admin
 const de: Record<string, string> = {
   // gemeinsam
+  "Camera {id}": "Kamera {id}",
+  "Position {id}": "Position {id}",
+  "{n} h": "{n} Std.",
   "Copying is not allowed here. Select the text by hand.": "Kopieren ist hier nicht erlaubt. Markiere den Text von Hand.",
   "Copy": "Kopieren",
   "Configuration copied.": "Konfiguration kopiert.",
@@ -151,8 +154,8 @@ const de: Record<string, string> = {
   "Passkeys": "Passkeys",
   "Fingerprint, face or security key.": "Fingerabdruck, Gesicht oder Sicherheitsschlüssel.",
   "Add passkey": "Passkey hinzufügen",
-  "last used {date}": "zuletzt benutzt {date}",
-  "added {date}": "eingerichtet {date}",
+  "Last used {date}": "Zuletzt benutzt {date}",
+  "Added {date}": "Eingerichtet {date}",
   "Remove passkey?": "Passkey entfernen?",
   "“{name}” is your only second factor. Without it, only your password protects your account.": "„{name}“ ist dein einziger zweiter Faktor. Ohne ihn schützt nur noch das Passwort dein Konto.",
   "You will no longer be able to sign in with “{name}”.": "Mit „{name}“ kannst du dich dann nicht mehr anmelden.",

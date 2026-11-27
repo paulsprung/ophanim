@@ -888,6 +888,22 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin-right: 4p
   .zone-more .chips { flex-wrap: wrap; }
 }
 
+/* ---- Feinschliff nach dem Release-Durchgang ---- */
+/* In der Verwaltung stehen schmale Seiten bündig neben der Navigation, damit der Inhalt beim Wechsel von Liste zu Kamera nicht springt. */
+.admin .page-in.narrow { margin-inline: 0; }
+/* Kamerakarten: Lampe am Namen, Text nur bei Abweichung */
+.card-name { display: flex; align-items: center; gap: 8px; }
+.card { align-content: start; }
+.card-state { font-weight: 600; }
+.card-state.bad { color: var(--red); }
+.card-state.ok, .card-state.off { color: var(--amber); }
+/* Suche: Trefferzahl mit Hinweis links, Werkzeuge rechts, jeweils oben bündig */
+.results-head { align-items: flex-start; }
+.results-count { display: grid; gap: 2px; }
+.results-tools { align-items: flex-start; gap: 12px; }
+.results-head .area-pick { justify-items: end; }
+.results-head .area-pick small { padding: 0 14px 0 0; }
+
 /* ---- Release polish C: alarms, users, AI, audit, system, alerts ---- */
 /* Fokusring einer Tabellenzeile innen, sonst schneidet .scroll-x ihn ab. */
 table.list tr.click:focus-visible { outline-offset: -2px; }

@@ -33,9 +33,10 @@ function List() {
           <Link key={c.id} className="card" to={`${c.id}`}>
             <div className="pic">{c.status.online ? <Img path={`/cameras/${c.id}/snapshot.jpg`} alt="" /> : <span className="noimg"><VideoOff size={28} strokeWidth={1.7} aria-hidden />{t("No image")}</span>}</div>
             <div className="txt">
-              <b>{c.name}</b>
+              {/* Der Normalfall braucht keinen Text, die Lampe reicht. Nur eine Abweichung wird ausgeschrieben, damit sie auffällt. */}
+              <b className="card-name"><span className={`lamp ${lamp(c)}`} role="img" aria-label={stateText(c)} />{c.name}</b>
               <span className="muted small">{c.info.model || t("RTSP camera")}{c.location && `, ${c.location}`}</span>
-              <span className="small row" style={{ gap: 8 }}><span className={`lamp ${lamp(c)}`} />{stateText(c)}</span>
+              {!(c.enabled && c.status.online && c.record_mode !== "off") && <span className={`small card-state ${lamp(c) || "off"}`}>{stateText(c)}</span>}
             </div>
           </Link>
         ))}

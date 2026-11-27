@@ -3,7 +3,7 @@ import { Download, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, fDateTime, fromLocalInput } from "../api";
 import { Download as DownloadLink } from "../media";
-import { Empty, Field, toastError, Section } from "../ui";
+import { Empty, Field, toastError, Section, useLoad } from "../ui";
 import { DateTime, Select } from "../fields";
 
 interface Row { id: number; ts: number; user: string; ip: string; action: string; target: string; detail: string }
@@ -30,15 +30,29 @@ const SETTINGS: Record<string, string> = {
   smtp_security: t("Encryption"), smtp_user: t("User"), smtp_password: t("Password"), smtp_from: t("Sender"), webhook_url: t("Webhook"), key_saved: t("I have backed up secret.key separately"), mcp_enabled: t("MCP access"),
 };
 const target = (r: Row) => (r.action.startsWith("mcp_") && r.target.startsWith("ophanim_") ? TOOLS[r.target.slice(8)] ?? r.target : r.target);
-/** Werte der KI-Aufrufe: {"camera_id": 4} wird zu "camera_id 4", {} entfällt. */
-const args = (json: string) => {
-  try {
-    const o = JSON.parse(json);
-    if (!o || typeof o !== "object" || Array.isArray(o)) return json;
-    return Object.entries(o).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(", ");
-  } catch { return json; }
+/** Ein Wert eines KI-Aufrufs, so wie ein Mensch ihn liest: camera_id 4 wird "Tor Nord", event_id 12 wird "Ereignis 12". */
+const arg = (k: string, v: string, cams: Record<number, string>) => {
+  if (k === "camera_id") return cams[+v] ?? t("Camera {id}", { id: v });
+  if (k === "event_id") return t("Event {id}", { id: v });
+  if (k === "preset_id") return t("Position {id}", { id: v });
+  if (k === "hours") return t("{n} h", { n: (+v).toLocaleString(locale()) });
+  if (k === "armed") return v === "True" || v === "true" ? t("Armed") : t("Disarmed");
+  return `${k} ${v}`;
 };
-const detail = (r: Row) => {
+/** Werte der KI-Aufrufe: alt als JSON ({"camera_id": 4}), neu als Text (camera_id 4, hours 24). {} entfällt. */
+const args = (raw: string, cams: Record<number, string>) => {
+  let pairs: [string, string][];
+  try {
+    const o = JSON.parse(raw);
+    if (!o || typeof o !== "object" || Array.isArray(o)) return raw;
+    pairs = Object.entries(o).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : String(v)]);
+  } catch {
+    pairs = raw.split(/, (?=[a-z_]+ )/).map((p) => { const i = p.indexOf(" "); return [p.slice(0, i), p.slice(i + 1)] as [string, string]; });
+    if (pairs.some(([k]) => !/^[a-z_]+$/.test(k))) return raw;
+  }
+  return pairs.map(([k, v]) => arg(k, v, cams)).join(", ");
+};
+const detail = (r: Row, cams: Record<number, string>) => {
   const d = r.detail;
   if (r.action === "settings_changed" && /^[a-z0-9_]+=/.test(d)) {
     return d.split(/, (?=[a-z0-9_]+=)/).map((p) => {
@@ -50,14 +64,17 @@ const detail = (r: Row) => {
     }).join("; ");
   }
   if (r.action === "mcp_call") {
-    const m = d.match(/^(.*?)\s*(\{.*\})$/s);
-    if (m) { const a = args(m[2]); return a ? `${m[1]} ${a}` : m[1]; }
+    const m = d.match(/^(.*\.)\s+(\{.*\}|[a-z_]+ .*)$/s);
+    if (m) { const a = args(m[2], cams); return a ? `${m[1]} ${a}` : m[1]; }
   }
   // Ältere Einträge beginnen klein ("second factor").
   return /^(second factor|zweiter Faktor)$/.test(d) ? d[0].toUpperCase() + d.slice(1) : d;
 };
 
 export default function AuditPage() {
+  // Namen der Kameras für die Angaben der KI-Aufrufe. Ohne Zugriff bleibt es bei "Kamera 4".
+  const { data: camList } = useLoad<{ id: number; name: string }[]>("/cameras");
+  const cams = Object.fromEntries((camList ?? []).map((c) => [c.id, c.name]));
   const [f, set] = useState({ user: "", action: "", from: "", to: "" });
   const [rows, setRows] = useState<Row[] | null>(null);
   const [more, setMore] = useState(false);
@@ -89,7 +106,7 @@ export default function AuditPage() {
       </div></Section>
       <Section flush>
       {rows && !rows.length ? <Empty title={t("No entries found")}>{filtered && <><p>{t("Change or clear the filters.")}</p><button className="btn" onClick={() => set({ user: "", action: "", from: "", to: "" })}>{t("Clear filters")}</button></>}</Empty> : <div className="scroll-x"><table className="list audit"><thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th className="opt">{t("Details")}</th></tr></thead><tbody>{rows?.map((r) => (
-        <tr key={r.id}><td className="num nowrap">{fDateTime(r.ts)}</td><td className="nowrap">{who(r.user)}<div className="muted small">{r.ip}</div></td><td>{A[r.action] ?? r.action}</td><td>{target(r)}</td><td className="opt detail">{detail(r)}</td></tr>))}</tbody></table></div>}
+        <tr key={r.id}><td className="num nowrap">{fDateTime(r.ts)}</td><td className="nowrap">{who(r.user)}<div className="muted small">{r.ip}</div></td><td>{A[r.action] ?? r.action}</td><td>{target(r)}</td><td className="opt detail">{detail(r, cams)}</td></tr>))}</tbody></table></div>}
       </Section>
       {more && rows && <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => load(rows.at(-1)!.id)}>{t("Load older")}</button></div>}
     </div>
