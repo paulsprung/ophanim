@@ -164,6 +164,11 @@ DE: dict[str, str] = {
     "This camera cannot do that.": "Das kann diese Kamera nicht.",
     "The camera rejected the sign-in. Check the username and password under Camera, General.": "Die Kamera lehnt die Anmeldung ab. Prüfe Benutzer und Passwort unter Kamera, Allgemein.",
     "The camera refused ({reason}).": "Die Kamera hat abgelehnt ({reason}).",
+    "The camera has locked the sign-in for a while after too many wrong passwords. Check whether another device (Reolink app, an old server) still uses an old password.": "Die Kamera hat die Anmeldung nach zu vielen falschen Passwörtern eine Weile gesperrt. Prüfe, ob ein anderes Gerät (Reolink-App, ein alter Server) noch ein altes Passwort verwendet.",
+    "Privacy mode is on in the camera. Turn it off to control the camera.": "In der Kamera ist der Privatsphäre-Modus an. Schalte ihn aus, um die Kamera zu steuern.",
+    "The camera has too many open connections. Close the Reolink app or other programs that are connected to it, then try again.": "Die Kamera hat zu viele offene Verbindungen. Schließe die Reolink-App oder andere Programme, die mit ihr verbunden sind, und versuch es noch einmal.",
+    "The camera could not apply this right now. Try again in a moment.": "Die Kamera konnte das gerade nicht übernehmen. Versuch es gleich noch einmal.",
+    "The connection to the camera was lost. Ophanim reconnects by itself; try again in a moment.": "Die Verbindung zur Kamera ist abgerissen. Ophanim verbindet sich selbst neu, versuch es gleich noch einmal.",
     # Aufnahme, Erkennung, Export, Streaming, Zeitpläne, Aufbewahrung
     "No image from the camera": "Kein Bild von der Kamera",
     "The stream stopped sending data": "Der Stream liefert keine Daten mehr",

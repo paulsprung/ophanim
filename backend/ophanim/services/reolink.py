@@ -5,6 +5,7 @@ Alles läuft direkt zwischen Server und Kamera. Die Reolink-Cloud wird nicht ben
 import asyncio
 import contextlib
 import logging
+import re
 from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -15,7 +16,14 @@ from reolink_aio.api import Host
 from reolink_aio.enums import (
     AntiFlickerEnum, DayNightEnum, ExposureEnum, HDREnum, SpotlightModeEnum, TrackMethodEnum,
 )
-from reolink_aio.exceptions import ReolinkError
+from reolink_aio.exceptions import (
+    CredentialsInvalidError,
+    LoginError,
+    LoginPrivacyModeError,
+    NotSupportedError,
+    ReolinkError,
+    ReolinkTimeoutError,
+)
 
 from .. import i18n
 from ..config import settings
@@ -498,13 +506,38 @@ class ReolinkLink:
 __all__ = ["ReolinkLink", "ReolinkError", "test_connection"]
 
 
+def _code(e: Exception) -> int | None:
+    """Antwortcode der Kamera (rspCode), etwa -12. reolink_aio legt ihn nicht immer am Fehler ab, dann steht er im Text."""
+    code = getattr(e, "rspCode", None)
+    if isinstance(code, int):
+        return code
+    m = re.search(r"response code (-\d+)", str(e))
+    return int(m.group(1)) if m else None
+
+
 def refusal(e: Exception) -> str:
-    """Übersetzt die Fehlercodes der Kamera in einen Satz, mit dem man etwas anfangen kann."""
+    """Übersetzt die Fehlercodes der Kamera in einen Satz, mit dem man etwas anfangen kann.
+    Der Originaltext landet im Log, damit man sieht, was die Kamera wirklich gesagt hat."""
     text = str(e)
-    if "-26" in text or "ability error" in text:
-        return _("The camera account Ophanim signs in with is not allowed to do this. Make it an administrator in the camera.")
-    if "-9" in text or "not support" in text.lower():
-        return _("This camera cannot do that.")
-    if "-12" in text or "-13" in text or "login" in text.lower():
+    code = _code(e)
+    log.warning("Camera refused (%s, code %s): %s", type(e).__name__, code, text[:300])
+    if "locked" in text.lower():
+        return _("The camera has locked the sign-in for a while after too many wrong passwords. "
+                 "Check whether another device (Reolink app, an old server) still uses an old password.")
+    if isinstance(e, CredentialsInvalidError):
         return _("The camera rejected the sign-in. Check the username and password under Camera, General.")
+    if isinstance(e, LoginPrivacyModeError):
+        return _("Privacy mode is on in the camera. Turn it off to control the camera.")
+    if code == -5 or "max session" in text.lower():
+        return _("The camera has too many open connections. Close the Reolink app or other programs that are connected to it, then try again.")
+    if code == -26 or "ability error" in text:
+        return _("The camera account Ophanim signs in with is not allowed to do this. Make it an administrator in the camera.")
+    if code == -9 or isinstance(e, NotSupportedError) or "not support" in text.lower():
+        return _("This camera cannot do that.")
+    if code in (-12, -13, -17):
+        return _("The camera could not apply this right now. Try again in a moment.")
+    if isinstance(e, ReolinkTimeoutError):
+        return _("The camera did not respond in time.")
+    if isinstance(e, LoginError):
+        return _("The connection to the camera was lost. Ophanim reconnects by itself; try again in a moment.")
     return _("The camera refused ({reason}).", reason=text[:120])

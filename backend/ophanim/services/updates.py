@@ -157,7 +157,6 @@ def status() -> dict:
             "behind": behind,
             "latest": str((avail or {}).get("latest_version") or ""),
             "commits": [c for c in (avail or {}).get("commits") or [] if isinstance(c, dict)][:20],
-            "repo": str((avail or {}).get("repo") or "") if str((avail or {}).get("repo") or "").startswith("https://github.com/") else "",
             "error": str((avail or {}).get("error") or ""),
             "detail": str((avail or {}).get("detail") or "")[:300],
         },

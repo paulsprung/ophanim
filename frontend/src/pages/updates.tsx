@@ -8,7 +8,7 @@ interface Commit { commit: string; committed_at: number; subject: string }
 interface Result { finished_at: number; status: "ok" | "error"; reason: string; stage: string; rolled_back: 0 | 1 | 2; from_version: string; version: string; backup: string }
 export interface UpdateStatus {
   version: string; agent_installed: boolean; running: boolean; pending: boolean; stage: string; started_at: number | null; checking: boolean;
-  available: { checked_at: number | null; behind: number; latest: string; commits: Commit[]; repo: string; error: string; detail: string };
+  available: { checked_at: number | null; behind: number; latest: string; commits: Commit[]; error: string; detail: string };
   build: { commit: string; at: number | null } | null;
   last: Result | null; log: string[]; server_time: number;
 }
