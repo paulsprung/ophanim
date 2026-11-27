@@ -1,0 +1,29 @@
+# Geheimnisse und Betriebsdaten: nie ins Repository
+.env
+*.key
+secret.key
+data/
+media/
+run/
+backup/
+ops/
+*.db
+*.db-*
+
+# Gebautes und Abhängigkeiten
+frontend/node_modules/
+frontend/dist/
+frontend/dist-demo/
+ophanim-demo.html
+ophanim-serverraum.html
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+
+# Editor und System
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

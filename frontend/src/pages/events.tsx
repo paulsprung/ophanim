@@ -1,0 +1,173 @@
+import { Lock, LockOpen, Play, SquareDashedMousePointer, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { api, evColor, fDate, fDateTime, fDuration, fromLocalInput, fTime, labelName, type Ev } from "../api";
+import { useApp, useMessages } from "../app";
+import { t, plural } from "../i18n";
+import { Crop, Img } from "../media";
+import { Dialog, Empty, Field, toast, toastError, useBusy } from "../ui";
+import { DateTime } from "../fields";
+import { dayStartOf } from "../wheels";
+import { ExportDialog } from "./exports";
+
+const KINDS = ["person", "vehicle", "animal", "motion", "bookmark", "alarm", "offline"];
+const css = (c: string) => ({ "--c": c }) as React.CSSProperties;
+const flip = <T,>(l: T[], x: T) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]);
+
+/** Ein Treffer: Bild auf das Objekt zugeschnitten, darunter Ort und Zeit. */
+/** Pfeiltasten wandern durch die Treffer wie durch ein Raster, Enter öffnet. */
+function gridKeys(e: React.KeyboardEvent) {
+  const cur = (e.target as HTMLElement).closest(".hit") as HTMLElement | null;
+  if (!cur || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
+  const all = [...(e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>(".hit")];
+  const i = all.indexOf(cur), r = cur.getBoundingClientRect();
+  let next: HTMLElement | undefined;
+  if (e.key === "ArrowLeft") next = all[i - 1];
+  else if (e.key === "ArrowRight") next = all[i + 1];
+  else {
+    // Nächste Zeile darunter oder darüber, dort das Bild, das am nächsten über dem jetzigen steht.
+    const down = e.key === "ArrowDown";
+    const rows = all.filter((h) => { const t = h.getBoundingClientRect().top; return down ? t > r.top + 4 : t < r.top - 4; });
+    const rowTop = rows.length ? (down ? Math.min(...rows.map((h) => h.getBoundingClientRect().top)) : Math.max(...rows.map((h) => h.getBoundingClientRect().top))) : null;
+    next = rows.filter((h) => Math.abs(h.getBoundingClientRect().top - rowTop!) < 4).sort((a, b) => Math.abs(a.getBoundingClientRect().left - r.left) - Math.abs(b.getBoundingClientRect().left - r.left))[0];
+  }
+  if (next) { e.preventDefault(); next.focus(); next.scrollIntoView({ block: "nearest" }); }
+}
+
+/** "Heute", "Gestern" oder "Mo., 24.11.", das Jahr nur, wenn es nicht das laufende ist. */
+function dayName(at: number) {
+  const d0 = dayStartOf(Date.now() / 1000), d = dayStartOf(at);
+  if (d === d0) return t("Today");
+  if (d === d0 - 86400) return t("Yesterday");
+  const s = fDate(at);
+  return s.endsWith(String(new Date().getFullYear())) ? s.slice(0, -4) : s;
+}
+
+export function Hit({ e, onClick, children, date }: { e: Ev; onClick: () => void; children?: React.ReactNode; date?: boolean }) {
+  const { cams } = useApp();
+  return (
+    <div className="hit" role="button" tabIndex={0} style={css(evColor(e.label))} onClick={onClick} onKeyDown={(k) => k.key === "Enter" && onClick()}>
+      <div className="pic"><Crop e={e} /><span className="kind">{labelName(e.label)}</span>{e.end === null && <span className="live" title={t("Happening now")} />}{children}</div>
+      <div className="txt"><b className="ell">{cams.find((c) => c.id === e.camera_id)?.name}</b><span className="muted num">{date ? fDateTime(e.start) : fTime(e.start)}{e.zone && `, ${e.zone}`}</span></div>
+    </div>
+  );
+}
+
+export default function SearchPage() {
+  const { cams, can, canAny } = useApp();
+  const views = cams.filter((c) => c.permissions.includes("playback"));
+  const [f, setF] = useState({ kinds: [] as string[], cams: [] as number[], when: "today", from: "", to: "", locked: false, open: false, area: null as number[] | null });
+  const [list, setList] = useState<Ev[] | null>(null);
+  const [more, setMore] = useState(false);
+  const [sel, setSel] = useState<Ev | null>(null);
+  const [picked, setPicked] = useState<Set<number>>(new Set());
+  const [draw, setDraw] = useState(false);
+
+  const query = useCallback((before = 0) => {
+    const q = new URLSearchParams({ limit: "90" }), t0 = dayStartOf(Date.now() / 1000);
+    if (f.cams.length) q.set("cameras", f.cams.join(","));
+    if (f.kinds.length) q.set("labels", f.kinds.join(","));
+    if (f.when === "today") q.set("start", String(t0));
+    if (f.when === "yesterday") { q.set("start", String(t0 - 86400)); q.set("end", String(t0)); }
+    if (f.when === "week") q.set("start", String(t0 - 6 * 86400));
+    if (f.when === "own") { if (f.from) q.set("start", String(fromLocalInput(f.from))); if (f.to) q.set("end", String(fromLocalInput(f.to))); }
+    if (f.locked) q.set("locked", "true");
+    if (f.open) q.set("unreviewed", "true");
+    if (f.area) q.set("area", f.area.map((v) => v.toFixed(3)).join(","));
+    if (before) q.set("before", String(before));
+    return `/events?${q}`;
+  }, [f]);
+  const load = useCallback(async (before = 0) => {
+    try { const r = await api<Ev[]>(query(before)); setList((l) => (before ? [...(l ?? []), ...r] : r)); setMore(r.length === 90); } catch (e) { toastError(e); }
+  }, [query]);
+  useEffect(() => { setPicked(new Set()); load(); }, [load]);
+  const upd = (e: Ev) => { setList((l) => l?.map((x) => (x.id === e.id ? e : x)) ?? null); setSel((s) => (s?.id === e.id ? e : s)); };
+  useMessages((m) => { if (m.type === "event_end" || m.type === "event_update") upd(m.event); });
+
+  const groups = useMemo(() => {
+    const out: [string, Ev[]][] = [];
+    // Nach Stunden gruppieren lohnt erst bei vielen Treffern, sonst stünde in jeder Reihe nur ein Bild.
+    const hours = new Set((list ?? []).map((e) => Math.floor(e.start / 3600))).size, byHour = (list?.length ?? 0) / Math.max(1, hours) > 4;
+    for (const e of list ?? []) { const k = byHour ? t("{day}, {hour}:00", { day: dayName(e.start), hour: fTime(e.start, false).slice(0, 2) }) : dayName(e.start); if (out.at(-1)?.[0] === k) out.at(-1)![1].push(e); else out.push([k, [e]]); }
+    return out;
+  }, [list]);
+  const oneCam = f.cams.length === 1 ? f.cams[0] : views.length === 1 ? views[0].id : null;
+
+  return (
+    <div className="search">
+      <aside className="filters" aria-label={t("Filters")}>
+        <h1>{t("Search")}</h1>
+        <details className="fgroup" open={true}><summary><span>{t("What")}</span><small>{f.kinds.length ? f.kinds.map(labelName).join(", ") : t("everything")}</small></summary><div className="fbody"><div className="picks">{KINDS.map((k) => <button key={k} className="pickrow" aria-pressed={f.kinds.includes(k)} onClick={() => setF({ ...f, kinds: flip(f.kinds, k) })}><i className="dot" style={css(evColor(k))} />{labelName(k)}</button>)}</div></div></details>
+        <details className="fgroup" open={true}><summary><span>{t("When")}</span><small>{{ today: t("today"), yesterday: t("yesterday"), week: t("7 days"), all: t("everything"), own: t("date range") }[f.when]}</small></summary><div className="fbody"><div className="chips">{([["today", t("Today")], ["yesterday", t("Yesterday")], ["week", t("7 days")], ["all", t("All time")], ["own", t("Date range")]] as const).map(([v, l]) => <button key={v} className="chip" aria-pressed={f.when === v} onClick={() => setF({ ...f, when: v })}>{l}</button>)}</div>
+          {f.when === "own" && <><Field label={t("From")}><DateTime id="s-from" label={t("From")} clearable value={f.from} onChange={(v) => setF({ ...f, from: v })} /></Field><Field label={t("To")}><DateTime id="s-to" label={t("To")} clearable emptyTime="23:59:59" value={f.to} onChange={(v) => setF({ ...f, to: v })} /></Field></>}</div></details>
+        <details className="fgroup" open={f.cams.length > 0 || !!f.area}><summary><span>{t("Where")}</span><small>{[f.cams.length ? views.filter((c) => f.cams.includes(c.id)).map((c) => c.name).join(", ") : t("all cameras"), f.area && t("image area")].filter(Boolean).join(", ")}</small></summary><div className="fbody">{views.length > 1 && <div className="picks">{views.map((c) => <button key={c.id} className="pickrow" aria-pressed={f.cams.includes(c.id)} onClick={() => setF({ ...f, cams: flip(f.cams, c.id), area: null })}>{c.name}</button>)}</div>}
+</div></details>
+        <details className="fgroup" open={f.open || f.locked}><summary><span>{t("State")}</span><small>{[f.open && t("not acknowledged"), f.locked && t("kept")].filter(Boolean).join(", ") || t("any")}</small></summary><div className="fbody"><div className="picks"><button className="pickrow" aria-pressed={f.open} onClick={() => setF({ ...f, open: !f.open })}>{t("Not acknowledged")}</button><button className="pickrow" aria-pressed={f.locked} onClick={() => setF({ ...f, locked: !f.locked })}>{t("Kept")}</button></div></div></details>
+      </aside>
+      <div className="results" onKeyDown={gridKeys}>
+        <div className="page-head" style={{ minHeight: 34 }}><div className="row"><h2 className="count">{list ? (more ? t("{n}+ results", { n: list.length }) : plural(list.length, "{n} result", "{n} results")) : ""}</h2>
+          {/* Der Bildbereich ist der stärkste Filter ("wer kam durch dieses Tor"), deshalb steht er hier und nicht versteckt in der Spalte. */}
+          {f.area ? <button className="chip" aria-pressed onClick={() => setF({ ...f, area: null })}><SquareDashedMousePointer size={15} />{t("Only in image area")}<X size={14} aria-label={t("Clear area")} /></button>
+            : <button className="btn quiet" disabled={!oneCam} title={oneCam ? t("Only events in part of the image") : t("Choose exactly one camera under “Where” first")} onClick={() => setDraw(true)}><SquareDashedMousePointer size={17} />{t("Image area")}</button>}</div>
+          {picked.size > 0 ? <div className="row"><span>{t("{n} selected", { n: picked.size })}</span><button className="btn primary" onClick={async () => { try { const r = await api("/events/review", "POST", { ids: [...picked] }); toast(plural(r.count, "{n} event acknowledged.", "{n} events acknowledged.")); setPicked(new Set()); load(); } catch (e) { toastError(e); } }}>{t("Acknowledge")}</button></div> : <span className="muted small">{canAny("review") && !!list?.length ? t("Select images to acknowledge them") : ""}</span>}</div>
+        {list && !list.length && <Empty title={t("Nothing found")}><p>{t("Remove a filter or choose a longer time range.")}</p></Empty>}
+        {groups.map(([k, evs]) => <section key={k} className="stack" style={{ gap: 10 }}><h2 className="hour">{k}</h2><div className="hits">{evs.map((e) => (
+          <Hit key={e.id} e={e} onClick={() => setSel(e)}>{can(e.camera_id, "review") && <input className="pick" type="checkbox" aria-label={t("Select")} checked={picked.has(e.id)} onClick={(x) => x.stopPropagation()} onChange={() => { const n = new Set(picked); n.has(e.id) ? n.delete(e.id) : n.add(e.id); setPicked(n); }} />}</Hit>))}</div></section>)}
+        {more && list && <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => load(list.at(-1)!.id)}>{t("Load older")}</button></div>}
+        {!canAny("review") && !!list?.length && <p className="muted small">{t("You don't have permission to acknowledge or keep events.")}</p>}
+      </div>
+      {sel && <EventDialog e={sel} onClose={() => setSel(null)} onChange={upd} />}
+      {draw && oneCam && <AreaDialog cam={oneCam} onClose={() => setDraw(false)} onDone={(area) => { setF({ ...f, area }); setDraw(false); }} />}
+    </div>
+  );
+}
+
+function AreaDialog({ cam, onClose, onDone }: { cam: number; onClose: () => void; onDone: (a: number[]) => void }) {
+  const [a, setA] = useState<number[] | null>(null);
+  const [from, setFrom] = useState<[number, number] | null>(null);
+  const pos = (e: React.PointerEvent): [number, number] => { const r = e.currentTarget.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
+  return (
+    <Dialog wide title={t("Image area")} onClose={onClose}>
+      <p className="muted">{t("Drag a box on the image.")}</p>
+      <div className="zone-edit"><Img path={`/cameras/${cam}/snapshot.jpg`} alt={t("Current camera image")} draggable={false} />
+        <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" onPointerDown={(e) => { const p = pos(e); setFrom(p); setA([...p, ...p]); e.currentTarget.setPointerCapture(e.pointerId); }}
+          onPointerMove={(e) => { if (from) { const p = pos(e); setA([Math.min(from[0], p[0]), Math.min(from[1], p[1]), Math.max(from[0], p[0]), Math.max(from[1], p[1])]); } }} onPointerUp={() => setFrom(null)}>
+          {a && <rect x={a[0] * 1000} y={a[1] * 1000} width={(a[2] - a[0]) * 1000} height={(a[3] - a[1]) * 1000} fill="var(--beryl)" fillOpacity={0.25} stroke="var(--beryl)" strokeWidth={4} vectorEffect="non-scaling-stroke" />}
+        </svg></div>
+      <div className="dlg-foot"><button className="btn primary" disabled={!a || a[2] - a[0] < 0.01} onClick={() => onDone(a!)}>{t("Search here")}</button></div>
+    </Dialog>
+  );
+}
+
+const SRC: Record<string, string> = { camera: t("camera AI"), server: t("server AI"), manual: t("manually") };
+
+export function EventDialog({ e, onClose, onChange }: { e: Ev; onClose: () => void; onChange: (e: Ev) => void }) {
+  const { cams, can } = useApp();
+  const nav = useNavigate();
+  const cam = cams.find((c) => c.id === e.camera_id);
+  const [note, setNote] = useState(e.note);
+  const [range, setRange] = useState<[number, number] | null>(null);
+  const [busy, run] = useBusy();
+  const patch = (b: object, msg: string) => run(async () => { onChange(await api<Ev>(`/events/${e.id}`, "PATCH", b)); toast(msg); });
+  const review = can(e.camera_id, "review");
+  if (range && cam) return <ExportDialog cam={cam} range={range} onRange={setRange} onClose={() => setRange(null)} />;
+  return (
+    <Dialog wide title={`${labelName(e.label)}, ${cam?.name ?? ""}`} onClose={onClose}>
+      {e.has_snapshot && <div className="still" style={css(evColor(e.label))}><Img path={`/events/${e.id}/snapshot.jpg`} alt={t("Event snapshot")} />{e.box && <div className="bbox" style={{ left: `${e.box[0] * 100}%`, top: `${e.box[1] * 100}%`, width: `${(e.box[2] - e.box[0]) * 100}%`, height: `${(e.box[3] - e.box[1]) * 100}%` }} />}</div>}
+      <dl className="kv">
+        <dt>{t("Time")}</dt><dd className="num">{fDateTime(e.start)}{e.end ? `, ${fDuration(e.end - e.start)}` : `, ${t("still in progress")}`}</dd>
+        <dt>{t("Detected by")}</dt><dd>{e.sources.map((s) => SRC[s] ?? s).join(` ${t("and")} `)}{e.score > 0 && e.sources.includes("server") && ` ${t("({p}% confidence)", { p: Math.round(e.score * 100) })}`}</dd>
+        {e.zone && <><dt>{t("Zone")}</dt><dd>{e.zone}</dd></>}
+        <dt>{t("Acknowledged")}</dt><dd>{e.reviewed_by || t("not yet")}</dd>
+        <dt>{t("Retention status")}</dt><dd>{e.locked ? t("kept, not deleted automatically") : t("deleted when the retention period ends")}</dd>
+      </dl>
+      {review && <Field label={t("Note")}><textarea id="ev-note" className="input" value={note} maxLength={2000} onChange={(x) => setNote(x.target.value)} onBlur={() => note !== e.note && patch({ note }, t("Note saved."))} /></Field>}
+      <div className="dlg-foot">
+        {review && <button className="btn" disabled={busy} onClick={() => patch({ locked: !e.locked }, e.locked ? t("Event no longer kept.") : t("Event kept."))}>{e.locked ? <LockOpen size={17} /> : <Lock size={17} />}{e.locked ? t("Stop keeping") : t("Keep event")}</button>}
+        {review && <button className="btn" disabled={busy} onClick={() => patch({ reviewed: !e.reviewed_by }, e.reviewed_by ? t("Event reopened.") : t("Event acknowledged."))}>{e.reviewed_by ? t("Reopen") : t("Acknowledge")}</button>}
+        {can(e.camera_id, "export") && <button className="btn" onClick={() => setRange([e.start - 10, (e.end ?? e.start + 30) + 10])}>{t("Export")}</button>}
+        <button className="btn primary" onClick={() => nav(`/live?k=${e.camera_id}&t=${Math.floor(e.start)}`)}><Play size={17} />{t("View recording")}</button>
+      </div>
+    </Dialog>
+  );
+}

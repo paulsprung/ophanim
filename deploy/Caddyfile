@@ -1,0 +1,70 @@
+{
+	# Keine Verwaltungsschnittstelle: Die Konfiguration ändert sich nur durch einen Neustart.
+	admin off
+	# Port 80 regelt der Block "http://" unten selbst: Zertifikat zum Herunterladen, alles andere zu HTTPS.
+	auto_https disable_redirects
+	# Browser schicken bei einer IP-Adresse keinen Servernamen mit. Dann gilt das Zertifikat für die IP.
+	default_sni {$HOST_IP}
+	# Das Stammzertifikat gehört auf die Geräte, nicht in den Container (der ist schreibgeschützt).
+	skip_install_trust
+	servers {
+		timeouts {
+			# Wer die Kopfzeilen tröpfchenweise schickt, hält keine Verbindung offen.
+			read_header 10s
+			idle 5m
+		}
+	}
+}
+
+# Wer die IP-Adresse oder einen anderen Namen eintippt, landet beim richtigen Namen.
+# Nur dort gibt es Ophanim: Passkeys und Cookies hängen am Namen, und fremde Namen (DNS-Rebinding) bekommen nichts.
+http:// {
+	# Das Stammzertifikat, damit Geräte Ophanim vertrauen. Es ist öffentlich, der Fingerabdruck steht am Ende der Installation.
+	handle /ophanim-root.crt {
+		root * /data/caddy/pki/authorities/local
+		rewrite * /root.crt
+		header Content-Type application/x-x509-ca-cert
+		header Content-Disposition "attachment; filename=ophanim-root.crt"
+		file_server
+	}
+	handle {
+		redir https://{$DOMAIN}{uri} 308
+	}
+}
+
+# Läuft Ophanim unter einem Namen, leitet die nackte IP dorthin um. Läuft es unter der IP selbst, steht hier localhost.
+https://{$REDIRECT_HOST} {
+	tls internal
+	redir https://{$DOMAIN}{uri} 308
+}
+
+{$DOMAIN} {
+	# TLS in .env: "internal" = eigene Zertifizierungsstelle von Caddy, eine E-Mail-Adresse = Let's Encrypt,
+	# oder zwei Dateien = Zertifikat der Firma, zum Beispiel "/certs/fullchain.pem /certs/key.pem".
+	tls {$TLS}
+
+	header {
+		-Server
+		# Die App setzt diese Kopfzeilen selbst. Hier stehen sie für Antworten, die Caddy allein gibt, etwa wenn die App gerade startet.
+		?X-Content-Type-Options nosniff
+		?Strict-Transport-Security "max-age=31536000"
+		?X-Frame-Options DENY
+		?Referrer-Policy no-referrer
+	}
+
+	@plans path /api/plans
+	request_body @plans {
+		max_size 13MB
+	}
+	@others not path /api/plans
+	request_body @others {
+		max_size 1MB
+	}
+
+	@assets path /assets/*
+	encode @assets zstd gzip
+
+	reverse_proxy app:8080 {
+		flush_interval -1
+	}
+}

@@ -1,0 +1,99 @@
+import { locale, t } from "../i18n";
+import { ArrowDown, ArrowDownLeft, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, Crosshair, Minus, Plus, Save, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { api, type Camera } from "../api";
+import { useApp } from "../app";
+import { ask, Range, toast, toastError, useLoad } from "../ui";
+
+interface State {
+  online: boolean; error?: string; presets?: { id: number; name: string }[]; spotlight_on?: boolean | null; auto_track?: boolean | null;
+  wifi_signal?: number | null; siren_on?: boolean | null;
+}
+const PAD: [string, typeof ArrowUp, string][] = [
+  ["leftup", ArrowUpLeft, t("Up left")], ["up", ArrowUp, t("Up")], ["rightup", ArrowUpRight, t("Up right")],
+  ["left", ArrowLeft, t("Left")], ["guard", Crosshair, t("Home position")], ["right", ArrowRight, t("Right")],
+  ["leftdown", ArrowDownLeft, t("Down left")], ["down", ArrowDown, t("Down")], ["rightdown", ArrowDownRight, t("Down right")],
+];
+
+/** Bedienpult einer einzelnen Kamera. Zeigt nur, was Kamera und Rechte hergeben. */
+export function Console({ cam }: { cam: Camera }) {
+  const { can } = useApp();
+  const { data: st, reload } = useLoad<State>(`/cameras/${cam.id}/state`, 5000);
+  const [speed, setSpeed] = useState(25);
+  const moving = useRef(false);
+  const [name, setName] = useState("");
+  const i = cam.info;
+  const post = async (path: string, body: object, done?: string) => { try { await api(`/cameras/${cam.id}${path}`, "POST", body); if (done) toast(done); setTimeout(reload, 900); } catch (e) { toastError(e); } };
+  const move = (m: string) => { moving.current = true; post("/ptz", { move: m, speed }); };
+  const stop = () => { if (!moving.current) return; moving.current = false; post("/ptz", { move: "stop" }); };
+  useEffect(() => { addEventListener("pointerup", stop); addEventListener("blur", stop); return () => { stop(); removeEventListener("pointerup", stop); removeEventListener("blur", stop); }; }, [cam.id]);
+  const hold = (m: string) => ({
+    onPointerDown: (e: React.PointerEvent) => { e.preventDefault(); move(m); },
+    onKeyDown: (e: React.KeyboardEvent) => { if ((e.key === "Enter" || e.key === " ") && !e.repeat) { e.preventDefault(); move(m); } },
+    onKeyUp: stop,
+  });
+  const act = (action: string, done?: string) => post("/action", { action }, done);
+  const freeId = () => { const used = new Set(st?.presets?.map((p) => p.id)); for (let n = 1; n < 64; n++) if (!used.has(n)) return n; return 63; };
+  const off = cam.kind === "reolink" && st && !st.online;
+
+  return (
+    <aside className="pult" aria-label={t("Control panel")}>
+      {off && <div className="note bad">{t("Camera control cannot be reached.")}</div>}
+      {i.ptz && can(cam.id, "ptz") && (
+        <div className="box">
+          <h3>{t("Pan and zoom")}</h3>
+          <div className="dial">
+            {PAD.map(([m, Icon, label], n) => m === "guard"
+              ? <button key={m} className="hub" disabled={!i.guard || !!off} aria-label={label} title={label} onClick={() => act("guard_goto")}><Icon size={22} /></button>
+              : <button key={m} className={`spoke s${n}`} disabled={!!off} aria-label={label} title={label} {...hold(m)}><Icon size={18} /></button>)}
+          </div>
+          {i.zoom && <div className="zoom"><button className="btn icon" aria-label={t("Zoom out")} {...hold("zoomout")} disabled={!!off}><Minus size={18} /></button><span>{t("Zoom")}</span><button className="btn icon" aria-label={t("Zoom in")} {...hold("zoomin")} disabled={!!off}><Plus size={18} /></button></div>}
+          <label className="field"><span>{t("Speed")}</span><Range value={speed} min={1} max={64} onCommit={setSpeed} /></label>
+          <div className="keys">
+            {i.auto_track && <button className={`btn ${st?.auto_track ? "on" : ""}`} onClick={() => act(st?.auto_track ? "track_off" : "track_on")}>{st?.auto_track ? t("Auto-tracking on") : t("Auto-tracking off")}</button>}
+            {i.patrol && <button className="btn" onClick={() => act("patrol_on", t("Patrol started."))}>{t("Start patrol")}</button>}
+            {i.patrol && <button className="btn" onClick={() => act("patrol_off", t("Patrol stopped."))}>{t("Stop patrol")}</button>}
+            {i.guard && can(cam.id, "configure") && <button className="btn" onClick={() => act("guard_set", t("Home position saved."))}>{t("Set home position here")}</button>}
+          </div>
+        </div>
+      )}
+      {i.ptz && can(cam.id, "ptz") && (
+        <div className="box">
+          <h3>{t("Positions")}</h3>
+          {st?.presets?.length ? <div className="stack tight">{st.presets.map((p) => (
+            <div className="row" key={p.id} style={{ flexWrap: "nowrap" }}><button className="btn grow" onClick={() => post("/preset/goto", { id: p.id })}>{p.name}</button>
+              {can(cam.id, "configure") && <button className="btn quiet icon" aria-label={t("Delete {name}", { name: p.name })} onClick={async () => (await ask(t("Delete position?"), t("“{name}” will be deleted from the camera.", { name: p.name }), t("Delete position"))) && post("/preset/delete", { id: p.id })}><Trash2 size={16} /></button>}
+            </div>))}</div> : <p className="muted small">{t("No positions saved yet.")}</p>}
+          {can(cam.id, "configure") && (
+            <form className="row" style={{ flexWrap: "nowrap" }} onSubmit={(e) => { e.preventDefault(); post("/preset/save", { id: freeId(), name }, t("Position saved.")); setName(""); }}>
+              <input className="input" required maxLength={30} placeholder={t("Name")} aria-label={t("Position name")} value={name} onChange={(e) => setName(e.target.value)} /><button className="btn icon" aria-label={t("Save current position")} title={t("Save current position")}><Save size={17} /></button>
+            </form>
+          )}
+        </div>
+      )}
+      {can(cam.id, "control") && (
+        <div className="box">
+          <h3>{t("Light and alarm")}</h3>
+          <div className="keys">
+            {i.spotlight && <button className={`btn ${st?.spotlight_on ? "on" : ""}`} onClick={() => act(st?.spotlight_on ? "light_off" : "light_on")}>{st?.spotlight_on ? t("Spotlight off") : t("Spotlight on")}</button>}
+            {i.siren && <button className="btn danger" onClick={() => act("siren_on", t("Siren sounds for 30 seconds."))}>{t("Siren on")}</button>}
+            {i.siren && <button className="btn" onClick={() => act("siren_off", t("Siren off."))}>{t("Siren off")}</button>}
+            <button className="btn danger" onClick={() => act("alarm", t("Alarm triggered."))}>{t("Trigger alarm")}</button>
+          </div>
+        </div>
+      )}
+      <div className="box">
+        <h3>{t("Camera")}</h3>
+        <dl className="kv small">
+          {i.model && <><dt>{t("Model")}</dt><dd>{i.model}</dd></>}
+          {cam.location && <><dt>{t("Place")}</dt><dd>{cam.location}</dd></>}
+          {st?.wifi_signal != null && <><dt>{t("Wi-Fi")}</dt><dd>{st.wifi_signal < 0 ? `${st.wifi_signal} dBm` : t("{n} of 4", { n: st.wifi_signal })}</dd></>}
+          {cam.status.recorders.map((r) => <div key={r.stream} style={{ display: "contents" }}><dt>{r.stream === "main" ? t("HD recording") : t("SD recording")}</dt><dd>{r.state === "recording" ? t("running") : r.state === "paused" ? t("paused by schedule") : r.state === "starting" ? t("starting") : r.error}{r.probe && ` (${r.probe.width}×${r.probe.height}, ${r.probe.codec.toUpperCase().replace("H", "H.")})`}</dd></div>)}
+          {cam.status.detector && <><dt>{t("Server AI")}</dt><dd className="num">{t("{n} fps", { n: cam.status.detector.fps.toLocaleString(locale()) })}</dd></>}
+        </dl>
+        {can(cam.id, "configure") && <Link className="btn" to={`/verwaltung/kameras/${cam.id}`}>{t("Open settings")}</Link>}
+      </div>
+    </aside>
+  );
+}

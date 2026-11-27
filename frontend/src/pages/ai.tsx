@@ -1,0 +1,55 @@
+import { locale, plural, t } from "../i18n";
+import { Copy, Plus } from "lucide-react";
+import { useState } from "react";
+import { api, fDateTime } from "../api";
+import { ask, Check, Dialog, Empty, Field, toast, useBusy, useLoad, Section } from "../ui";
+import { Select } from "../fields";
+
+interface Token { id: number; name: string; hint: string; owner: string; scopes: string[]; allowed_nets: string[]; expires_at: number | null; last_used: number | null; last_ip: string; calls: number }
+interface Data { enabled: boolean; url: string; scopes: Record<string, string>; tokens: Token[] }
+const NAMES: Record<string, string> = { read: t("Read"), people: t("Personal data"), images: t("Images"), control: t("Control") };
+
+export default function AiPage() {
+  const { data, reload } = useLoad<Data>("/mcp/tokens");
+  const [add, setAdd] = useState(false);
+  const [f, set] = useState({ name: "", scopes: ["read"], nets: "", days: 90 });
+  const [token, setToken] = useState("");
+  const [busy, run] = useBusy();
+  if (!data) return null;
+  const config = JSON.stringify({ mcpServers: { ophanim: { type: "http", url: data.url, headers: { Authorization: `Bearer ${token || "oph_…"}` } } } }, null, 2);
+  const copy = (text: string, msg: string) => navigator.clipboard.writeText(text).then(() => toast(msg)).catch(() => toast(t("Copying is not allowed here. Select the text by hand.")));
+  return (
+    <div className="page-in narrow">
+      <div className="page-head"><h1>{t("AI access")}</h1><button className="btn primary" onClick={() => { set({ name: "", scopes: ["read"], nets: "", days: 90 }); setToken(""); setAdd(true); }}><Plus size={18} />{t("Create key")}</button></div>
+      <Section title={t("Access")} about={t("Local AI applications query Ophanim over MCP. Every call is recorded in the audit log. Deleting, exporting and user management are blocked.")}>
+      <div className="settings"><label className="setting"><div>{t("MCP access")}<small>{t("When off, all keys are rejected.")}</small></div>
+        <input id="mcp-on" type="checkbox" role="switch" className="switch" checked={data.enabled} onChange={(e) => run(async () => { await api("/settings", "PUT", { mcp_enabled: e.target.checked }); await reload(); toast(e.target.checked ? t("AI access is on.") : t("AI access is off.")); })} /></label></div>
+      </Section>
+      <Section flush title={t("Keys")}>
+      {!data.tokens.length ? <Empty title={t("No keys yet")}><p>{t("One key per application.")}</p><button className="btn" onClick={() => { set({ name: "", scopes: ["read"], nets: "", days: 90 }); setToken(""); setAdd(true); }}><Plus size={18} />{t("Create key")}</button></Empty> : (
+        <div className="scroll-x"><table className="list"><thead><tr><th>{t("Key")}</th><th>{t("Allowed")}</th><th className="opt">{t("Networks")}</th><th className="opt">{t("Last used")}</th><th>{t("Valid until")}</th><th /></tr></thead><tbody>{data.tokens.map((tok) => (
+          <tr key={tok.id}><td><b>{tok.name}</b><div className="muted small">{t("{hint}… by {owner}", { hint: tok.hint, owner: tok.owner })}</div></td><td><div className="chips">{tok.scopes.map((s) => <span key={s} className={`tag ${s === "control" ? "yellow" : ""}`}>{NAMES[s] ?? s}</span>)}</div></td>
+            <td className="opt small">{tok.allowed_nets.join(", ") || t("all")}</td><td className="opt small num">{tok.last_used ? <>{fDateTime(tok.last_used)}<div className="muted">{plural(tok.calls, "{n} call, {ip}", "{n} calls, {ip}", { n: tok.calls.toLocaleString(locale()), ip: tok.last_ip })}</div></> : t("never")}</td>
+            <td className="small num">{!tok.expires_at ? t("unlimited") : tok.expires_at < Date.now() / 1000 ? <span className="tag red">{t("expired")}</span> : fDateTime(tok.expires_at).slice(0, 10)}</td>
+            <td><div className="row end"><button className="btn quiet" onClick={async () => (await ask(t("Delete key?"), t("“{name}” loses access immediately.", { name: tok.name }), t("Delete key"))) && run(async () => { await api(`/mcp/tokens/${tok.id}`, "DELETE"); await reload(); })}>{t("Delete")}</button></div></td></tr>))}</tbody></table></div>)}
+      </Section>
+      <Section title={t("Connect")} about={t("Streamable HTTP with the key as a bearer token. The application must trust this server's certificate.")} action={<button className="btn" onClick={() => copy(config, t("Configuration copied."))}><Copy size={16} />{t("Copy")}</button>}>
+        <pre className="code">{config}</pre></Section>
+      {add && <Dialog title={token ? t("Copy key") : t("Create key")} onClose={() => setAdd(false)}>
+        {token ? <>
+          <p>{t("Shown only once.")}</p>
+          <input id="mcp-token" className="input" readOnly value={token} onFocus={(e) => e.target.select()} />
+          <div className="dlg-foot"><button className="btn" onClick={() => copy(config, t("Configuration copied."))}>{t("Copy configuration")}</button><button className="btn primary" onClick={() => copy(token, t("Key copied."))}><Copy size={16} />{t("Copy key")}</button></div>
+        </> : <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await api("/mcp/tokens", "POST", { name: f.name, scopes: f.scopes, days: f.days, allowed_nets: f.nets.split(/[\s,]+/).filter(Boolean) }); setToken(r.token); await reload(); }); }}>
+          <Field label={t("Name")}><input id="mcp-name" className="input" required maxLength={40} value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Field>
+          <div className="stack tight"><span className="legend">{t("What can the AI do?")}</span>{Object.entries(data.scopes).map(([k, v]) => <Check key={k} label={NAMES[k] ?? k} hint={v} checked={f.scopes.includes(k)} onChange={(on) => set({ ...f, scopes: on ? [...f.scopes, k] : f.scopes.filter((x) => x !== k) })} />)}</div>
+          {f.scopes.includes("images") && <div className="note warn">{t("Images of people are sent to the AI. Use this only with a model you host yourself.")}</div>}
+          {f.scopes.includes("control") && <div className="note warn">{t("The AI can arm the system, restart cameras and change settings.")}</div>}
+          <div className="cols"><Field label={t("Only from these networks")} hint={t("Leave empty to allow any network.")}><input id="mcp-nets" className="input" placeholder="10.0.20.5, 10.0.30.0/24" value={f.nets} onChange={(e) => set({ ...f, nets: e.target.value })} /></Field>
+            <Field label={t("Valid for")}><Select id="mcp-days" label={t("Valid for")} value={f.days} onChange={(v) => set({ ...f, days: v })} options={[{ value: 30, label: t("{n} days", { n: 30 }) }, { value: 90, label: t("{n} days", { n: 90 }) }, { value: 365, label: t("1 year") }, { value: 0, label: t("Unlimited") }]} /></Field></div>
+          <div className="dlg-foot"><button className="btn primary" disabled={busy || !f.scopes.length}>{t("Create key")}</button></div>
+        </form>}
+      </Dialog>}
+    </div>
+  );
+}

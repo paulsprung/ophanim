@@ -1,0 +1,14 @@
+import "@fontsource-variable/sofia-sans/wght.css";
+import "./styles.css";
+import { createRoot } from "react-dom/client";
+import { BrowserRouter, MemoryRouter } from "react-router-dom";
+import { DEMO } from "./api";
+import { App } from "./app";
+import { applyTheme } from "./theme";
+
+applyTheme();
+if (!DEMO && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+
+// Die Vorführung kennt Sprungmarken wie #live oder #system, damit sich einzelne Seiten verlinken lassen.
+const DEMO_PAGES: Record<string, string> = { live: "/live", suche: "/suche", exporte: "/exporte", konto: "/konto", kameras: "/verwaltung/kameras", plaene: "/verwaltung/plaene", alarme: "/verwaltung/alarme", benutzer: "/verwaltung/benutzer", ki: "/verwaltung/ki", protokoll: "/verwaltung/protokoll", system: "/verwaltung/system" };
+createRoot(document.getElementById("root")!).render(DEMO ? <MemoryRouter initialEntries={[DEMO_PAGES[location.hash.slice(1)] ?? "/"]}><App /></MemoryRouter> : <BrowserRouter><App /></BrowserRouter>);

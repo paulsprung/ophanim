@@ -1,0 +1,11 @@
+**/node_modules
+**/dist
+**/dist-demo
+ophanim-*.html
+**/__pycache__
+.env
+data
+media
+run
+backend/tests
+backup

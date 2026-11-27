@@ -1,0 +1,99 @@
+name: ophanim
+
+services:
+  app:
+    build:
+      context: .
+      args:
+        # Ändert sich dieser Wert, holt der Bau frische Systempakete (ffmpeg, OpenSSL). install.sh setzt ihn auf die Kalenderwoche.
+        APT_REFRESH: ${APT_REFRESH:-0}
+    image: ophanim:latest
+    restart: unless-stopped
+    environment:
+      TZ: ${TIMEZONE:-Europe/Berlin}
+      OPHANIM_PUBLIC_URL: https://${DOMAIN:?DOMAIN fehlt in .env}
+      OPHANIM_SETUP_TOKEN: ${SETUP_TOKEN:-}
+      # Sprache des Servers für Mails, Push und Systemmeldungen (en oder de), solange unter System nichts anderes steht.
+      OPHANIM_LANG: ${OPHANIM_LANG:-en}
+      # Update-Hinweis unter System: GitHub-Repository "besitzer/name", Token nur für private Repositories
+      OPHANIM_UPDATE_REPO: ${OPHANIM_UPDATE_REPO:-}
+      OPHANIM_UPDATE_TOKEN: ${OPHANIM_UPDATE_TOKEN:-}
+      OPHANIM_TALK: ${TALK:-0}
+      OPHANIM_WEBRTC_CANDIDATES: ${WEBRTC_CANDIDATES:-}
+      OPHANIM_DETECTOR_THREADS: ${DETECTOR_THREADS:-2}
+      OPHANIM_BACKUP_DIR: /backup
+      # Nur Caddy darf sagen, von welcher Adresse eine Anfrage kommt. Sonst könnte jeder im Docker-Netz
+      # seine Adresse frei wählen und damit Anmeldesperren und Netzbeschränkungen umgehen.
+      OPHANIM_TRUSTED_PROXIES: 172.30.77.2
+    volumes:
+      - ${DATA_PATH:-./data}:/data
+      - ${MEDIA_PATH:-./media}:/media
+      # Nächtliche Sicherungen. Am besten eine andere Platte oder ein eingehängtes NAS.
+      - ${BACKUP_PATH:-./backup}:/backup
+    tmpfs:
+      - /tmp:size=512m
+      # Hier liegt die go2rtc-Konfiguration mit Kamera-Passwörtern, deshalb nur im Arbeitsspeicher.
+      - /run/ophanim:uid=10001,gid=10001,mode=0700
+    ports:
+      # Nur für Durchsagen (TALK=1). Ohne WEBRTC_BIND hört der Port nur auf dem Server selbst.
+      - "${WEBRTC_BIND:-127.0.0.1}:8555:8555/tcp"
+      - "${WEBRTC_BIND:-127.0.0.1}:8555:8555/udp"
+    networks:
+      inner:
+        ipv4_address: 172.30.77.3
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    stop_grace_period: 20s
+    mem_limit: ${MEM_LIMIT:-4g}
+    pids_limit: 600
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      DOMAIN: ${DOMAIN}
+      TLS: ${TLS:-internal}
+      # LAN-Adresse des Servers. Läuft Ophanim unter einem Namen, wird wer sie eintippt dorthin umgeleitet.
+      HOST_IP: ${HOST_IP:-127.0.0.1}
+      REDIRECT_HOST: ${REDIRECT_HOST:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      # Eigenes Zertifikat der Firma, falls TLS darauf zeigt (siehe .env.example)
+      - ./deploy/certs:/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      inner:
+        ipv4_address: 172.30.77.2
+    # Caddy läuft im Container als root, darf aber nichts außer die Ports 80 und 443 belegen.
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 512m
+    pids_limit: 200
+    security_opt: ["no-new-privileges:true"]
+    logging: *logging
+
+networks:
+  # Festes kleines Netz, damit die App genau eine Adresse als Vorschaltserver kennt.
+  # Kollidiert es mit einem Netz der Firma, hier und oben bei beiden Adressen und TRUSTED_PROXIES ändern.
+  inner:
+    ipam:
+      config:
+        - subnet: 172.30.77.0/29
+
+volumes:
+  caddy_data:
+  caddy_config:

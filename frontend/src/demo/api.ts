@@ -1,0 +1,365 @@
+// Nachgebaute Server-API für die Vorführung. Alles bleibt im Arbeitsspeicher der Seite.
+import { ApiError, type Camera, type Ev, type ExportRow, type Grant, type Group, type Me, type Perm, type UserRow } from "../api";
+import { getLang, plural, t } from "../i18n";
+import { actorById, actors, edits, extra, hourOf, planImage, ptz, scene, SCENES, SITE, still, toEvent } from "./world";
+
+const PERMS: Record<Perm, string> = { live: t("View live video"), audio: t("Listen to audio"), playback: t("View recordings"), export: t("Export recordings"), approve: t("Approve other people's exports"), ptz: t("Pan and zoom the camera"), control: t("Operate light, siren and alarm"), arm: t("Arm and disarm the system"), talk: t("Talk through the camera"), review: t("Acknowledge and keep events"), configure: t("Configure the camera") };
+const ALL = Object.keys(PERMS) as Perm[];
+const now = () => Date.now() / 1000;
+const T0 = now();
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+let groups: Group[] = SITE ? [{ id: 1, name: "Serverraum", description: t("R 0.12 in the basement"), camera_ids: [6] }] : [
+  { id: 1, name: t("Outdoor areas"), description: t("Tor Nord, Hof and Parkplatz"), camera_ids: [1, 2, 3] },
+  { id: 2, name: t("Indoor areas"), description: t("Halle 2 and Empfang"), camera_ids: [4, 5] },
+  { id: 3, name: "IT", description: t("IT only"), camera_ids: [6] },
+];
+const g = (group_id: number, permissions: Perm[], history_hours = 0): Grant => ({ group_id, permissions, history_hours });
+const U = (id: number, username: string, display_name: string, role: UserRow["role"], grants: Grant[], x: Partial<UserRow> = {}): UserRow => ({ id, username, display_name, email: `${username}@nordlicht.example`, role, enabled: true, expires_at: null, last_login: now() - id * 5300, totp: true, passkeys: id % 2, pending: false, locked: false, grants, ...x });
+const SITE_USERS: UserRow[] = [
+  U(1, "admin", `Kim Berger (${t("Head of IT")})`, "admin", [], { passkeys: 2 }),
+  U(2, "vertretung", `Alex Winter (${t("Deputy")})`, "admin", []),
+  U(3, "technik", `Sam Kurz (${t("IT technician")})`, "user", [g(1, ["live", "playback", "ptz", "review"], 72)]),
+  U(4, "bereitschaft", `Jona Fuchs (${t("On call")})`, "user", [g(1, ["live", "playback", "ptz", "control", "arm", "talk", "review"], 24)]),
+  U(5, "leitung", `Robin Vogt (${t("Managing director")})`, "user", [g(1, ["live", "playback", "approve"], 72)]),
+  U(6, "dsb", `Mika Sommer (${t("Data protection")})`, "auditor", []),
+  U(7, "betriebsrat", `Chris Adler (${t("Works council")})`, "auditor", []),
+  U(8, "klima", t("Frostig Ltd (air conditioning)"), "user", [], { expires_at: now() + 2 * 86400, pending: true, totp: false, passkeys: 0, last_login: null }),
+];
+let users: UserRow[] = SITE ? SITE_USERS : [
+  U(1, "admin", "Kim Berger", "admin", [], { passkeys: 2 }),
+  U(2, "wache", t("Night watch"), "user", [g(1, ["live", "playback", "ptz", "control", "arm", "talk", "review"], 24), g(2, ["live"])]),
+  U(3, "dsb", t("Data protection"), "auditor", []),
+  U(4, "leitung", "Robin Vogt", "user", [g(1, ["live", "playback", "export", "approve", "review"]), g(2, ["live", "playback", "export", "approve"])]),
+  U(5, "praktikum", "Toni Lang", "user", [g(2, ["live"])], { totp: false, passkeys: 0, pending: true, last_login: null }),
+];
+let current = "admin";
+// Die Vorführung lässt sich direkt auf einem Bildschirm öffnen: #anmeldung oder #einrichtung.
+export const HASH = { setup: "einrichtung", login: "anmeldung", app: "" } as const;
+export const startScreen = (): "app" | "login" | "setup" => (location.hash === "#einrichtung" ? "setup" : location.hash === "#anmeldung" ? "login" : "app");
+let screen: "app" | "login" | "setup" | "enroll" = startScreen();
+const layouts: Record<string, Me["layouts"]> = SITE ? {} : { admin: [{ name: t("Tor Nord and Hof"), cameras: [1, 2], cols: 2 }] };
+const conf: Record<string, any> = { org_name: SITE ? "IT-Serverraum" : "Nordlicht Logistik", timezone: "Europe/Berlin", require_2fa: "all", session_idle_minutes: 60, session_max_hours: 12, key_saved: false, four_eyes_export: true, export_quota_gb: 50, export_days: 14, max_disk_percent: 90, audit_days: 365, armed: SITE, arm_schedule: SITE ? [{ days: [0, 1, 2, 3, 4], start: "18:00", end: "07:00" }, { days: [5, 6], start: "00:00", end: "24:00" }] : [{ days: [0, 1, 2, 3, 4], start: "20:00", end: "06:00" }], smtp_host: "mail.nordlicht.example", smtp_port: 587, smtp_security: "starttls", smtp_user: "ophanim", smtp_password_set: true, smtp_from: "ophanim@nordlicht.example", webhook_url: "", mcp_enabled: true };
+const AI_KEY = t("IT assistant");
+let tokens: any[] = [{ id: 1, name: AI_KEY, hint: "oph_7kQ2", owner: "admin", scopes: ["read", "people"], allowed_nets: ["10.0.20.0/24"], expires_at: now() + 61 * 86400, created_at: now() - 29 * 86400, last_used: now() - 940, last_ip: "10.0.20.7", calls: 1284 }];
+let rules: any[] = SITE ? [
+  { id: 1, name: t("Person outside working hours"), enabled: true, camera_ids: [6], labels: ["person"], zone: "", schedule: [{ days: [0, 1, 2, 3, 4], start: "18:00", end: "07:00" }, { days: [5, 6], start: "00:00", end: "24:00" }], only_armed: true, cooldown: 300, user_ids: [1, 2, 4], actions: { push: true, email: true, lock: true } },
+  { id: 2, name: t("Camera offline"), enabled: true, camera_ids: [], labels: ["offline"], zone: "", schedule: [], only_armed: false, cooldown: 600, user_ids: [1, 2, 4], actions: { push: true, email: true } },
+] : [
+  { id: 1, name: t("Person in Hof at night"), enabled: true, camera_ids: [2], labels: ["person"], zone: "", schedule: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "21:00", end: "05:30" }], only_armed: true, cooldown: 120, user_ids: [2, 4], actions: { push: true, spotlight: true, spotlight_seconds: 60, lock: true } },
+  { id: 2, name: t("Camera offline"), enabled: true, camera_ids: [], labels: ["offline"], zone: "", schedule: [], only_armed: false, cooldown: 600, user_ids: [1], actions: { push: true, email: true } },
+];
+let plans = SITE ? [{ id: 1, name: "Serverraum R 0.12", v: "2", markers: [{ camera_id: 6, x: 0.82, y: 0.86, angle: -145, spread: 88, reach: 0.52 }] }] : [{ id: 1, name: t("Premises"), v: "1", markers: [{ camera_id: 1, x: 0.8, y: 0.88, angle: -110, spread: 80, reach: 0.17 }, { camera_id: 2, x: 0.56, y: 0.5, angle: 60, spread: 95, reach: 0.17 }, { camera_id: 3, x: 0.1, y: 0.18, angle: 55, spread: 70, reach: 0.22 }, { camera_id: 4, x: 0.42, y: 0.3, angle: 70, spread: 80, reach: 0.13 }, { camera_id: 5, x: 0.89, y: 0.25, angle: 160, spread: 75, reach: 0.12 }, { camera_id: 6, x: 0.35, y: 0.7, angle: -10, spread: 80, reach: 0.12 }] }];
+const full: Record<number, any> = {};
+for (const s of SCENES)
+  full[s.id] = { id: s.id, name: s.name, location: s.location, kind: "reolink", host: `192.168.40.${20 + s.id}`, channel: 0, username: "admin", transport: "rtsp", enabled: true, position: s.id, record_mode: SITE ? "events" : "continuous", record_sub: true, record_audio: false, record_schedule: [], retention_hours: 72, event_retention_hours: 72, pre_seconds: 10, post_seconds: 20, detect_camera: true, detect_server: true, detect_labels: SITE ? ["person"] : ["person", "vehicle", "animal"], detect_motion_events: false, detect_threshold: 0.5, motion_sensitivity: 50, zones: SITE ? [{ name: "Racks", mode: "include", points: [[0, 0.5], [0.32, 0.55], [0.56, 0.7], [0.52, 0.99], [0, 0.99]], labels: ["person"], dwell: 0 }, { name: "USV", mode: "include", points: [[0.66, 0.6], [0.95, 0.62], [0.97, 0.95], [0.66, 0.95]], labels: ["person"], dwell: 0 }] : s.id === 2 ? [{ name: "Ladezone", mode: "include", points: [[0.02, 0.6], [0.65, 0.58], [0.75, 0.97], [0.02, 0.97]], labels: ["person", "vehicle"], dwell: 0 }] : [], has_password: true, has_main_url: false, has_sub_url: false,
+    info: { model: s.box, firmware: "v3.1.0.4366", hardware: "IPC_566SD65MP", mac: `ec:71:db:40:10:0${s.id}`, ai_types: ["people", "vehicle", "dog_cat"], ptz: s.box !== "RLC-810A", zoom: s.box === "E1 Outdoor Pro", two_way_audio: true, siren: true, spotlight: s.box === "E1 Outdoor Pro", auto_track: s.box === "E1 Outdoor Pro", patrol: true, guard: true } };
+const presets: Record<number, { id: number; name: string }[]> = SITE ? { 6: [{ id: 1, name: "Racks" }, { id: 2, name: t("Door") }, { id: 3, name: t("UPS and air conditioning") }] } : { 1: [{ id: 1, name: t("Barrier") }, { id: 2, name: t("Gatehouse") }], 2: [{ id: 1, name: t("Ramp {n}", { n: 1 }) }, { id: 2, name: t("Ramp {n}", { n: 3 }) }], 3: [{ id: 1, name: t("Row A") }] };
+const POS: Record<number, [number, number, number]> = SITE ? { 1: [-0.9, 0.1, 1.5], 2: [0.35, -0.1, 2], 3: [0.95, 0.2, 1.7] } : { 1: [-0.6, 0, 1.6], 2: [0.6, 0.1, 1.8], 3: [0, 0.6, 1.5] };
+const ctl: Record<number, any[]> = {};
+const OSD_POS = [{ value: "Off", label: t("Off") }, { value: "Upper Left", label: t("Top left") }, { value: "Top Center", label: t("Top center") }, { value: "Upper Right", label: t("Top right") }, { value: "Lower Left", label: t("Bottom left") }, { value: "Bottom Center", label: t("Bottom center") }, { value: "Lower Right", label: t("Bottom right") }];
+const controls = (id: number) => (ctl[id] ??= [
+  { key: "auto_track", section: t("Tracking"), label: t("Auto-tracking"), kind: "switch", value: ptz(id).track, hint: t("The camera follows detected people, vehicles and animals.") },
+  { key: "guard", section: t("Tracking"), label: t("Return to home position"), kind: "switch", value: true, hint: "" },
+  { key: "guard_time", section: t("Tracking"), label: t("Return after (seconds)"), kind: "range", value: 60, min: 10, max: 300, hint: "" },
+  { key: "spotlight_mode", section: t("Light and alarm"), label: t("Spotlight mode"), kind: "select", value: 1, hint: "", options: [{ value: 0, label: t("Off") }, { value: 1, label: t("Automatic") }, { value: 2, label: t("On at night") }] },
+  { key: "spotlight_brightness", section: t("Light and alarm"), label: t("Spotlight brightness"), kind: "range", value: 80, min: 1, max: 100, hint: "" },
+  { key: "ir", section: t("Light and alarm"), label: t("Automatic infrared light"), kind: "switch", value: true, hint: "" },
+  { key: "audio", section: t("Light and alarm"), label: t("Camera microphone"), kind: "switch", value: false, hint: t("Recording sound is usually not allowed in Germany (§ 201 StGB).") },
+  { key: "day_night", section: t("Image"), label: t("Day/night"), kind: "select", value: "Auto", hint: "", options: [{ value: "Auto", label: t("Automatic") }, { value: "Color", label: t("Color") }, { value: "Black&White", label: t("Black and white") }] },
+  { key: "brightness", section: t("Image"), label: t("Brightness"), kind: "range", value: 128, min: 0, max: 255, hint: "" },
+  { key: "encoding", section: "Stream", label: t("Main stream codec"), kind: "select", value: "h265", hint: "", options: [{ value: "h264", label: "H.264" }, { value: "h265", label: "H.265" }] },
+  { key: "ai_sens:people", section: t("Camera AI"), label: t("People: sensitivity"), kind: "range", value: 60, min: 0, max: 100, hint: "" },
+  { key: "osd_time", section: t("Overlay"), label: t("Date and time"), kind: "select", value: "Upper Right", hint: "", options: OSD_POS },
+  { key: "osd_name", section: t("Overlay"), label: t("Camera name"), kind: "select", value: "Off", hint: "", options: OSD_POS },
+  { key: "osd_24h", section: t("Overlay"), label: t("24-hour clock"), kind: "switch", value: true, hint: "" },
+  { key: "osd_date", section: t("Overlay"), label: t("Date format"), kind: "select", value: "DD/MM/YYYY", hint: "", options: [{ value: "DD/MM/YYYY", label: "27/11/2026" }, { value: "YYYY/MM/DD", label: "2026/11/27" }, { value: "MM/DD/YYYY", label: "11/27/2026" }] },
+  { key: "privacy_mode", section: t("Privacy and storage"), label: t("Privacy mode"), kind: "switch", value: false, hint: t("The camera sends no image, so nothing is recorded.") },
+  { key: "sd_recording", section: t("Privacy and storage"), label: t("Also record to SD card"), kind: "switch", value: true, hint: "" },
+  { key: "cloud_push", section: t("Privacy and storage"), label: t("Push via Reolink cloud"), kind: "switch", value: false, hint: t("Not needed, Ophanim sends its own notifications. Recommended: off.") },
+]);
+
+let exportsList: ExportRow[] = SITE ? [
+  { id: 1, camera_id: 6, camera_name: "Serverraum", requested_by: "admin", approved_by: "", reason: t("Unclear entry in the evening, ticket 4711"), start: now() - 9000, end: now() - 8880, status: "pending", error: "", size: 0, sha256: "", created_at: now() - 1400, mine: false, can_approve: true },
+] : [
+  { id: 2, camera_id: 2, camera_name: "Hof", requested_by: "leitung", approved_by: "", reason: t("Damage at ramp 3, case 2291"), start: now() - 9000, end: now() - 8700, status: "pending", error: "", size: 0, sha256: "", created_at: now() - 2400, mine: false, can_approve: true },
+  { id: 1, camera_id: 1, camera_name: "Tor Nord", requested_by: "admin", approved_by: "leitung", reason: t("Accident at the barrier"), start: now() - 92000, end: now() - 91760, status: "done", error: "", size: 148_300_000, sha256: "9f2c41d07be9a1c3558e0c7be7d3b1aa20f46e1d07c9be85f7a1dd64bb0913ce", created_at: now() - 88000, mine: true, can_approve: false },
+];
+const auditLog: any[] = [];
+const log = (action: string, target = "", detail = "", user = current, ts = now(), ip = "10.0.10.24") => auditLog.unshift({ id: 1000 + auditLog.length, ts, user, ip, action, target, detail });
+const keyOf = (user: string, args: string) => t("Key owned by {user}. {args}", { user, args });
+const reasonOf = (id: number, reason: string) => t("Export {id}. Reason: {reason}", { id, reason });
+const SITE_LOG: any[] = [["login", "", "Passkey", "admin", 5200], ["live_view", "Serverraum", "", "technik", 6100], ["alarm", "Serverraum", t("Rule “{name}”", { name: t("Person outside working hours") }), "system", 8990], ["playback", "Serverraum", "", "bereitschaft", 8700], ["export_requested", "Serverraum", reasonOf(1, t("Unclear entry in the evening, ticket 4711")), "admin", 1400], ["mcp_call", "diagnose_camera", keyOf("admin", '{"camera_id": 6}'), `KI:${AI_KEY}`, 900], ["user_created", "klima", t("Role user. Access ends in 2 days"), "admin", 90000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000]];
+(SITE ? SITE_LOG : [["login", "", "Passkey", "admin", 5200], ["live_view", "Hof", "", "wache", 6100], ["mcp_call", "security_check", keyOf("admin", "{}"), `KI:${AI_KEY}`, 940], ["mcp_call", "diagnose_camera", keyOf("admin", '{"camera_id": 4}'), `KI:${AI_KEY}`, 900], ["export_requested", "Hof", reasonOf(2, t("Damage at ramp 3, case 2291")), "leitung", 2400], ["playback", "Hof", "", "leitung", 2700], ["login_failed", "", t("second factor"), "praktikum", 7300], ["export_approved", "Tor Nord", t("Export {id} by {user}", { id: 1, user: "admin" }), "leitung", 87000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000]]).sort((a, b) => (b[4] as number) - (a[4] as number)).forEach(([a, t, d, u, s]) => log(a as string, t as string, d as string, u as string, now() - (s as number)));
+
+// ---------------------------------------------------------------- Rechte
+
+const me = () => users.find((u) => u.username === current)!;
+function access(): Record<number, { perms: Perm[]; hours: number }> {
+  const u = me(), out: Record<number, { perms: Perm[]; hours: number }> = {};
+  if (u.role === "admin") { SCENES.forEach((s) => full[s.id] && (out[s.id] = { perms: ALL, hours: 0 })); return out; }
+  for (const gr of u.grants) for (const id of groups.find((x) => x.id === gr.group_id)?.camera_ids ?? []) {
+    const o = (out[id] ??= { perms: [], hours: gr.history_hours });
+    o.perms = [...new Set([...o.perms, ...gr.permissions])];
+  }
+  return out;
+}
+const deny = (text = t("You do not have permission for this.")) => { throw new ApiError(403, text); };
+const need = (id: number, p: Perm) => { const a = access()[id]; if (!a) throw new ApiError(404, t("This camera does not exist.")); if (!a.perms.includes(p)) deny(t("You do not have the “{perm}” permission for this camera.", { perm: PERMS[p] })); return a; };
+const adminOnly = () => { if (me().role !== "admin") deny(t("Only administrators can do this.")); };
+const from = (a: { hours: number }) => (a.hours ? now() - a.hours * 3600 : now() - 72 * 3600);
+const recorders = (id: number) => (full[id].record_mode === "off" ? [] : [["main", 3840, 2160, "h265", 20], ["sub", 640, 360, "h264", 10]].map(([stream, width, height, codec, fps]) => ({ stream, state: "recording", error: "", last_segment: now() - 8, probe: { codec, width, height, fps } })));
+const status = (id: number) => ({ online: full[id].enabled, link: { online: true, error: "" }, recorders: recorders(id), detector: full[id].detect_server ? { state: "running", fps: 5, motion: 0.01 } : null });
+const cam = (id: number): Camera => { const c = full[id]; return { id, name: c.name, location: c.location, kind: c.kind, enabled: c.enabled, position: c.position, group_ids: groups.filter((x) => x.camera_ids.includes(id)).map((x) => x.id), permissions: access()[id].perms, record_mode: c.record_mode, has_audio: c.record_audio, status: status(id) as any, info: c.info }; };
+const find = (id: number): Ev => { const x = extra.find((e) => e.id === id); if (x) return x; const a = actorById(id); if (!a) throw new ApiError(404, t("This event does not exist.")); return toEvent(a); };
+
+// ---------------------------------------------------------------- Bilder
+
+/** Aufgenommene Abschnitte: durchgehend oder nur um Ereignisse herum. */
+function spans(cam: number, a: number, b: number): [number, number][] {
+  if (b <= a || full[cam].record_mode === "off") return [];
+  if (full[cam].record_mode === "events") {
+    const out: [number, number][] = [];
+    for (const x of actors(cam, a - 30, b + 30)) { const s = Math.max(a, x.start - full[cam].pre_seconds), e = Math.min(b, x.end + full[cam].post_seconds); if (e <= s) continue; const l = out.at(-1); if (l && s <= l[1] + 1) l[1] = Math.max(l[1], e); else out.push([s, e]); }
+    return out;
+  }
+  const gp = gaps[cam];
+  return gp && gp[0] < b && gp[1] > a ? [[a, gp[0]], [gp[1], b]] : [[a, b]];
+}
+export const recorded = (cam: number, t: number) => spans(cam, t - 0.5, t + 0.5).length > 0;
+export const roles = () => users.filter((x) => x.enabled && !x.pending).map((x) => [x.username, x.display_name] as const);
+
+export async function demoImage(path: string): Promise<string> {
+  const [p, qs] = path.split("?"), q = new URLSearchParams(qs), m = p.match(/^\/events\/(\d+)\//);
+  await wait(0);
+  if (m) { const e = find(+m[1]), a = actorById(e.id); return still(e.camera_id, a && e.label !== "bookmark" ? Math.min(now(), a.start + (a.end - a.start) * 0.5) : e.start, 640); }
+  if (p.startsWith("/plans/")) return planImage();
+  const c = p.match(/^\/(?:cameras|playback)\/(\d+)\//);
+  if (c) return still(+c[1], q.get("t") ? +q.get("t")! : Math.floor(now() / 5) * 5, p.includes("frame") ? 240 : 640);
+  return "";
+}
+
+export function demoStream(on: (m: any) => void): () => void {
+  let last = now();
+  const open = new Map<number, Ev>();
+  const tick = () => {
+    const t = now(), acc = access();
+    for (const s of SCENES) {
+      if (!acc[s.id]?.perms.includes("playback")) continue;
+      for (const a of actors(s.id, last - 30, t)) {
+        const e = toEvent(a);
+        if (a.start <= t && a.end > t && !open.has(a.id) && full[s.id].enabled) { open.set(a.id, e); on({ type: "event_start", camera_id: s.id, event: e }); }
+      }
+    }
+    for (const [id, e] of open) { const a = actorById(id); if (a && a.end <= t) { open.delete(id); on({ type: "event_end", camera_id: e.camera_id, event: toEvent(a) }); } }
+    last = t;
+  };
+  listeners.add(on);
+  const i = setInterval(tick, 1000);
+  tick();
+  return () => { clearInterval(i); listeners.delete(on); };
+}
+const listeners = new Set<(m: any) => void>();
+const emit = (m: any) => listeners.forEach((f) => f(m));
+
+function search(q: URLSearchParams): Ev[] {
+  const acc = access(), ids = (q.get("cameras")?.split(",").map(Number) ?? Object.keys(acc).map(Number)).filter((i) => acc[i]?.perms.includes("playback"));
+  const labels = q.get("labels")?.split(","), end = Math.min(now(), +(q.get("end") || now())), limit = +(q.get("limit") || 60), before = +(q.get("before") || 0), area = q.get("area")?.split(",").map(Number);
+  const ref = before ? find(before).start : Infinity;
+  let out: Ev[] = [];
+  for (const id of ids) { const a = Math.max(from(acc[id]), +(q.get("start") || 0)); if (full[id].enabled) out.push(...actors(id, a, end).filter((x) => x.start >= a && x.start < end).map(toEvent)); out.push(...extra.filter((e) => e.camera_id === id && e.start >= a && e.start <= end)); }
+  out = out.filter((e) => e.start < ref && (!labels || labels.includes(e.label)) && (!q.get("locked") || e.locked) && (!q.get("unreviewed") || !e.reviewed_by) && (!area || (e.box && e.box[0] < area[2] && e.box[2] > area[0] && e.box[1] < area[3] && e.box[3] > area[1])));
+  return out.sort((a, b) => b.start - a.start).slice(0, limit);
+}
+const gaps: Record<number, [number, number]> = { 3: [T0 - 5.2 * 3600, T0 - 5.1 * 3600] };
+
+// ---------------------------------------------------------------- Weiche
+
+export async function demoApi(path: string, method: string, body: any): Promise<any> {
+  // Ein echter Server braucht für die Passwortprüfung einen Moment. Die Vorführung tut so, damit man die Anmeldung arbeiten sieht.
+  if (method === "POST" && /^\/auth\/(login|passkey\/verify|setup|totp\/confirm)/.test(path)) await wait(520);
+  await wait(30);
+  const [p, qs] = path.split("?"), q = new URLSearchParams(qs), seg = p.split("/").slice(1), id = +seg[1];
+  const u = me();
+  switch (seg[0]) {
+    case "demo": if (seg[1] === "screen") { screen = body.screen; enrolled = false; } else current = body.username; return {};
+    case "auth": return auth(seg, method, body);
+    case "overview": {
+      const list = Object.keys(access()).map(Number);
+      return { armed: conf.armed, cameras: list.map((i) => ({ id: i, name: full[i].name, enabled: full[i].enabled, online: full[i].enabled, problems: [], coverage_24h: full[i].record_mode !== "continuous" ? null : i === 3 ? 99.6 : 100 })), ...(u.role === "admin" ? { storage: SITE ? { total: 1e12, used: 6.4e10, percent: 6.4, recordings: 1.1e10, daily_estimate: 3.7e9, needed_for_retention: 1.1e10, fits: true } : { total: 8e12, used: 3.4e12, percent: 42.5, recordings: 1.02e12, daily_estimate: 3.4e11, needed_for_retention: 1.02e12, fits: true }, findings: findings() } : {}) };
+    }
+    case "cameras": return cameras(seg, method, body, q, id);
+    case "groups":
+      if (method === "GET") return groups.map((x) => ({ ...x, camera_ids: x.camera_ids.filter((i) => access()[i]) })).filter((x) => x.camera_ids.length || u.role === "admin");
+      adminOnly();
+      if (method === "DELETE") { groups = groups.filter((x) => x.id !== id); users.forEach((x) => (x.grants = x.grants.filter((y) => y.group_id !== id))); return {}; }
+      if (id) Object.assign(groups.find((x) => x.id === id)!, { name: body.name, description: body.description, camera_ids: body.camera_ids });
+      else groups.push({ id: Math.max(0, ...groups.map((x) => x.id)) + 1, name: body.name, description: body.description, camera_ids: body.camera_ids });
+      log(id ? "group_updated" : "group_created", body.name);
+      return { id };
+    case "users":
+      adminOnly();
+      if (method === "GET") return structuredClone(users);
+      if (method === "DELETE") { users = users.filter((x) => x.id !== id); return {}; }
+      if (seg[2] === "reset") return { invite: "https://ophanim.nordlicht.example/einladung/demo-link" };
+      if (seg[2] === "reset-2fa") { Object.assign(users.find((x) => x.id === id)!, { totp: false, passkeys: 0 }); return {}; }
+      if (id) { Object.assign(users.find((x) => x.id === id)!, structuredClone(body)); log("user_updated", body.username); return {}; }
+      users.push(U(Math.max(...users.map((x) => x.id)) + 1, body.username, body.display_name, body.role, structuredClone(body.grants), { email: body.email, pending: true, totp: false, passkeys: 0, last_login: null }));
+      log("user_created", body.username);
+      return { invite: "https://ophanim.nordlicht.example/einladung/demo-link" };
+    case "events": {
+      if (seg[1] === "review") { body.ids.forEach((i: number) => edits.set(i, { ...edits.get(i), reviewed_by: current })); log("events_reviewed", "", plural(body.ids.length, "{n} event", "{n} events")); return { count: body.ids.length }; }
+      if (!seg[1]) return search(q);
+      const e = find(id);
+      if (method === "PATCH") {
+        need(e.camera_id, "review");
+        const c: Partial<Ev> = {};
+        if ("reviewed" in body) c.reviewed_by = body.reviewed ? current : "";
+        if ("locked" in body) c.locked = body.locked;
+        if ("note" in body) c.note = body.note;
+        edits.set(id, { ...edits.get(id), ...c });
+        log("event_updated", full[e.camera_id].name, t("Event {id}", { id }));
+        const n = { ...find(id), ...edits.get(id) };
+        emit({ type: "event_update", camera_id: e.camera_id, event: n });
+        return n;
+      }
+      return e;
+    }
+    case "bookmarks": { need(body.camera_id, "review"); const e: Ev = { id: -Date.now(), camera_id: body.camera_id, label: "bookmark", sources: ["manual"], start: body.t, end: body.t + 1, score: 0, zone: "", box: null, has_snapshot: true, reviewed_by: current, locked: false, note: body.note }; extra.push(e); emit({ type: "event_end", camera_id: e.camera_id, event: e }); return e; }
+    case "timeline": {
+      const acc = access(), out: any = {}, a = +q.get("start")!, b = Math.min(now(), +q.get("end")!);
+      for (const i of (q.get("cameras") || "").split(",").map(Number)) if (acc[i]?.perms.includes("playback")) {
+        const s = Math.max(a, from(acc[i]));
+        out[i] = { ranges: spans(i, s, b), events: [...actors(i, s, b).map(toEvent), ...extra.filter((e) => e.camera_id === i && e.start > s && e.start < b)].map((e) => ({ id: e.id, label: e.label, start: e.start, end: e.end, locked: e.locked })) };
+      }
+      return out;
+    }
+    case "exports":
+      if (method === "GET") return exportsList.filter((e) => u.role === "admin" || e.requested_by === current || access()[e.camera_id!]?.perms.includes("approve")).map((e) => ({ ...e, mine: e.requested_by === current, can_approve: e.status === "pending" && e.requested_by !== current && !!access()[e.camera_id!]?.perms.includes("approve") }));
+      if (method === "DELETE") { exportsList = exportsList.filter((e) => e.id !== id); return {}; }
+      if (seg[2] === "decide") { const e = exportsList.find((x) => x.id === id)!; Object.assign(e, { status: body.approve ? "running" : "rejected", approved_by: current }); log(body.approve ? "export_approved" : "export_rejected", e.camera_name, `Export ${id}`); if (body.approve) finish(e); return {}; }
+      need(body.camera_id, "export");
+      { const e: ExportRow = { id: Math.max(0, ...exportsList.map((x) => x.id)) + 1, camera_id: body.camera_id, camera_name: full[body.camera_id].name, requested_by: current, approved_by: "", reason: body.reason, start: body.start, end: body.end, status: conf.four_eyes_export ? "pending" : "running", error: "", size: 0, sha256: "", created_at: now(), mine: true, can_approve: false }; exportsList.unshift(e); log("export_requested", e.camera_name, reasonOf(e.id, body.reason)); if (e.status === "running") finish(e); return { id: e.id, status: e.status }; }
+    case "rules":
+      adminOnly();
+      if (seg[1] === "preview") { const list = (body.camera_ids.length ? body.camera_ids : SCENES.map((s) => s.id)), day = [0, 0, 0, 0, 0, 0, 0]; let hits: Ev[] = []; for (const c of list) { let last = 0; for (const a of actors(c, now() - 72 * 3600, now())) if ((!body.labels.length || body.labels.includes(a.label)) && a.start - last >= body.cooldown && inPlan(body.schedule, a.start)) { last = a.start; hits.push(toEvent(a)); day[6 - Math.min(6, Math.floor((now() - a.start) / 86400))]++; } } hits = hits.sort((a, b) => b.start - a.start); return { count: hits.length, per_day: day, recent: hits.slice(0, 6) }; }
+      if (method === "GET") return structuredClone(rules);
+      if (method === "DELETE") { rules = rules.filter((r) => r.id !== id); return {}; }
+      if (id) rules = rules.map((r) => (r.id === id ? { ...body, id } : r)); else rules.push({ ...body, id: Math.max(0, ...rules.map((r) => r.id)) + 1 });
+      return {};
+    case "plans":
+      if (method === "GET") return plans.map((x) => ({ ...x, markers: x.markers.filter((m) => access()[m.camera_id]) })).filter((x) => x.markers.length);
+      adminOnly();
+      if (method === "DELETE") plans = plans.filter((x) => x.id !== id); else plans = plans.map((x) => (x.id === id ? { ...x, ...body } : x));
+      return {};
+    case "mcp":
+      adminOnly();
+      if (method === "GET") return { enabled: conf.mcp_enabled, url: "https://ophanim.nordlicht.example/mcp", scopes: { read: t("Read status, cameras, events, storage and security check"), people: t("Read the user list and audit log"), images: t("View snapshots and event images"), control: t("Acknowledge events, arm, change camera settings and restart cameras") }, tokens: [...tokens] };
+      if (method === "DELETE") { tokens = tokens.filter((t) => t.id !== +seg[2]); return {}; }
+      tokens.push({ id: Date.now(), name: body.name, hint: "oph_DEMO", owner: current, scopes: body.scopes, allowed_nets: body.allowed_nets, expires_at: body.days ? now() + body.days * 86400 : null, created_at: now(), last_used: null, last_ip: "", calls: 0 });
+      log("mcp_token_created", body.name);
+      return { token: t("oph_DEMO-only-works-on-the-real-server") };
+    case "settings": adminOnly(); if (method === "GET") return { ...conf, metrics_enabled: !!conf.metrics }; if (seg[1]) return {}; Object.assign(conf, body); log("settings_changed"); return {};
+    case "arm": conf.armed = body.armed; log(body.armed ? "armed" : "disarmed"); emit({ type: "armed", armed: body.armed }); return {};
+    case "audit": {
+      if (!["admin", "auditor"].includes(u.role)) deny();
+      if (seg[1] === "verify") return { ok: true, count: auditLog.length, broken_at: null };
+      return auditLog.filter((e) => (!q.get("user") || e.user === q.get("user")) && (!q.get("action") || e.action === q.get("action")) && e.ts >= +(q.get("start") || 0) && e.ts <= +(q.get("end") || 9e12) && (!q.get("before") || e.id < +q.get("before")!));
+    }
+    case "system": adminOnly();
+      if (seg[1] === "update-check") { await wait(700); return {}; }
+      if (seg[1] === "metrics-key") { conf.metrics = method === "POST"; log(method === "POST" ? "metrics_key_created" : "metrics_disabled"); return method === "POST" ? { token: "Demo-" + Math.random().toString(36).slice(2, 14) } : { ok: true }; }
+      if (seg[1] === "backup-now") { await wait(900); backupState = { ts: now(), ok: true, name: stampName(), size: 18_400_000, error: "", reason: "von Hand" }; return backupState; } return { version: "1.1.0", cpu: 23 + Math.round(Math.random() * 6), memory: 41.2, disk: SITE ? { total: 1e12, used: 6.4e10, percent: 6.4 } : { total: 8e12, used: 3.4e12, percent: 42.5 }, recordings_bytes: SITE ? 1.1e10 : 1.02e12, usage: Object.fromEntries(SCENES.map((s) => [s.id, { bytes: SITE ? 1.1e10 : 1.7e11, oldest: now() - 72 * 3600 }])), events: SCENES.reduce((n, s) => n + actors(s.id, now() - 72 * 3600, now()).length, 0), go2rtc: true, detector: { available: true, error: "", provider: "CPUExecutionProvider", inference_ms: 20.8 }, cameras: Object.fromEntries(SCENES.map((s) => [s.id, status(s.id)])), public_url: "https://ophanim.nordlicht.example", started_at: T0 - 9 * 86400, update: { enabled: true, current: "1.1.0", latest: "v1.2.0", available: true, url: "https://github.com/", checked_at: now() - 3600, error: "" },
+      backup: { ...backupState, dir: "/backup", keep: 14, count: 14, hour: 3 }, notices: [],
+      recipients: { admins: users.filter((x) => x.role === "admin").length, mails: users.filter((x) => x.role === "admin" && x.email).length, devices: 2, smtp: true } };
+    case "push": throw new ApiError(400, t("The demo has no push notifications."));
+  }
+  return {};
+}
+
+const inPlan = (plan: any[], t: number) => !plan.length || plan.some((s) => { const h = hourOf(t), a = +s.start.slice(0, 2) + +s.start.slice(3) / 60, b = +s.end.slice(0, 2) + +s.end.slice(3) / 60; return a < b ? h >= a && h < b : h >= a || h < b; });
+const finish = (e: ExportRow) => setTimeout(() => { Object.assign(e, { status: "done", size: Math.round((e.end - e.start) * 640_000), sha256: Array.from({ length: 64 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("") }); emit({ type: "export", id: e.id, status: "done" }); }, 2500);
+// Die nächtliche Sicherung der Vorführung: heute um 3:15 Uhr.
+const stampName = (t = Date.now()) => { const d = new Date(t), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+let backupState: Record<string, any> = (() => { const d = new Date(); if (d.getHours() < 4) d.setDate(d.getDate() - 1); d.setHours(3, 15, 4, 0); return { ts: d.getTime() / 1000, ok: true, name: stampName(d.getTime()), size: 18_200_000, error: "", reason: "nachts" }; })();
+function findings() {
+  const out: any[] = [];
+  const add = (severity: string, text: string, where = "") => out.push({ severity, text, where });
+  add("medium", t("Version {version} is available.", { version: "1.2.0" }), "update");
+  if (!conf.key_saved) add("medium", t("secret.key has not been backed up separately yet. Without this file every backup is useless."), "system");
+  if (conf.require_2fa !== "all") add("low", t("A second factor is only required for administrators."), "system");
+  const no = users.filter((x) => x.enabled && !x.totp && !x.passkeys).map((x) => x.username);
+  if (no.length) add("medium", t("Without a second factor: {names}.", { names: no.join(", ") }), "users");
+  if (users.filter((x) => x.role === "admin").length === 1) add("medium", t("There is only one administrator."), "users");
+  for (const c of Object.values(full)) { if (c.record_audio) add("high", t("Sound is being recorded (in Germany, check § 201 StGB)."), c.name); if (Math.max(c.retention_hours, c.event_retention_hours) > 72) add("medium", t("Recordings are kept for more than 72 hours."), c.name); }
+  return out.sort((a, b) => "high medium low".indexOf(a.severity) - "high medium low".indexOf(b.severity));
+}
+
+let enrolled = false;
+/** Muster statt echtem QR-Code, damit niemand versehentlich etwas einrichtet. */
+function demoQr() {
+  const n = 25, c: string[] = [], on = (x: number, y: number) => { for (const [a, b] of [[0, 0], [18, 0], [0, 18]]) if (x >= a && x < a + 7 && y >= b && y < b + 7) { const i = x - a, j = y - b; return i === 0 || i === 6 || j === 0 || j === 6 || (i > 1 && i < 5 && j > 1 && j < 5); } return ((x * 7 + y * 13 + ((x * y) % 5)) % 3) === 0; };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (on(x, y)) c.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+  return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 29 29"><rect x="-2" y="-2" width="29" height="29" fill="#fff"/>${c.join("")}</svg>`)}`;
+}
+
+function auth(seg: string[], method: string, body: any) {
+  const u = me();
+  const CODES = ["K7MQD-X2RTV", "P9HWA-3JCNE", "T4ZGB-6YKMS", "B8XRC-QD2WH", "M3VEN-7PTAK", "W6JSG-H9ZXB", "C2YKT-M4DRP", "H5NAQ-V8EGJ", "R7BWZ-K3XMC", "D9PTH-S6VYN"];
+  switch (seg[1]) {
+    case "state": return { setup_required: screen === "setup", org_name: conf.org_name, passkeys_possible: true, language: getLang() };
+    case "login": if (seg[2] === "code") { screen = "app"; return {}; } return { mfa: ["totp", "passkey"], ticket: "demo" };
+    case "passkey": if (seg[2] === "verify") { screen = "app"; return {}; } if (seg[2] === "register" && seg[3] === "options") return { state: "demo", options: {} }; if (seg[2] === "register") { enrolled = true; return { recovery_codes: screen === "enroll" ? CODES : null }; } return { state: "demo", options: {} };
+    case "setup": screen = "enroll"; current = "admin"; return {};
+    case "totp": if (seg[2] === "begin") return { state: "demo", secret: "DEMODEMODEMODEMODEMODEMODEMODEMO", qr: demoQr() }; if (seg[2] === "confirm") { enrolled = true; return { recovery_codes: screen === "enroll" ? CODES : null }; } break;
+    case "me": if (screen === "login" || screen === "setup") throw new ApiError(401, t("Not signed in.")); return { id: u.id, username: u.username, display_name: u.display_name, email: u.email, role: u.role, totp: u.totp, passkeys: u.passkeys, recovery_left: 9, enroll_2fa: screen === "enroll" && !enrolled, session_id: 1, org_name: conf.org_name, layouts: layouts[current] ?? [], permissions: PERMS, armed: conf.armed, timezone: "Europe/Berlin", four_eyes_export: conf.four_eyes_export, language: (u as any).language || getLang(), language_own: (u as any).language || "", server_language: "en", camera_permissions: Object.fromEntries(Object.entries(access()).map(([k, v]) => [k, v.perms])) } satisfies Me;
+    case "layouts": layouts[current] = body.layouts; return {};
+    case "passkeys": return Array.from({ length: u.passkeys }, (_, i) => ({ id: i, name: [t("Work phone"), "YubiKey"][i], created_at: now() - 4e6, last_used: now() - 5200 * (i + 1) }));
+    case "sessions": return [{ id: 1, created_at: T0, last_seen: now(), ip: "10.0.10.24", user_agent: navigator.userAgent, method: "passkey", current: true }, { id: 2, created_at: T0 - 9e4, last_seen: now() - 4000, ip: "10.0.10.31", user_agent: "Android Chrome", method: "password+totp", current: false }];
+    case "profile": Object.assign(u, body); return {};
+    case "fresh": return {};
+    case "logout": screen = "login"; return {};
+  }
+  if (method === "GET") return {};
+  throw new ApiError(400, t("Sign-in, passkeys and passwords only work on the real server."));
+}
+
+function cameras(seg: string[], method: string, body: any, q: URLSearchParams, id: number) {
+  if (!seg[1]) { if (method === "POST") throw new ApiError(400, t("The demo cannot connect real cameras.")); return Object.keys(access()).map((i) => cam(+i)).filter((c) => c.enabled || c.permissions.includes("configure")); }
+  if (seg[1] === "test") throw new ApiError(400, t("The demo cannot connect real cameras."));
+  const a = need(id, "live"), st = ptz(id);
+  if (!seg[2]) {
+    if (method === "DELETE") throw new ApiError(400, t("Demo cameras cannot be deleted."));
+    if (method === "PUT") { need(id, "configure"); const { group_ids, password, main_url, sub_url, ...rest } = body; Object.assign(full[id], rest); if (group_ids && me().role === "admin") groups.forEach((x) => (x.camera_ids = group_ids.includes(x.id) ? [...new Set([...x.camera_ids, id])] : x.camera_ids.filter((i) => i !== id))); log("camera_updated", full[id].name); return {}; }
+    return a.perms.includes("configure") ? { ...structuredClone(full[id]), ...cam(id), info: full[id].info } : cam(id);
+  }
+  switch (seg[2]) {
+    case "state": return { online: true, presets: presets[id] ?? [], spotlight_on: full[id].info.spotlight ? st.light : null, auto_track: full[id].info.auto_track ? st.track : null, wifi_signal: 3, siren_on: false };
+    case "ptz": {
+      need(id, "ptz");
+      const v = 0.0012 * (body.speed ?? 25), m = body.move;
+      st.vx = m.includes("left") ? -v : m.includes("right") ? v : 0; st.vy = m.includes("up") ? -v : m.includes("down") ? v : 0; st.vz = m === "zoomin" ? 0.02 : m === "zoomout" ? -0.02 : 0;
+      return {};
+    }
+    case "preset": {
+      if (seg[3] === "goto") { need(id, "ptz"); const [x, y, z] = POS[body.id] ?? [0, 0, 1]; let n = 0; const i = setInterval(() => { st.x += (x - st.x) * 0.16; st.y += (y - st.y) * 0.16; st.z += (z - st.z) * 0.16; if (++n > 40) clearInterval(i); }, 40); return {}; }
+      need(id, "configure");
+      if (seg[3] === "save") { (presets[id] ??= []).push({ id: body.id, name: body.name }); POS[body.id] = [st.x, st.y, st.z]; } else presets[id] = (presets[id] ?? []).filter((p) => p.id !== body.id);
+      return {};
+    }
+    case "action": {
+      const x = body.action;
+      need(id, ["guard_set", "calibrate", "reboot"].includes(x) ? "configure" : /patrol|guard|track/.test(x) ? "ptz" : "control");
+      if (x === "light_on") st.light = true; if (x === "light_off") st.light = false; if (x === "track_on") st.track = true; if (x === "track_off") { st.track = false; st.x = st.y = 0; st.z = 1; }
+      if (x === "guard_goto") { st.x = st.y = 0; st.z = 1; }
+      if (x === "alarm") { const e: Ev = { id: -Date.now(), camera_id: id, label: "alarm", sources: ["manual"], start: now(), end: null, score: 1, zone: "", box: null, has_snapshot: true, reviewed_by: "", locked: false, note: t("Triggered by {name}", { name: me().display_name }) }; extra.push(e); emit({ type: "event_start", camera_id: id, event: e }); setTimeout(() => { e.end = now(); emit({ type: "event_end", camera_id: id, event: { ...e } }); }, 10000); }
+      log(x === "alarm" ? "manual_alarm" : "camera_action", full[id].name, x);
+      return {};
+    }
+    case "controls": { need(id, "configure"); const l = controls(id); if (method === "PUT") { l.find((c) => c.key === body.key).value = body.value; if (body.key === "auto_track") st.track = body.value; log("camera_setting", full[id].name, `${body.key}=${body.value}`); } return structuredClone(l); }
+    case "sd": { need(id, "playback"); if (method === "POST") throw new ApiError(409, t("The server already has recordings for this period.")); const s = +q.get("start")!, e = Math.min(now(), +q.get("end")!); return actors(id, s, e).map((x) => ({ start: x.start - 5, end: x.end + 10, size: 9e6, triggers: [x.label] })); }
+  }
+  return {};
+}
+
+export const demoScene = scene;

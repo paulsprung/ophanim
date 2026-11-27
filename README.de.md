@@ -1,0 +1,250 @@
+# Ophanim
+
+[English](README.md) | **Deutsch**
+
+Videoüberwachung für Firmen mit Reolink-Kameras (ausgelegt auf die E1 Outdoor Pro) und beliebigen RTSP-Kameras.
+Alles läuft auf dem eigenen Server. Die Reolink-Cloud wird nicht benutzt.
+
+**Sprache:** Die Oberfläche gibt es auf Englisch (Vorgabe) und Deutsch. Das Installationsskript fragt als Erstes nach der
+Sprache und speichert sie als `OPHANIM_LANG` in `.env`. Jeder Benutzer stellt seine eigene Sprache unter **Konto** ein. Die
+Sprache des Servers für E-Mails, Push und Systemmeldungen steht unter **Verwaltung → System**.
+
+**Updates:** Mit `OPHANIM_UPDATE_REPO=besitzer/name` in `.env` fragt Ophanim zweimal am Tag bei GitHub nach einer neueren
+Version. Administratoren sehen sie dann unter **Meldungen** und unter **Verwaltung → System → Updates**, mit einem Knopf zum
+Release. Bei einem privaten Repository zusätzlich `OPHANIM_UPDATE_TOKEN` setzen (Lesezugriff auf Contents). Das Update selbst
+bleibt ein bewusster Schritt auf dem Server: neue Version herunterladen, dann `sudo bash install.sh --update`.
+
+## Installation auf Ubuntu oder Debian
+
+Ubuntu 22.04 oder neuer, Debian 12 oder neuer, 64 Bit (x86 oder ARM). Auf Debian ohne sudo als root ausführen.
+
+```bash
+sudo ./install.sh
+```
+
+Das Skript installiert bei Bedarf Docker, fragt nach Name, Zertifikat und Ablage, baut die Container, startet sie als Dienst `ophanim`
+und zeigt den Einrichtungscode. Danach `https://<name>` öffnen. Die Einrichtung führt in vier Schritten zum ersten Livebild:
+Code eingeben, Administrator anlegen, zweiten Faktor einrichten, Kamera verbinden. Der Code gilt genau einmal.
+
+Liegt der entpackte Ordner in einem Benutzerverzeichnis, kopiert sich das Skript nach `/opt/ophanim` und läuft von dort. Der Dienst
+startet als root aus diesem Ordner, deshalb darf ihn kein normaler Benutzer ändern können.
+
+- **Name statt IP:** Passkeys sind an einen Domainnamen gebunden und brauchen HTTPS. Lege im Router oder DNS einen Eintrag an, der auf den Server zeigt. Nur IPv4, kein AAAA-Eintrag, kein Docker ohne Root: Sonst sieht der Server nicht, von welcher Adresse eine Anfrage kommt.
+- **Zertifikat:** Am besten eines aus der Zertifizierungsstelle der Firma (zwei PEM-Dateien, das Skript fragt danach).
+  Ohne eigene Zertifizierungsstelle erzeugt Caddy eine (`TLS=internal`). Deren Stammzertifikat muss auf die Geräte
+  (`docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt .`), sonst verweigert der Browser Passkeys und Push.
+  Beachte dazu den Hinweis unter Sicherheit. Let's Encrypt (E-Mail-Adresse) nur, wenn der Server aus dem Internet erreichbar sein muss.
+- **Durchsagen:** Standardmäßig aus. Wer sie einschaltet (das Skript fragt), öffnet zusätzlich Port 8555 im LAN.
+- **Server:** 4 Kerne und 4 GB RAM reichen für etwa 6 bis 8 Kameras. Aufgenommen wird ohne Neukodierung.
+- **Platte:** Eine E1 Outdoor Pro braucht bei 5 Mbit/s rund 54 GB am Tag (HD) und knapp 3 GB (SD).
+
+## Kamera vorbereiten
+
+1. In der Reolink-App einrichten, Firmware aktualisieren, ein starkes Passwort setzen und im Router eine feste IP-Adresse vergeben. Die E1 Outdoor Pro hat auch einen Netzwerkanschluss, Kabel ist zuverlässiger als WLAN. Batteriekameras funktionieren nicht.
+2. In Ophanim unter **Kameras → Kamera hinzufügen** IP und Passwort eintragen. RTSP wird bei Bedarf automatisch eingeschaltet.
+3. Unter **Kamera-Einstellungen** „Push über Reolink-Cloud“ ausschalten.
+4. Im Router der Kamera den **Internetzugang sperren** (ausgehend). In der Reolink-App zusätzlich UID/P2P ausschalten. Die Uhrzeit stellt Ophanim täglich selbst.
+
+Nötige Verbindungen vom Server zur Kamera: TCP 9000 (Baichuan), 554 (RTSP), 80 oder 443 (API), bei HTTP-FLV auch 1935. Lass die Übertragung auf RTSP, über FLV liefern viele Modelle kein 4K.
+
+## Was sonst die Cloud macht, läuft hier lokal
+
+| Reolink-Cloud | Ophanim |
+|---|---|
+| Cloud-Aufzeichnung | Aufnahme auf dem Server, durchgehend oder nur Ereignisse, plus SD-Karte durchsuchen und übernehmen |
+| Personen-, Fahrzeug-, Tiererkennung | KI der Kamera über lokale Push-Meldungen **und** eigene KI auf dem Server (YOLOX) |
+| Push mit Vorschaubild | Web-Push, E-Mail mit Bild, Webhook |
+| Event-Filter und Zeitleiste | Suche mit Bildausschnitten und Bildbereich, Zeitband, Zonen, Verweildauer, Lesezeichen, Tagesrad, Lageplan |
+| Fernzugriff | eigener Server über HTTPS oder VPN |
+| Clips teilen | Export mit Prüfsumme, auf Wunsch nur mit Freigabe einer zweiten Person |
+
+Der Transport von Web-Push läuft technisch immer über den Browser-Hersteller (Google, Mozilla, Apple). Der Inhalt ist Ende-zu-Ende verschlüsselt.
+Wer das nicht will, nutzt E-Mail oder Webhook.
+
+## KI-Zugang (MCP)
+
+Eine lokale KI kann Ophanim über das Model Context Protocol abfragen, Adresse `https://<name>/mcp` (Streamable HTTP, Bearer-Schlüssel).
+Standardmäßig aus. Einschalten und Schlüssel anlegen unter **Verwaltung → KI-Zugang**.
+
+| Bereich | Werkzeuge |
+|---|---|
+| Lesen | `get_overview`, `list_cameras`, `diagnose_camera`, `search_events`, `event_statistics`, `recording_coverage`, `storage_report`, `security_check`, `list_alarm_rules` |
+| Personenbezogen | `list_users`, `search_audit_log`, `verify_audit_log` |
+| Bilder | `camera_snapshot`, `event_image` |
+| Steuern | `review_event`, `set_armed`, `get_camera_settings`, `set_camera_setting`, `reboot_camera`, `move_to_preset` |
+
+Schlüssel gehören einem Administrator, laufen ab, lassen sich auf Netze beschränken und verlieren die Gültigkeit, wenn der Administrator gesperrt wird.
+Jeder Aufruf steht im Protokoll, Änderungen zusätzlich unter derselben Aktion wie bei einem Menschen. Werkzeuge zum Löschen, Exportieren
+oder Verwalten von Benutzern gibt es nicht. Die KI kann scharf schalten, aber nicht unscharf. Privatmodus, Mikrofon, SD-Aufnahme und die
+Cloud-Dienste der Kamera kann sie nicht umstellen, und eine Kamera startet sie höchstens einmal in zehn Minuten neu.
+
+Texte, die die KI liest (Namen, Notizen, Protokoll), stammen von Benutzern. Der Server entfernt Steuerzeichen und kürzt sie, aber er kann
+nicht verhindern, dass ein Text die KI zu überreden versucht. Lass dir Aufrufe aus dem Bereich „Steuern“ in der KI-Anwendung bestätigen und
+gib einem Schlüssel „Steuern“ nur, wenn du es brauchst.
+
+## Demo ohne Server
+
+`ophanim-demo.html` im Browser öffnen: gleiche Oberfläche, gezeichnete Kameras, erfundene Daten. Oben wechselst du zwischen Einrichtung,
+Anmeldung und Anwendung. Neu bauen: `cd frontend && VITE_DEMO=1 npx vite build && node demo-artifact.mjs`
+
+## Rechte
+
+Kameras werden zu **Gruppen** zusammengefasst. Benutzer bekommen je Gruppe einzelne Rechte (Live, Ton, Aufnahmen, Export, Freigabe, Schwenken,
+Licht/Sirene, Scharfschalten, Durchsage, Quittieren, Einstellen) und optional eine Rückblick-Grenze in Stunden. Rollen: Administrator, Datenschutz/Revision (sieht nur
+das Protokoll), Benutzer. Entzogene Rechte beenden auch laufende Livebilder innerhalb von rund 10 Sekunden.
+
+Drei Dinge solltest du beim Vergeben wissen:
+
+- **Einstellen** erlaubt Erkennung, Zonen, Positionen und Bildeinstellungen. Ein- und Ausschalten, Aufnahmeart, Zeitplan, Aufbewahrung, Ton
+  und die Verbindung zur Kamera ändert nur ein Administrator, der sich gerade ausgewiesen hat.
+- **Scharfschalten** gilt für die ganze Anlage, nicht nur für die Gruppe. Unscharf schalten verlangt eine frische Anmeldung.
+- **Aufnahmen ansehen** heißt technisch immer auch, dass die Daten im Browser ankommen. Export und Vier-Augen-Freigabe regeln die bequeme,
+  geprüfte Weitergabe mit Prüfsumme. Sie hindern niemanden mit Wiedergaberecht daran, den Bildschirm abzufilmen oder die Daten mitzuschneiden.
+  Das Protokoll hält jedes Ansehen fest.
+
+## Datenschutz in Deutschland
+
+- Voreinstellung: 72 Stunden Aufbewahrung, **Ton aus** (§ 201 StGB).
+- Hinweisschilder (Art. 13 DSGVO), Eintrag ins Verarbeitungsverzeichnis und oft Mitbestimmung des Betriebsrats (§ 87 Abs. 1 Nr. 6 BetrVG) sind nötig.
+- Privatzonen schwärzt die Kamera selbst: Flächen in der Reolink-App zeichnen, in Ophanim ein- und ausschalten.
+- Das Protokoll hält fest, wer wann welche Kamera angesehen oder exportiert hat. Jeder Eintrag trägt eine Prüfsumme über sich und seinen
+  Vorgänger, berechnet mit einem Schlüssel aus `secret.key`. Geänderte, am Ende abgeschnittene oder neu berechnete Einträge fallen bei der
+  Prüfung auf. Wer Root auf dem Server hat, hat auch den Schlüssel und kann das umgehen.
+
+Das ersetzt keine Rechtsberatung.
+
+## Betrieb
+
+Ophanim ist für den Dauerbetrieb ohne Aufsicht gebaut. Von selbst passiert:
+
+| Was | Wann |
+|---|---|
+| Sicherung der Datenbank und Lagepläne nach `BACKUP_PATH`, geprüft, die letzten 14 bleiben | jede Nacht gegen 3 Uhr, nachgeholt, wenn der Server da aus war |
+| Systemmeldung per Push und E-Mail an alle Administratoren, und eine Entwarnung, wenn es wieder läuft | Kamera länger als 5 Minuten weg, Aufnahme steht 10 Minuten, Streaming 2 Minuten aus, Platte voll oder zu klein für die Fristen, Datenplatte über 92 %, Server-KI aus, Sicherung fehlgeschlagen oder älter als 3 Tage. Hält ein Problem an, einmal am Tag erneut |
+| Aufbewahrung: alte Aufnahmen, Ereignisse, Exporte, Sitzungen und Protokolleinträge löschen | alle 2 Minuten |
+| Datenbankpflege und Abgleich von Dateien und Datenbank | jede Nacht |
+| Neustart, wenn der Server hängt (Wachhund im Prozess und `ophanim-watchdog.timer`) | nach 3 Minuten ohne Lebenszeichen |
+| Neu bauen mit frischen Sicherheitsupdates (wenn bei der Installation gewählt) | erster Sonntag im Monat |
+| Nach einem Stromausfall: Dienst startet von selbst, angefangene Aufnahmen werden übernommen | beim Hochfahren |
+
+Systemmeldungen kommen nur an, wenn mindestens ein Administrator Push eingeschaltet hat oder Mailserver und Adresse eingetragen sind.
+Die Systemseite zeigt, ob das der Fall ist.
+
+Damit es so bleibt, brauchst du nach der Einrichtung genau zwei Handgriffe:
+
+1. **`secret.key` einmal getrennt sichern** (aus `DATA_PATH`, etwa in den Passwortmanager oder auf einen USB-Stick im Tresor) und das unter
+   Verwaltung → System bestätigen. Die nächtliche Sicherung enthält sie absichtlich nicht: Wer die Sicherungsplatte stiehlt, soll damit
+   nichts anfangen können. Ohne `secret.key` ist jede Sicherung wertlos.
+2. **Push auf dem eigenen Handy einschalten** (Konto → Alarme), damit Systemmeldungen ankommen.
+
+```bash
+cd /opt/ophanim
+docker compose logs -f app         # Log
+sudo ./restore.sh                  # Sicherungen anzeigen
+sudo ./restore.sh 2026-11-26_031504   # Sicherung zurückspielen, die jetzige Datenbank bleibt daneben liegen
+sudo ./install.sh                  # nach dem Einspielen einer neuen Version: neu bauen und starten
+sudo ./install.sh --update         # nur neu bauen, ohne Rückfragen
+docker compose exec app python -m ophanim.reset_admin <name>   # ausgesperrt? Neuer Passwort-Link, 2FA wird entfernt. Braucht Root auf dem Server.
+```
+
+**Server ersetzen:** Ophanim auf dem neuen Server installieren, Dienst anhalten (`systemctl stop ophanim`), `secret.key` in `DATA_PATH` legen,
+die Sicherung nach `BACKUP_PATH` kopieren und mit `restore.sh` zurückspielen. Aufnahmen ziehen mit, wenn du `MEDIA_PATH` mitnimmst.
+
+**Updates:** Jeder Lauf von `install.sh` holt frische Basis-Abbilder, einmal je Woche neue Systempakete (ffmpeg, OpenSSL) und das aktuelle
+Caddy. ffmpeg verarbeitet Daten von Kameras, die du nicht kontrollierst. Halte es aktuell.
+
+**Aufnahmen** liegen in `MEDIA_PATH` und sind **nicht** verschlüsselt. Lege den Ordner auf ein LUKS-Laufwerk und binde es mit
+`noexec,nosuid,nodev` ein.
+
+**Firewall:** Offen sind 80 und 443 (TCP) und 443 (UDP). Mit Durchsagen zusätzlich 8555 (TCP und UDP) an der LAN-Adresse. Docker umgeht
+UFW-Regeln. Aus dem Internet nur über VPN.
+
+**Uhrzeit:** Codes aus der Authenticator-App gelten nur, wenn die Uhr des Servers stimmt (`timedatectl set-ntp true`).
+
+**Netz:** Stell Server und Kameras in ein eigenes VLAN. Erlaube vom Server zur Kamera nur 554, 9000 und 80 oder 443, und von der Kamera
+nach außen nichts.
+
+## Überwachung mit Grafana, Prometheus oder Zabbix
+
+Unter Verwaltung → System → Überwachung einen Schlüssel erzeugen. Er wird einmal angezeigt, zusammen mit einem fertigen
+Abschnitt für `prometheus.yml`. Gespeichert ist nur eine Prüfsumme. Ohne Schlüssel ist `/api/metrics` aus (404).
+Prometheus braucht `ophanim-root.crt` als `ca_file`, die Datei liegt unter `http://<Server>/ophanim-root.crt`.
+
+| Metrik | Bedeutung |
+|---|---|
+| `ophanim_camera_online{camera,id}` | 1, wenn Bild von der Kamera kommt |
+| `ophanim_camera_control_online` | 1, wenn die Steuerung erreichbar ist (Schwenken, Kamera-KI) |
+| `ophanim_camera_recording` / `_recording_error` | nimmt gerade auf / Aufnahme steht mit Fehler |
+| `ophanim_camera_last_segment_timestamp_seconds` | Ende des letzten aufgenommenen Stücks |
+| `ophanim_camera_events_24h`, `ophanim_camera_recordings_bytes` | Ereignisse und belegter Platz je Kamera |
+| `ophanim_disk_used_ratio{volume}` | Belegung der Platten `media`, `data`, `backup` |
+| `ophanim_backup_ok`, `ophanim_backup_last_success_timestamp_seconds` | Stand der nächtlichen Sicherung |
+| `ophanim_streaming_up`, `ophanim_detector_up`, `ophanim_notices_open`, `ophanim_armed` | Dienste und offene Systemmeldungen |
+
+Alarmregeln, die sich bewährt haben:
+
+```promql
+ophanim_camera_enabled == 1 and ophanim_camera_online == 0          # Kamera weg, "für" 5 Minuten
+ophanim_camera_recording_error == 1                                  # Aufnahme steht
+up{job="ophanim"} == 0                                               # Ophanim selbst nicht erreichbar
+ophanim_disk_used_ratio{volume="data"} > 0.9                         # Datenbank-Platte fast voll
+time() - ophanim_backup_last_success_timestamp_seconds > 2 * 86400   # keine Sicherung seit zwei Tagen
+```
+
+Zabbix liest dieselbe Adresse mit einem HTTP-Agenten (Header `Authorization: Bearer <Schlüssel>`) und dem
+Vorverarbeitungsschritt „Prometheus pattern“.
+
+## Sicherheit
+
+Zwei unabhängige Prüfungen des Codes haben vor der Veröffentlichung Lücken gefunden. Alle bekannten sind behoben und durch Tests abgedeckt
+(`backend/tests/test_security.py`, `test_hardening.py`). Ein Angriffstest von außen an einer echten Installation steht aus.
+
+- **Anmeldung:** Argon2, zweiter Faktor für alle als Voreinstellung, Passkeys mit Benutzerprüfung, Wiederherstellungscodes mit
+  Schlüssel-Prüfsumme. Fehlversuche zählen je Benutzer und Adresse (IPv6 je /64-Netz). Die Sperren liegen im Arbeitsspeicher und beginnen
+  nach einem Neustart von vorn.
+- **Sitzungen:** auf dem Server, Cookies HttpOnly, Secure, SameSite=Strict. Abmeldung nach 60 Minuten ohne Tätigkeit, spätestens nach
+  12 Stunden. Ein offener Tab allein zählt nicht als Tätigkeit, ein laufendes Livebild schon. Abmelden leert den Zwischenspeicher des
+  Browsers, Aufnahmen werden dort nie abgelegt.
+- **Frische Anmeldung** (höchstens 15 Minuten alt) für: Benutzer, Gruppen, Alarmregeln, Systemeinstellungen, Verbindung und Aufnahme einer
+  Kamera, Kamera-Einstellungen, Neustart, Unscharf schalten, Sicherung, KI-Schlüssel.
+- **Kameras gelten als nicht vertrauenswürdig:** Stream-Pfade, Bilder und Bildgrößen werden geprüft und begrenzt. Ihr Passwort steht nie
+  in einer Befehlszeile.
+- **Streaming:** go2rtc lauscht nur lokal und verlangt Zugangsdaten, die bei jedem Start des Servers neu entstehen. Eine Version, die das
+  nicht kann, wird beim Start beendet. Der interne RTSP-Port (nur 127.0.0.1 im Container) hat kein Passwort. Durchsagen laufen in einer
+  eigenen Instanz. Hängt dort eine Verbindung, startet nur sie neu und die Aufnahme läuft weiter.
+- **Browser:** strenge Inhaltsrichtlinie ohne eingebettete Skripte oder Stile, keine Einbettung in fremde Seiten, auch nicht von anderen
+  Servern im selben Firmennetz.
+- **Container:** Die App läuft ohne Root, schreibgeschützt, ohne Linux-Rechte, mit Speicher- und Prozessgrenze. Caddy läuft im Container
+  als root, hat aber nur das Recht, die Ports 80 und 443 zu belegen. Die App glaubt nur Caddy, von welcher Adresse eine Anfrage kommt.
+- **Bau:** go2rtc und das KI-Modell werden per Prüfsumme geprüft. Python-Pakete sind samt Abhängigkeiten auf feste Versionen gelegt
+  (`backend/constraints.txt`), npm installiert ohne Installationsskripte.
+
+### Was bleibt
+
+- **Root auf dem Server kann alles:** Bilder sehen, Schlüssel lesen, das Protokoll fälschen.
+- **Caddys eigene Zertifizierungsstelle** (`TLS=internal`) darf Zertifikate für beliebige Namen ausstellen, und ihr Schlüssel liegt auf
+  diesem Server. Wer den Server übernimmt, kann damit den Verkehr aller Geräte mitlesen, die dem Stammzertifikat vertrauen. Nimm ein
+  Zertifikat aus der Zertifizierungsstelle der Firma, wenn es eine gibt.
+- **ffmpeg und go2rtc** verarbeiten Kameradaten unter demselben Benutzer, der `secret.key` lesen kann. Eine schwere Lücke dort träfe also
+  auch die Schlüssel. Deshalb: Kameras ins eigene Netz, regelmäßig neu bauen.
+- **Basis-Abbilder** sind über Namen eingebunden, nicht über Prüfsummen. Python-Pakete haben feste Versionen, aber keine Prüfsummen.
+- **Web-Push** endet nicht mit dem Entzug von Rechten am Gerät, sondern mit Abmelden, Sperren oder Zurücksetzen des Kontos.
+- **Nicht getestet:** der Bau mit Docker, `install.sh`, `restore.sh`, der Wachhund-Timer und Caddy auf einem echten Linux-Server, eine echte
+  Reolink-Kamera, Durchsagen mit Ton. Die Programmteile dahinter sind getestet, die Skripte nur auf Syntax.
+
+## Grenzen
+
+- Durchsagen brauchen eine Kamera, deren RTSP-Dienst einen Rückkanal anbietet. Das ist bei Reolink je nach Modell und Firmware verschieden.
+- H.265 spielt nicht jeder Browser ab. Live wird dann auf dem Server umgerechnet (kostet CPU), in der Wiedergabe nimmst du SD.
+- Zonen der Server-KI sind Bildkoordinaten. Bei schwenkbaren Kameras passen sie nur in der Grundposition.
+
+## Entwicklung
+
+```bash
+cd frontend && npm ci && npm run build
+cd ../backend && pip install -r requirements.txt pytest && python -m pytest tests
+python -m ophanim.main           # http://localhost:8080
+```
+
+Verwendet: [go2rtc](https://github.com/AlexxIT/go2rtc) (MIT), [reolink_aio](https://github.com/starkillerOG/reolink_aio) (MIT),
+[YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache 2.0), FFmpeg, FastAPI, React, hls.js.

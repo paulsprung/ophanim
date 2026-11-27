@@ -1,0 +1,140 @@
+"""Zustand, Lücken, Speicherprognose und Sicherheitsprüfung. Grundlage für Übersicht und KI-Zugang."""
+
+import psutil
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from .. import appsettings
+from ..config import settings
+from ..db import now
+from ..i18n import _
+from ..models import Camera, Segment, User
+from ..security import user_active
+from . import schedule
+from .manager import manager
+
+
+def coverage(db: Session, cam: Camera, start: float, end: float, min_gap: float = 5.0) -> dict:
+    """Wie vollständig ein Zeitraum aufgenommen ist, samt Lücken."""
+    start = max(start, cam.created_at)
+    if end <= start:
+        return {"percent": None, "gaps": []}
+    rows = db.execute(
+        select(Segment.start, Segment.end).where(Segment.camera_id == cam.id, Segment.end > start, Segment.start < end).order_by(Segment.start)
+    )
+    pos, covered, gaps = start, 0.0, []
+    for s, e in rows:
+        if s - pos > min_gap:
+            gaps.append([pos, s])
+        a, b = max(s, pos), min(e, end)
+        covered += max(0.0, b - a)
+        pos = max(pos, e)
+    # Das laufende Segment ist noch nicht eingetragen.
+    if end - pos > 75:
+        gaps.append([pos, end])
+    else:
+        covered += max(0.0, end - pos)
+    return {"percent": round(min(100.0, covered / (end - start) * 100), 2), "gaps": gaps[-50:]}
+
+
+def camera_problems(cam: Camera) -> list[str]:
+    if not cam.enabled:
+        return []
+    st = manager.camera_status(cam.id)
+    out = []
+    if not st["online"]:
+        out.append(_("No connection"))
+    for r in st["recorders"]:
+        if r["state"] == "error":
+            out.append(_("{quality} recording stopped: {error}", quality="HD" if r["stream"] == "main" else "SD", error=r["error"]))
+    if st["link"] and not st["link"]["online"] and st["online"]:
+        out.append(_("Video is running, but control and camera AI cannot be reached"))
+    return out
+
+
+def storage(db: Session) -> dict:
+    disk = psutil.disk_usage(str(settings.media_dir))
+    t = now()
+    per_cam = {
+        cid: {"bytes": b or 0, "oldest": o, "last_day_bytes": 0}
+        for cid, b, o in db.execute(select(Segment.camera_id, func.sum(Segment.size), func.min(Segment.start)).group_by(Segment.camera_id))
+    }
+    for cid, b in db.execute(select(Segment.camera_id, func.sum(Segment.size)).where(Segment.start > t - 86400).group_by(Segment.camera_id)):
+        per_cam[cid]["last_day_bytes"] = b or 0
+    oldest = min((p["oldest"] for p in per_cam.values()), default=t)
+    daily = sum(p["last_day_bytes"] for p in per_cam.values()) / max(min(1.0, (t - oldest) / 86400), 1 / 24)
+    free = disk.total * appsettings.get("max_disk_percent") / 100 - disk.used
+    need = 0.0
+    for cam in db.scalars(select(Camera)):
+        p = per_cam.get(cam.id)
+        if p and cam.record_mode == "continuous" and p["oldest"]:
+            age = max(1 / 24, min(1.0, (t - p["oldest"]) / 86400))
+            need += p["last_day_bytes"] / age * cam.retention_hours / 24
+    return {
+        "total": disk.total, "used": disk.used, "percent": disk.percent, "limit_percent": appsettings.get("max_disk_percent"),
+        "recordings": sum(p["bytes"] for p in per_cam.values()), "per_camera": per_cam, "daily_estimate": daily,
+        "needed_for_retention": need, "fits": need <= max(0.0, free) + sum(p["bytes"] for p in per_cam.values()),
+    }
+
+
+def security_findings(db: Session) -> list[dict]:
+    """Was ein Admin sich ansehen sollte. severity: high | medium | low."""
+    out: list[dict] = []
+    add = lambda sev, text, where="": out.append({"severity": sev, "text": text, "where": where})  # noqa: E731
+    conf = appsettings.all_settings()
+    if conf["require_2fa"] == "off":
+        add("high", _("A second factor is not required to sign in."), "system")
+    elif conf["require_2fa"] == "admins":
+        add("low", _("A second factor is only required for administrators."), "system")
+    if not conf["four_eyes_export"]:
+        add("low", _("Exports do not need two-person approval."), "system")
+    if not settings.secure:
+        add("high", _("The web interface is not using HTTPS."), "system")
+    from . import updates
+
+    up = updates.status()  # nur der gespeicherte Stand, hier wird nichts abgefragt
+    if up["available"]:
+        add("medium", _("Version {version} is available.", version=up["latest"].lstrip("v")), "update")
+    bs = conf.get("backup_status") or {}
+    if bs and not bs.get("ok"):
+        add("high", _("Backup failed. {error}", error=bs.get("error", "")), "system")
+    if not conf.get("key_saved"):
+        add("medium", _("secret.key has not been backed up separately."), "system")
+    users = list(db.scalars(select(User)))
+    missing = [u.username for u in users if user_active(u) and u.password_hash and not u.has_2fa]
+    if missing:
+        add("medium", _("Without a second factor: {names}.", names=", ".join(missing)), "users")
+    stale = [u.username for u in users if user_active(u) and u.last_login and now() - u.last_login > 90 * 86400]
+    if stale:
+        add("medium", _("Not signed in for 90 days: {names}.", names=", ".join(stale)), "users")
+    admins = [u for u in users if u.role == "admin" and user_active(u)]
+    if len(admins) == 1:
+        add("medium", _("There is only one administrator."), "users")
+    for cam in db.scalars(select(Camera)):
+        if cam.record_audio:
+            add("high", _("Sound is being recorded (in Germany, check § 201 StGB)."), cam.name)
+        hours = max(cam.retention_hours if cam.record_mode == "continuous" else 0, cam.event_retention_hours)
+        if cam.record_mode != "off" and hours > 72:
+            add("medium", _("Recordings are kept for {hours} hours. The usual maximum is 72.", hours=hours), cam.name)
+        if not cam.groups:
+            add("low", _("The camera is not in any group."), cam.name)
+        link = manager.links.get(cam.id)
+        if link and link.host:
+            try:
+                if link.host.supported(cam.channel, "push") and link.host.push_enabled(cam.channel):
+                    add("medium", _("Push via the Reolink cloud is on."), cam.name)
+            except Exception:  # Zustand gerade nicht lesbar
+                pass
+    order = {"high": 0, "medium": 1, "low": 2}
+    return sorted(out, key=lambda f: order[f["severity"]])
+
+
+def overview(db: Session, cams: list[Camera]) -> dict:
+    t = now()
+    return {
+        "armed": schedule.system_armed(t),
+        "cameras": [{
+            "id": c.id, "name": c.name, "enabled": c.enabled, "online": manager.is_online(c.id), "problems": camera_problems(c),
+            "coverage_24h": coverage(db, c, t - 86400, t)["percent"] if c.enabled and c.record_mode == "continuous" and not c.record_schedule else None,
+        } for c in cams],
+    }

@@ -1,0 +1,240 @@
+"""Hält alle Dienste zusammen und gleicht sie mit der Kamerakonfiguration ab."""
+
+import asyncio
+import logging
+import time
+
+from sqlalchemy import select
+
+from .. import i18n
+from ..config import settings
+from ..db import now, session
+from ..models import Camera
+from . import retention
+from .bus import bus
+from .detector import DetectorService
+from .events import EventManager
+from .export import ExportWorker
+from .go2rtc import Go2rtc
+from .media import image_size
+from .notify import AlarmEngine
+from .recorder import Recorder
+from .reolink import ReolinkLink
+
+log = logging.getLogger("ophanim.manager")
+OFFLINE_AFTER = 45
+
+
+class Manager:
+    def __init__(self):
+        self.go2rtc = Go2rtc()
+        # Eigene Instanz nur für Durchsagen und nur, wenn sie eingeschaltet sind. Siehe go2rtc.py.
+        self.talk = Go2rtc(talk=True) if settings.talk_enabled else None
+        self.detector = DetectorService()
+        self.events = EventManager()
+        self.exports = ExportWorker()
+        self.alarms = AlarmEngine()
+        self.links: dict[int, ReolinkLink] = {}
+        self.recorders: dict[int, list[Recorder]] = {}
+        self._detect_jobs: dict[int, asyncio.Task] = {}
+        self._down_since: dict[int, float] = {}
+        self._reported: set[int] = set()
+        self._labels: dict[int, set[str]] = {}
+        self._motion: dict[int, bool] = {}
+        self._tasks: list[asyncio.Task] = []
+        self._locks: dict[int, asyncio.Lock] = {}
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self.started_at = time.time()
+
+    # ---------------- Lebenszyklus
+
+    async def start(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        bus.attach(self._loop)
+        self.events.on_start = self.alarms.handle
+        self.events.grab = self.snapshot
+        self.alarms.link = self.links.get
+        if settings.no_services:
+            return
+        await asyncio.to_thread(self.detector.model.load)
+        self.events.start()
+        self.exports.start()
+        with session() as db:
+            cams = list(db.scalars(select(Camera).where(Camera.enabled.is_(True))))
+        await self.go2rtc.start(cams)
+        if self.talk:
+            await self.talk.start(cams)
+        for cam in cams:
+            await self.apply(cam.id)
+        from . import ops
+
+        ops.start_watchdog()
+        self._tasks = [asyncio.create_task(retention.loop()), asyncio.create_task(self._watch()),
+                       asyncio.create_task(ops.heartbeat()), asyncio.create_task(ops.loop(self))]
+
+    async def stop(self) -> None:
+        for t in [*self._tasks, *self._detect_jobs.values()]:
+            t.cancel()
+        self.detector.stop()
+        ids = {*self.recorders, *self.links}
+        await asyncio.gather(*(self._stop_camera(cid) for cid in ids), return_exceptions=True)
+        if not settings.no_services:
+            await self.events.stop()
+            await self.exports.stop()
+            await self.go2rtc.stop()
+            if self.talk:
+                await self.talk.stop()
+
+    async def apply(self, cam_id: int) -> None:
+        """Dienste einer Kamera nach einer Änderung neu aufsetzen."""
+        if settings.no_services:
+            return
+        async with self._locks.setdefault(cam_id, asyncio.Lock()):
+            await self._stop_camera(cam_id)
+            with session() as db:
+                cam = db.get(Camera, cam_id)
+            if not cam or not cam.enabled:
+                await self.go2rtc.remove(cam_id)
+                if self.talk:
+                    await self.talk.remove(cam_id)
+                return
+            self._labels[cam_id] = set(cam.detect_labels or [])
+            self._motion[cam_id] = cam.detect_motion_events
+            try:
+                await self.go2rtc.apply(cam)
+                if self.talk:
+                    await self.talk.apply(cam)
+            except Exception as e:
+                log.error("%s: stream could not be set up: %s", cam.name, type(e).__name__)
+            if cam.kind == "reolink":
+                self.links[cam_id] = ReolinkLink(cam, self._camera_signal, self._camera_state)
+            if cam.record_mode != "off":
+                recs = [Recorder(cam, "main", self.go2rtc.rtsp_url(cam_id, "main", cam.record_audio))]
+                # Ohne eigenen Nebenstream wäre die zweite Aufnahme nur eine Kopie.
+                if cam.record_sub and (cam.kind == "reolink" or cam.sub_url):
+                    recs.append(Recorder(cam, "sub", self.go2rtc.rtsp_url(cam_id, "sub", cam.record_audio)))
+                self.recorders[cam_id] = recs
+            if cam.detect_server:
+                self._detect_jobs[cam_id] = i18n.detached(self._start_detector(cam))
+
+    async def _stop_camera(self, cam_id: int) -> None:
+        if job := self._detect_jobs.pop(cam_id, None):
+            job.cancel()
+        self.detector.stop_camera(cam_id)
+        for r in self.recorders.pop(cam_id, []):
+            await r.stop()
+        if link := self.links.pop(cam_id, None):
+            await link.stop()
+
+    async def remove(self, cam_id: int) -> None:
+        await self._stop_camera(cam_id)
+        if not settings.no_services:
+            await self.go2rtc.remove(cam_id)
+            if self.talk:
+                await self.talk.remove(cam_id)
+        for d in (self._down_since, self._labels, self._motion):
+            d.pop(cam_id, None)
+        self._reported.discard(cam_id)
+
+    async def _start_detector(self, cam: Camera) -> None:
+        from .media import probe
+
+        url = self.go2rtc.rtsp_url(cam.id, "sub")
+        while True:
+            info = await probe(url)
+            if info:
+                self.detector.start_camera(cam, url, info["width"], info["height"], self._server_detection)
+                return
+            await asyncio.sleep(15)
+
+    # ---------------- Meldungen
+
+    def _server_detection(self, cam_id, label, score, box, zone, frame) -> None:
+        self._loop.call_soon_threadsafe(self.events.detection, cam_id, label, score, box, zone, frame)
+
+    def _camera_signal(self, cam_id: int, label: str, on: bool) -> None:
+        with session() as db:
+            cam = db.get(Camera, cam_id)
+        if not cam or (on and not cam.detect_camera):
+            return
+        if on and label == "motion" and not cam.detect_motion_events:
+            return
+        if on and label in ("person", "vehicle", "animal") and label not in (cam.detect_labels or []):
+            return
+        self.events.camera_signal(cam_id, label, on)
+
+    def _camera_state(self, cam_id: int, online: bool, info: dict | None) -> None:
+        if info:
+            with session() as db:
+                cam = db.get(Camera, cam_id)
+                if cam:
+                    keep = {k: v for k, v in (cam.info or {}).items() if k not in info}
+                    cam.info = {**keep, **info}
+        bus.publish({"type": "camera", "camera_id": cam_id, "online": self.is_online(cam_id)})
+
+    # ---------------- Zustand
+
+    def is_online(self, cam_id: int) -> bool:
+        recs = self.recorders.get(cam_id, [])
+        if any(r.state == "recording" and now() - r.last_segment < 120 for r in recs):
+            return True
+        if (d := self.detector.cams.get(cam_id)) and now() - d.last_frame < 15:
+            return True
+        link = self.links.get(cam_id)
+        return bool(link and link.online)
+
+    def camera_status(self, cam_id: int) -> dict:
+        link = self.links.get(cam_id)
+        d = self.detector.cams.get(cam_id)
+        return {
+            "online": self.is_online(cam_id),
+            "link": {"online": link.online, "error": link.error} if link else None,
+            "recorders": [{"stream": r.stream, "state": r.state, "error": r.error, "last_segment": r.last_segment, "probe": r.probe}
+                          for r in self.recorders.get(cam_id, [])],
+            "detector": {"state": d.state, "fps": round(d.fps, 1), "motion": round(d.motion_level, 4)} if d else None,
+        }
+
+    def status(self) -> dict[int, dict]:
+        ids = {*self.recorders, *self.links, *self.detector.cams}
+        return {cid: self.camera_status(cid) for cid in ids}
+
+    async def snapshot(self, cam_id: int) -> bytes | None:
+        """Aktuelles Standbild: zuerst aus der Erkennung, dann von der Kamera, zuletzt aus dem Stream."""
+        link = self.links.get(cam_id)
+        if link and link.online and (data := await link.snapshot()) and len(data) < 15 * 1024 * 1024 and (info := image_size(data)) and info[0] == "jpeg":
+            return data
+        d = self.detector.cams.get(cam_id)
+        if d and d.frame is not None and now() - d.last_frame < 5:
+            import cv2
+
+            ok, jpg = await asyncio.to_thread(cv2.imencode, ".jpg", d.frame)
+            if ok:
+                return jpg.tobytes()
+        return await self.go2rtc.frame(cam_id)
+
+    async def _watch(self) -> None:
+        """Meldet ausgefallene und wieder erreichbare Kameras."""
+        await asyncio.sleep(OFFLINE_AFTER)
+        while True:
+            try:
+                with session() as db:
+                    ids = list(db.scalars(select(Camera.id).where(Camera.enabled.is_(True))))
+                for cid in ids:
+                    if self.is_online(cid):
+                        self._down_since.pop(cid, None)
+                        if cid in self._reported:
+                            self._reported.discard(cid)
+                            self.events.camera_signal(cid, "offline", False)
+                            bus.publish({"type": "camera", "camera_id": cid, "online": True})
+                    else:
+                        since = self._down_since.setdefault(cid, now())
+                        if now() - since > OFFLINE_AFTER and cid not in self._reported:
+                            self._reported.add(cid)
+                            self.events.camera_signal(cid, "offline", True)
+                            bus.publish({"type": "camera", "camera_id": cid, "online": False})
+            except Exception:
+                log.exception("Camera watch")
+            await asyncio.sleep(10)
+
+
+manager = Manager()
