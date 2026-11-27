@@ -797,3 +797,9 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin-right: 4p
 /* Zeilen mit mehreren Knöpfen: rechte Spalte so breit wie die Knöpfe, alles in einer Reihe. */
 .setting:has(> .btnrow) { grid-template-columns: minmax(0, 1fr) auto; }
 .btnrow { justify-content: flex-end; flex-wrap: nowrap; }
+
+/* ---- Release polish A: overview, live, search, exports, account, setup, sign-in ---- */
+
+/* ---- Release polish B: cameras, site plans ---- */
+
+/* ---- Release polish C: alarms, users, AI, audit, system, alerts ---- */
