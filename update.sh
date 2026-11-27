@@ -266,10 +266,15 @@ L "    ✓ The new version is built." "    ✓ Die neue Version ist gebaut."
 stage backup
 # Right before the restart, so the backup holds everything up to the update.
 L "    Saving a backup of the database …" "    Die Datenbank wird gesichert …"
+# Runs in the app that is running now, i.e. the old version. Older versions have no ophanim.i18n yet.
 BACKUP_PY='
 import sys
 from ophanim.services import ops
-from ophanim.i18n import _
+try:
+    from ophanim.i18n import _
+except ImportError:
+    def _(text, **kw):
+        return text
 st = ops.backup_now(_("before an update"))
 print(st.get("name", "") if st.get("ok") else "ERROR " + str(st.get("error", "")))
 sys.exit(0 if st.get("ok") else 1)
