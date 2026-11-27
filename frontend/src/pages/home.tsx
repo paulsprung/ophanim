@@ -39,7 +39,7 @@ export function HomePage() {
   const showPlan = view === "plan" && !!plans?.length;
 
   if (!cams.length)
-    return <div className="page-in"><Empty title={me.role === "admin" ? t("No cameras yet") : t("No camera access")}>{me.role === "admin" ? <><p>{t("You need the camera's IP address and password.")}</p><Link className="btn primary" to="/verwaltung/kameras/neu">{t("Add camera")}</Link></> : <p>{t("An administrator needs to give you access to a camera group.")}</p>}</Empty></div>;
+    return <div className="page-in"><Empty title={me.role === "admin" ? t("No cameras yet") : t("No camera access")}>{me.role === "admin" ? <><p>{t("You need the camera's IP address and password.")}</p><Link className="btn primary" to="/admin/cameras/new">{t("Add camera")}</Link></> : <p>{t("An administrator needs to give you access to a camera group.")}</p>}</Empty></div>;
 
   return (
     <div className={`page-in ${rows.length ? "home-page" : ""}`} style={{ maxWidth: 1040 }}>

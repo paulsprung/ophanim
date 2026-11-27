@@ -10,5 +10,11 @@ applyTheme();
 if (!DEMO && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
 
 // Die Vorführung kennt Sprungmarken wie #live oder #system, damit sich einzelne Seiten verlinken lassen.
-const DEMO_PAGES: Record<string, string> = { live: "/live", suche: "/suche", exporte: "/exporte", konto: "/konto", kameras: "/verwaltung/kameras", plaene: "/verwaltung/plaene", alarme: "/verwaltung/alarme", benutzer: "/verwaltung/benutzer", ki: "/verwaltung/ki", protokoll: "/verwaltung/protokoll", system: "/verwaltung/system" };
+const DEMO_PAGES: Record<string, string> = {
+  live: "/live", search: "/search", exports: "/exports", account: "/account", cameras: "/admin/cameras", plans: "/admin/plans", alarms: "/admin/alarms",
+  users: "/admin/users", ai: "/admin/ai", audit: "/admin/audit", system: "/admin/system",
+  // Ältere Sprungmarken
+  suche: "/search", exporte: "/exports", konto: "/account", kameras: "/admin/cameras", plaene: "/admin/plans", alarme: "/admin/alarms",
+  benutzer: "/admin/users", ki: "/admin/ai", protokoll: "/admin/audit",
+};
 createRoot(document.getElementById("root")!).render(DEMO ? <MemoryRouter initialEntries={[DEMO_PAGES[location.hash.slice(1)] ?? "/"]}><App /></MemoryRouter> : <BrowserRouter><App /></BrowserRouter>);

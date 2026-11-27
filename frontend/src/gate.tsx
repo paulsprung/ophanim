@@ -203,7 +203,7 @@ export function Enroll({ me, reload }: { me: Me; reload: () => Promise<void> }) 
   const first = firstRun && me.role === "admin";
   const steps = first && <Steps at={2} />;
   const foot = "";
-  const finish = () => unlock(setOpen, async () => { if (first) nav("/verwaltung/kameras/neu"); firstRun = false; await reload(); });
+  const finish = () => unlock(setOpen, async () => { if (first) nav("/admin/cameras/new"); firstRun = false; await reload(); });
   if (codes)
     return (
       <Frame foot={foot} at="codes" dir={dir} locked={open}>

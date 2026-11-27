@@ -22,11 +22,11 @@ export function useAttention(): Todo[] {
   const admin = me.role === "admin";
   return [
     ...(ov?.cameras ?? []).filter((c) => c.enabled && (!c.online || c.problems.length)).map((c): Todo => ({
-      key: `c${c.id}`, tone: c.online ? "warn" : "bad", title: c.name, text: c.problems[0] ?? t("no connection"), to: admin ? `/verwaltung/kameras/${c.id}` : `/live?k=${c.id}`,
+      key: `c${c.id}`, tone: c.online ? "warn" : "bad", title: c.name, text: c.problems[0] ?? t("no connection"), to: admin ? `/admin/cameras/${c.id}` : `/live?k=${c.id}`,
     })),
-    ...(ov?.storage && !ov.storage.fits ? [{ key: "disk", tone: "warn" as const, title: t("Not enough storage"), text: t("The retention periods need about {size} more space.", { size: fBytes(Math.max(0, ov.storage.needed_for_retention - (ov.storage.total - ov.storage.used))) }), to: "/verwaltung/system" }] : []),
+    ...(ov?.storage && !ov.storage.fits ? [{ key: "disk", tone: "warn" as const, title: t("Not enough storage"), text: t("The retention periods need about {size} more space.", { size: fBytes(Math.max(0, ov.storage.needed_for_retention - (ov.storage.total - ov.storage.used))) }), to: "/admin/system" }] : []),
     ...(ov?.findings ?? []).filter((x) => x.severity !== "low").map((x, i): Todo => ({
-      key: `f${i}`, tone: x.severity === "high" ? "bad" : "warn", title: x.text, to: x.where === "users" ? "/verwaltung/benutzer" : "/verwaltung/system",
+      key: `f${i}`, tone: x.severity === "high" ? "bad" : "warn", title: x.text, to: x.where === "users" ? "/admin/users" : "/admin/system",
     })),
   ];
 }

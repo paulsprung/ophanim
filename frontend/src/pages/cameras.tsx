@@ -1,6 +1,6 @@
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import { Link, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, fBytes, fDateTime, fDuration, fromLocalInput, labelName, toLocalInput, type CameraFull, type Group, type Zone } from "../api";
 import { useApp } from "../app";
 import { t } from "../i18n";
@@ -9,7 +9,7 @@ import { ask, Chips, Dialog, Empty, Field, NumberUnit, Range, Row, SaveBar, Sche
 import { DateTime, NumInput, Select } from "../fields";
 
 export default function CamerasPage() {
-  return <Routes><Route path="/" element={<List />} /><Route path="neu" element={<Create />} /><Route path=":id" element={<Detail />} /></Routes>;
+  return <Routes><Route path="/" element={<List />} /><Route path="new" element={<Create />} /><Route path=":id/:tab?" element={<Detail />} /></Routes>;
 }
 
 const stateText = (c: { enabled: boolean; record_mode: string; status: CameraFull["status"] }) =>
@@ -26,8 +26,8 @@ function List() {
   const mine = cams.filter((c) => c.permissions.includes("configure"));
   return (
     <div className="page-in">
-      <div className="page-head"><h1>{t("Cameras")}</h1>{admin && <Link className="btn primary" to="neu"><Plus size={18} />{t("Add camera")}</Link>}</div>
-      {!mine.length && <Empty title={t("No cameras yet")}><p>{t("You need the camera's IP address and password.")}</p>{admin && <Link className="btn primary" to="/verwaltung/kameras/neu"><Plus size={18} />{t("Add camera")}</Link>}</Empty>}
+      <div className="page-head"><h1>{t("Cameras")}</h1>{admin && <Link className="btn primary" to="new"><Plus size={18} />{t("Add camera")}</Link>}</div>
+      {!mine.length && <Empty title={t("No cameras yet")}><p>{t("You need the camera's IP address and password.")}</p>{admin && <Link className="btn primary" to="/admin/cameras/new"><Plus size={18} />{t("Add camera")}</Link>}</Empty>}
       <div className="cards">
         {mine.map((c) => (
           <Link key={c.id} className="card" to={`${c.id}`}>
@@ -111,7 +111,7 @@ function Create() {
   const [busy, run] = useBusy();
   return (
     <div className="page-in narrow">
-      <div className="page-head"><div><h1>{t("Add camera")}</h1><div className="page-sub"><Link to="/verwaltung/kameras">{t("Cameras")}</Link></div></div></div>
+      <div className="page-head"><div><h1>{t("Add camera")}</h1><div className="page-sub"><Link to="/admin/cameras">{t("Cameras")}</Link></div></div></div>
       <form onSubmit={(e) => { e.preventDefault(); run(async () => { setInfo(null); const r = await api("/cameras/test", "POST", c); setInfo(r); if (!name && r.name) setName(r.name); }); }}>
         <Section title={t("Connection")} action={<Seg<Conn["kind"]> label={t("Camera type")} value={c.kind} options={[{ value: "reolink", label: "Reolink" }, { value: "rtsp", label: t("Other (RTSP)") }]} onChange={(k) => { set({ ...c, kind: k }); setInfo(null); }} />}>
           <ConnRows c={c} set={(v) => { set(v); setInfo(null); }} />
@@ -124,7 +124,7 @@ function Create() {
           const r = await api("/cameras", "POST", { ...c, name, location, group_ids: gids });
           await Promise.all([reloadCams(), reloadMe()]);
           toast(t("Camera added."));
-          nav(`/verwaltung/kameras/${r.id}`);
+          nav(`/admin/cameras/${r.id}`);
         }); }}>
           <Section title={t("Camera")}>
             <div className="settings">
@@ -143,12 +143,16 @@ function Create() {
 // ---------------------------------------------------------------- Einzelne Kamera
 
 const TABS = [["general", t("General")], ["record", t("Recording")], ["detect", t("Detection")], ["device", t("Camera settings")], ["sd", t("SD card")]] as const;
+// Jeder Reiter hat eine eigene Adresse, etwa /admin/cameras/1/settings#privacy-and-storage.
+const TAB_PATH: Record<string, string> = { general: "", record: "recording", detect: "detection", device: "settings", sd: "sd-card" };
 
 function Detail() {
-  const { id } = useParams();
+  const { id, tab: part } = useParams();
+  const nav = useNavigate();
   const { data: cam, error, reload } = useLoad<CameraFull>(`/cameras/${id}`);
-  const [tab, setTab] = useState<string>("general");
-  if (error) return <div className="page-in narrow"><Empty title={error}><Link className="btn" to="/verwaltung/kameras">{t("Go to cameras")}</Link></Empty></div>;
+  const tab = Object.keys(TAB_PATH).find((k) => TAB_PATH[k] === (part ?? "")) ?? "general";
+  const setTab = (k: string) => nav(`/admin/cameras/${id}${TAB_PATH[k] ? `/${TAB_PATH[k]}` : ""}`, { replace: true });
+  if (error) return <div className="page-in narrow"><Empty title={error}><Link className="btn" to="/admin/cameras">{t("Go to cameras")}</Link></Empty></div>;
   if (!cam) return null;
   const tabs = TABS.filter(([k]) => cam.kind === "reolink" || (k !== "device" && k !== "sd"));
   return (
@@ -211,7 +215,7 @@ function General({ cam, reload }: { cam: CameraFull; reload: () => Promise<void>
         <Section title={t("Maintenance")} tone={admin ? "danger" : undefined}>
           <div className="settings">
             {cam.kind === "reolink" && <Row as="div" label={t("Restart")} hint={t("No image or recording for about a minute.")}><button type="button" className="btn" onClick={async () => (await ask(t("Restart camera?"), t("No image or recording for about a minute."), t("Restart"))) && run(async () => { await api(`/cameras/${cam.id}/action`, "POST", { action: "reboot" }); toast(t("The camera is restarting.")); })}>{t("Restart")}</button></Row>}
-            {admin && <Row as="div" label={t("Remove camera")} hint={t("Also deletes all recordings and events from this camera.")}><button type="button" className="btn danger" onClick={async () => (await ask(t("Remove camera?"), t("“{name}” and all its recordings and events will be permanently deleted, including kept events.", { name: cam.name }), t("Delete camera and recordings"))) && run(async () => { await api(`/cameras/${cam.id}`, "DELETE"); await reloadCams(); nav("/verwaltung/kameras"); })}>{t("Remove")}</button></Row>}
+            {admin && <Row as="div" label={t("Remove camera")} hint={t("Also deletes all recordings and events from this camera.")}><button type="button" className="btn danger" onClick={async () => (await ask(t("Remove camera?"), t("“{name}” and all its recordings and events will be permanently deleted, including kept events.", { name: cam.name }), t("Delete camera and recordings"))) && run(async () => { await api(`/cameras/${cam.id}`, "DELETE"); await reloadCams(); nav("/admin/cameras"); })}>{t("Remove")}</button></Row>}
           </div>
         </Section>
       )}
@@ -335,22 +339,32 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
   );
 }
 
-interface Ctl { key: string; section: string; label: string; kind: "switch" | "range" | "select"; value: any; hint: string; min?: number; max?: number; options?: { value: any; label: string }[] }
+interface Ctl { key: string; section: string; group?: string; label: string; kind: "switch" | "range" | "select"; value: any; hint: string; min?: number; max?: number; options?: { value: any; label: string }[] }
 
 function Device({ cam }: { cam: CameraFull }) {
   const { data, error, set, reload } = useLoad<Ctl[]>(`/cameras/${cam.id}/controls`);
   const [busy, setBusy] = useState("");
+  const loc = useLocation();
+  // Mit #privacy-and-storage in der Adresse springt die Seite gleich zum Abschnitt.
+  useEffect(() => {
+    const target = data && loc.hash.length > 1 ? document.getElementById(decodeURIComponent(loc.hash.slice(1))) : null;
+    target?.scrollIntoView({ block: "start" });
+  }, [!!data, loc.hash]);
   const change = async (key: string, value: any) => { setBusy(key); try { set(await api<Ctl[]>(`/cameras/${cam.id}/controls`, "PUT", { key, value })); } catch (e) { toastError(e); } finally { setBusy(""); } };
   if (error) return <Empty title={error}><button className="btn" onClick={reload}>{t("Try again")}</button></Empty>;
   if (!data) return <p className="muted">{t("Loading settings.")}</p>;
   const sections = [...new Set(data.map((c) => c.section))];
-  const go = (s: string) => document.getElementById(`ctl-${s}`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  const anchor = (s: string) => data.find((c) => c.section === s)?.group || `ctl-${s}`;
+  const go = (s: string) => {
+    history.replaceState(history.state, "", `#${anchor(s)}`);
+    document.getElementById(anchor(s))?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
   return (
     <div className="stack" style={{ gap: 16 }}>
       <p className="muted small">{t("Changes apply to the camera immediately.")}</p>
       {sections.length > 3 && <nav className="jumpbar" aria-label={t("Sections")}>{sections.map((s) => <button key={s} type="button" className="chip" onClick={() => go(s)}>{s}</button>)}</nav>}
       {sections.map((s) => (
-        <div key={s} id={`ctl-${s}`} className="jump-target"><Section title={s}>
+        <div key={s} id={anchor(s)} className="jump-target"><Section title={s}>
           <div className="settings">{data.filter((c) => c.section === s).map((c) => (
             <Row as="div" key={c.key} label={c.label} hint={c.hint || undefined}>
               {c.kind === "switch" ? <input type="checkbox" className="switch" role="switch" aria-label={c.label} checked={!!c.value} disabled={busy === c.key} onChange={(e) => change(c.key, e.target.checked)} />

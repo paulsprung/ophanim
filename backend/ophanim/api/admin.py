@@ -82,7 +82,7 @@ def _invite_link(c: Ctx, u: User, request: Request) -> str:
     c.db.execute(delete(Invite).where(Invite.user_id == u.id))
     token = new_token()
     c.db.add(Invite(token_hash=sha256(token), user_id=u.id, expires_at=now() + 72 * 3600))
-    return f"{settings.public_url}/einladung/{token}"
+    return f"{settings.public_url}/invite/{token}"
 
 
 @router.get("/users")

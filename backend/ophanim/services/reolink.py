@@ -69,6 +69,11 @@ def _bsup(cap: str) -> Callable[[Host, int], bool]:
     return lambda h, ch: h.baichuan.supported(ch, cap) or h.supported(ch, cap)
 
 
+def _slug(section: str) -> str:
+    """Feste Sprungmarke für einen Abschnitt, unabhängig von der Sprache: "Privacy and storage" wird privacy-and-storage."""
+    return re.sub(r"[^a-z0-9]+", "-", section.lower()).strip("-")
+
+
 def _enum(e) -> Callable[[Host, int], list]:
     return lambda h, ch: [{"value": x.value, "label": _(_OPT.get(x.value, _OPT.get(x.name, str(x.value))))} for x in e]
 
@@ -459,7 +464,7 @@ class ReolinkLink:
                 if not c.supported(h, self.ch):
                     continue
                 # Beschriftungen stehen englisch in CONTROLS und werden erst hier übersetzt.
-                item = {"key": c.key, "section": _(c.section), "label": _(c.label), "kind": c.kind, "value": c.get(h, self.ch),
+                item = {"key": c.key, "section": _(c.section), "group": _slug(c.section), "label": _(c.label), "kind": c.kind, "value": c.get(h, self.ch),
                         "hint": _(c.hint) if c.hint else ""}
                 if c.kind == "range":
                     item |= {"min": c.lo, "max": c.hi}

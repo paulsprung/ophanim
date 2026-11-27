@@ -359,9 +359,9 @@ class Notices:
         ids, mails, _devices = await asyncio.to_thread(recipients)
         org = appsettings.get("org_name") or "Ophanim"
         audit.log("system", "", "system_notice", title, text[:300])
-        jobs = [notify.push(ids, title, text, f"{settings.public_url}/verwaltung/system", tag=f"sys-{title[:40]}")]
+        jobs = [notify.push(ids, title, text, f"{settings.public_url}/admin/system", tag=f"sys-{title[:40]}")]
         if mails and appsettings.get("smtp_host"):
-            jobs.append(notify.send_mail(mails, f"[{org}] {title}", f"{text}\n\n{settings.public_url}/verwaltung/system\n"))
+            jobs.append(notify.send_mail(mails, f"[{org}] {title}", f"{text}\n\n{settings.public_url}/admin/system\n"))
         for res in await asyncio.gather(*jobs, return_exceptions=True):
             if isinstance(res, Exception):
                 log.warning('System alert "%s" not delivered: %s', title, res)

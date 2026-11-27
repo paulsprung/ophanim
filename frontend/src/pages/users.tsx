@@ -79,7 +79,7 @@ function UserDialog({ u, groups, onClose, onSaved }: { u: UserRow; groups: Group
         </div>
         {f.role !== "admin" && <>
           <h3 className="dlg-group">{t("Camera access")}</h3>
-          {!groups.length && <Empty title={t("No camera groups yet")}><p>{t("Access is granted per group. Create one first.")}</p><Link className="btn" to="/verwaltung/kameras">{t("Go to cameras")}</Link></Empty>}
+          {!groups.length && <Empty title={t("No camera groups yet")}><p>{t("Access is granted per group. Create one first.")}</p><Link className="btn" to="/admin/cameras">{t("Go to cameras")}</Link></Empty>}
           {!!f.grants.length && <div className="grants">{f.grants.map((g, i) => {
             // Eine Zeile je Gruppe: Name, Vorlage, fertig. Die einzelnen Rechte klappen nur auf, wenn man sie braucht.
             const name = preset(g.permissions), shown = open.has(g.group_id);

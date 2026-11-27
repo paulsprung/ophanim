@@ -59,24 +59,24 @@ const POS: Record<number, [number, number, number]> = SITE ? { 1: [-0.9, 0.1, 1.
 const ctl: Record<number, any[]> = {};
 const OSD_POS = [{ value: "Off", label: t("Off") }, { value: "Upper Left", label: t("Top left") }, { value: "Top Center", label: t("Top center") }, { value: "Upper Right", label: t("Top right") }, { value: "Lower Left", label: t("Bottom left") }, { value: "Bottom Center", label: t("Bottom center") }, { value: "Lower Right", label: t("Bottom right") }];
 const controls = (id: number) => (ctl[id] ??= [
-  { key: "auto_track", section: t("Tracking"), label: t("Auto-tracking"), kind: "switch", value: ptz(id).track, hint: t("The camera follows detected people, vehicles and animals.") },
-  { key: "guard", section: t("Tracking"), label: t("Return to home position"), kind: "switch", value: true, hint: "" },
-  { key: "guard_time", section: t("Tracking"), label: t("Return after (seconds)"), kind: "range", value: 60, min: 10, max: 300, hint: "" },
-  { key: "spotlight_mode", section: t("Light and alarm"), label: t("Spotlight mode"), kind: "select", value: 1, hint: "", options: [{ value: 0, label: t("Off") }, { value: 1, label: t("Automatic") }, { value: 2, label: t("On at night") }] },
-  { key: "spotlight_brightness", section: t("Light and alarm"), label: t("Spotlight brightness"), kind: "range", value: 80, min: 1, max: 100, hint: "" },
-  { key: "ir", section: t("Light and alarm"), label: t("Automatic infrared light"), kind: "switch", value: true, hint: "" },
-  { key: "audio", section: t("Light and alarm"), label: t("Camera microphone"), kind: "switch", value: false, hint: t("Recording sound is usually not allowed in Germany (§ 201 StGB).") },
-  { key: "day_night", section: t("Image"), label: t("Day/night"), kind: "select", value: "Auto", hint: "", options: [{ value: "Auto", label: t("Automatic") }, { value: "Color", label: t("Color") }, { value: "Black&White", label: t("Black and white") }] },
-  { key: "brightness", section: t("Image"), label: t("Brightness"), kind: "range", value: 128, min: 0, max: 255, hint: "" },
+  { key: "auto_track", section: t("Tracking"), group: "tracking", label: t("Auto-tracking"), kind: "switch", value: ptz(id).track, hint: t("The camera follows detected people, vehicles and animals.") },
+  { key: "guard", section: t("Tracking"), group: "tracking", label: t("Return to home position"), kind: "switch", value: true, hint: "" },
+  { key: "guard_time", section: t("Tracking"), group: "tracking", label: t("Return after (seconds)"), kind: "range", value: 60, min: 10, max: 300, hint: "" },
+  { key: "spotlight_mode", section: t("Light and alarm"), group: "light-and-alarm", label: t("Spotlight mode"), kind: "select", value: 1, hint: "", options: [{ value: 0, label: t("Off") }, { value: 1, label: t("Automatic") }, { value: 2, label: t("On at night") }] },
+  { key: "spotlight_brightness", section: t("Light and alarm"), group: "light-and-alarm", label: t("Spotlight brightness"), kind: "range", value: 80, min: 1, max: 100, hint: "" },
+  { key: "ir", section: t("Light and alarm"), group: "light-and-alarm", label: t("Automatic infrared light"), kind: "switch", value: true, hint: "" },
+  { key: "audio", section: t("Light and alarm"), group: "light-and-alarm", label: t("Camera microphone"), kind: "switch", value: false, hint: t("Recording sound is usually not allowed in Germany (§ 201 StGB).") },
+  { key: "day_night", section: t("Image"), group: "image", label: t("Day/night"), kind: "select", value: "Auto", hint: "", options: [{ value: "Auto", label: t("Automatic") }, { value: "Color", label: t("Color") }, { value: "Black&White", label: t("Black and white") }] },
+  { key: "brightness", section: t("Image"), group: "image", label: t("Brightness"), kind: "range", value: 128, min: 0, max: 255, hint: "" },
   { key: "encoding", section: "Stream", label: t("Main stream codec"), kind: "select", value: "h265", hint: "", options: [{ value: "h264", label: "H.264" }, { value: "h265", label: "H.265" }] },
-  { key: "ai_sens:people", section: t("Camera AI"), label: t("People: sensitivity"), kind: "range", value: 60, min: 0, max: 100, hint: "" },
-  { key: "osd_time", section: t("Overlay"), label: t("Date and time"), kind: "select", value: "Upper Right", hint: "", options: OSD_POS },
-  { key: "osd_name", section: t("Overlay"), label: t("Camera name"), kind: "select", value: "Off", hint: "", options: OSD_POS },
-  { key: "osd_24h", section: t("Overlay"), label: t("24-hour clock"), kind: "switch", value: true, hint: "" },
-  { key: "osd_date", section: t("Overlay"), label: t("Date format"), kind: "select", value: "DD/MM/YYYY", hint: "", options: [{ value: "DD/MM/YYYY", label: "27/11/2026" }, { value: "YYYY/MM/DD", label: "2026/11/27" }, { value: "MM/DD/YYYY", label: "11/27/2026" }] },
-  { key: "privacy_mode", section: t("Privacy and storage"), label: t("Privacy mode"), kind: "switch", value: false, hint: t("The camera sends no image, so nothing is recorded.") },
-  { key: "sd_recording", section: t("Privacy and storage"), label: t("Also record to SD card"), kind: "switch", value: true, hint: "" },
-  { key: "cloud_push", section: t("Privacy and storage"), label: t("Push via Reolink cloud"), kind: "switch", value: false, hint: t("Not needed, Ophanim sends its own notifications. Recommended: off.") },
+  { key: "ai_sens:people", section: t("Camera AI"), group: "camera-ai", label: t("People: sensitivity"), kind: "range", value: 60, min: 0, max: 100, hint: "" },
+  { key: "osd_time", section: t("Overlay"), group: "overlay", label: t("Date and time"), kind: "select", value: "Upper Right", hint: "", options: OSD_POS },
+  { key: "osd_name", section: t("Overlay"), group: "overlay", label: t("Camera name"), kind: "select", value: "Off", hint: "", options: OSD_POS },
+  { key: "osd_24h", section: t("Overlay"), group: "overlay", label: t("24-hour clock"), kind: "switch", value: true, hint: "" },
+  { key: "osd_date", section: t("Overlay"), group: "overlay", label: t("Date format"), kind: "select", value: "DD/MM/YYYY", hint: "", options: [{ value: "DD/MM/YYYY", label: "27/11/2026" }, { value: "YYYY/MM/DD", label: "2026/11/27" }, { value: "MM/DD/YYYY", label: "11/27/2026" }] },
+  { key: "privacy_mode", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Privacy mode"), kind: "switch", value: false, hint: t("The camera sends no image, so nothing is recorded.") },
+  { key: "sd_recording", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Also record to SD card"), kind: "switch", value: true, hint: "" },
+  { key: "cloud_push", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Push via Reolink cloud"), kind: "switch", value: false, hint: t("Not needed, Ophanim sends its own notifications. Recommended: off.") },
 ]);
 
 let exportsList: ExportRow[] = SITE ? [
@@ -201,12 +201,12 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       adminOnly();
       if (method === "GET") return structuredClone(users);
       if (method === "DELETE") { users = users.filter((x) => x.id !== id); return {}; }
-      if (seg[2] === "reset") return { invite: "https://ophanim.nordlicht.example/einladung/demo-link" };
+      if (seg[2] === "reset") return { invite: "https://ophanim.nordlicht.example/invite/demo-link" };
       if (seg[2] === "reset-2fa") { Object.assign(users.find((x) => x.id === id)!, { totp: false, passkeys: 0 }); return {}; }
       if (id) { Object.assign(users.find((x) => x.id === id)!, structuredClone(body)); log("user_updated", body.username); return {}; }
       users.push(U(Math.max(...users.map((x) => x.id)) + 1, body.username, body.display_name, body.role, structuredClone(body.grants), { email: body.email, pending: true, totp: false, passkeys: 0, last_login: null }));
       log("user_created", body.username);
-      return { invite: "https://ophanim.nordlicht.example/einladung/demo-link" };
+      return { invite: "https://ophanim.nordlicht.example/invite/demo-link" };
     case "events": {
       if (seg[1] === "review") { body.ids.forEach((i: number) => edits.set(i, { ...edits.get(i), reviewed_by: current })); log("events_reviewed", "", plural(body.ids.length, "{n} event", "{n} events")); return { count: body.ids.length }; }
       if (!seg[1]) return search(q);

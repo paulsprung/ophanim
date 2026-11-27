@@ -56,7 +56,10 @@ export function App() {
     loadMe();
   }, [loadMe]);
 
-  const invite = loc.pathname.match(/^\/einladung\/([\w-]+)$/);
+  // Ältere Versionen hatten deutsche Adressen. Lesezeichen, Mails und Push-Nachrichten mit ihnen führen weiter ans Ziel.
+  const moved = movedPath(loc.pathname);
+  if (moved) return <Navigate to={moved + loc.search + loc.hash} replace />;
+  const invite = loc.pathname.match(/^\/invite\/([\w-]+)$/);
   let body;
   if (invite) body = <InvitePage token={invite[1]} onDone={loadMe} />;
   else if (me === undefined) body = null;
@@ -64,6 +67,18 @@ export function App() {
   else if (me.enroll_2fa) body = <Enroll me={me} reload={loadMe} />;
   else body = <Shell key={me.id} me={me} reloadMe={loadMe} />;
   return <><div className={DEMO ? "demo-wrap" : "wrap"}>{DEMO && <DemoBar me={me ?? null} reload={loadMe} />}<div className="wrap-in">{body}</div></div>{reauth && me && <ReauthDialog me={me} done={reauth} />}<AskHost /><Toasts /></>;
+}
+
+const OLD_TOP: Record<string, string> = { suche: "search", exporte: "exports", konto: "account", verwaltung: "admin", einladung: "invite" };
+const OLD_ADMIN: Record<string, string> = { kameras: "cameras", plaene: "plans", alarme: "alarms", benutzer: "users", ki: "ai", protokoll: "audit" };
+/** Neue Adresse für eine alte deutsche, sonst null. */
+function movedPath(path: string): string | null {
+  const seg = path.split("/");
+  if (!Object.hasOwn(OLD_TOP, seg[1])) return null;
+  seg[1] = OLD_TOP[seg[1]];
+  if (seg[1] === "admin" && Object.hasOwn(OLD_ADMIN, seg[2] ?? "")) seg[2] = OLD_ADMIN[seg[2]];
+  if (seg[2] === "cameras" && seg[3] === "neu") seg[3] = "new";
+  return seg.join("/");
 }
 
 function useMedia(q: string) {
@@ -80,7 +95,7 @@ function PhoneNote() {
       <h1>{t("Ophanim is made for computers")}</h1>
       <p>{pre}<b>{location.host}</b>{post}</p>
       <p className="muted small">{t("This phone can still receive alarms.")}</p>
-      <Link className="btn" to="/konto">{t("Set up alarms on this phone")}</Link>
+      <Link className="btn" to="/account">{t("Set up alarms on this phone")}</Link>
     </main>
   );
 }
@@ -124,18 +139,18 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
   const nav = [
     watch && ["/", LayoutDashboard, t("Overview"), t("Overview")],
     watch && ["/live", MonitorPlay, t("Live"), t("Live and recordings")],
-    watch && canAny("playback") && ["/suche", Search, t("Search"), t("Search")],
-    (canAny("export") || canAny("approve")) && ["/exporte", Download, t("Exports"), pending ? t("Exports, {n} waiting for approval", { n: pending }) : t("Exports"), pending],
-    manage && ["/verwaltung", SlidersHorizontal, t("Admin"), t("Admin")],
+    watch && canAny("playback") && ["/search", Search, t("Search"), t("Search")],
+    (canAny("export") || canAny("approve")) && ["/exports", Download, t("Exports"), pending ? t("Exports, {n} waiting for approval", { n: pending }) : t("Exports"), pending],
+    manage && ["/admin", SlidersHorizontal, t("Admin"), t("Admin")],
   ].filter(Boolean) as [string, typeof Search, string, string, number?][];
   // Nach der Anmeldung öffnet sich die Anwendung aus der Linse des Zeichens heraus.
   const [rv, setRv] = useState(() => { const r = takeReveal(); return r && ({ "--rx": `${r.x}px`, "--ry": `${r.y}px`, "--rr": `${Math.ceil(Math.hypot(Math.max(r.x, innerWidth - r.x), Math.max(r.y, innerHeight - r.y)))}px` } as React.CSSProperties); });
   const initials = (me.display_name || me.username).split(/\s+/).map((s) => s[0]).slice(0, 2).join("").toUpperCase();
-  const start = watch ? <HomePage /> : <Navigate to={auditor ? "/verwaltung/protokoll" : "/konto"} replace />;
+  const start = watch ? <HomePage /> : <Navigate to={auditor ? "/admin/audit" : "/account"} replace />;
 
   if (!cams) return null;
   // Ophanim ist für den Rechner gebaut. Am Handy bleibt nur das Konto erreichbar, damit man dort Push für Alarme einschalten kann.
-  if (phone && loc.pathname !== "/konto") return <PhoneNote />;
+  if (phone && loc.pathname !== "/account") return <PhoneNote />;
   return (
     <C.Provider value={value}>
       <div className={`shell ${rv ? "reveal" : ""}`} style={rv || undefined} onAnimationEnd={(e) => e.target === e.currentTarget && setRv(null)}>
@@ -146,24 +161,24 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
           ))}
           <div className="spacer" />
           {(watch || admin) && <AttentionBell />}
-          <NavLink to="/konto" aria-label={t("My account, {name}", { name: me.display_name || me.username })}><span className="avatar" aria-hidden>{initials}</span><span>{t("Account")}</span></NavLink>
+          <NavLink to="/account" aria-label={t("My account, {name}", { name: me.display_name || me.username })}><span className="avatar" aria-hidden>{initials}</span><span>{t("Account")}</span></NavLink>
         </nav>
         <Suspense fallback={<main className="page" />}>
           <Routes>
             <Route path="/live" element={<main className="page flush">{watch ? <Desk /> : <Navigate to="/" replace />}</main>} />
             <Route element={<main className="page"><Outlet /></main>}>
               <Route path="/" element={start} />
-              <Route path="/suche" element={<SearchPage />} />
-              <Route path="/exporte" element={<ExportsPage />} />
-              <Route path="/konto" element={<AccountPage />} />
-              <Route path="/verwaltung" element={<AdminFrame />}>
-                <Route index element={<Navigate to={admin || canAny("configure") ? "kameras" : "protokoll"} replace />} />
-                <Route path="kameras/*" element={<CamerasPage />} />
-                <Route path="plaene" element={<PlansPage />} />
-                <Route path="alarme" element={<RulesPage />} />
-                <Route path="benutzer" element={<UsersPage />} />
-                <Route path="ki" element={<AiPage />} />
-                <Route path="protokoll" element={<AuditPage />} />
+              <Route path="/search" element={<SearchPage />} />
+              <Route path="/exports" element={<ExportsPage />} />
+              <Route path="/account" element={<AccountPage />} />
+              <Route path="/admin" element={<AdminFrame />}>
+                <Route index element={<Navigate to={admin || canAny("configure") ? "cameras" : "audit"} replace />} />
+                <Route path="cameras/*" element={<CamerasPage />} />
+                <Route path="plans" element={<PlansPage />} />
+                <Route path="alarms" element={<RulesPage />} />
+                <Route path="users" element={<UsersPage />} />
+                <Route path="ai" element={<AiPage />} />
+                <Route path="audit" element={<AuditPage />} />
                 <Route path="system" element={<SystemPage />} />
               </Route>
               <Route path="*" element={<Navigate to="/" replace />} />
@@ -180,16 +195,16 @@ function AdminFrame() {
   const admin = me.role === "admin";
   // Gruppiert nach dem, worum es geht: die Anlage, wer hinein darf, der Server selbst.
   const groups: [string, (false | [string, string])[]][] = [
-    [t("Site"), [(admin || canAny("configure")) && ["kameras", t("Cameras")], admin && ["alarme", t("Alarm rules")], admin && ["plaene", t("Site plans")]]],
-    [t("Access"), [admin && ["benutzer", t("Users")], admin && ["ki", t("AI access")]]],
-    [t("Server"), [admin && ["system", t("System")], (admin || me.role === "auditor") && ["protokoll", t("Audit log")]]],
+    [t("Site"), [(admin || canAny("configure")) && ["cameras", t("Cameras")], admin && ["alarms", t("Alarm rules")], admin && ["plans", t("Site plans")]]],
+    [t("Access"), [admin && ["users", t("Users")], admin && ["ai", t("AI access")]]],
+    [t("Server"), [admin && ["system", t("System")], (admin || me.role === "auditor") && ["audit", t("Audit log")]]],
   ];
   return (
     <div className="admin">
       <nav className="admin-nav" aria-label={t("Admin")}><h2>{t("Admin")}</h2>
         {groups.map(([g, list]) => {
           const shown = list.filter(Boolean) as [string, string][];
-          return shown.length ? <div key={g} className="admin-group"><div className="group">{g}</div>{shown.map(([to, l]) => <NavLink key={to} to={`/verwaltung/${to}`}>{l}</NavLink>)}</div> : null;
+          return shown.length ? <div key={g} className="admin-group"><div className="group">{g}</div>{shown.map(([to, l]) => <NavLink key={to} to={`/admin/${to}`}>{l}</NavLink>)}</div> : null;
         })}
       </nav>
       <div><Outlet /></div>

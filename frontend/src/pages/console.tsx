@@ -92,7 +92,7 @@ export function Console({ cam }: { cam: Camera }) {
           {cam.status.recorders.map((r) => <div key={r.stream} style={{ display: "contents" }}><dt>{r.stream === "main" ? t("HD recording") : t("SD recording")}</dt><dd>{r.state === "recording" ? t("running") : r.state === "paused" ? t("paused by schedule") : r.state === "starting" ? t("starting") : r.error}{r.probe && ` (${r.probe.width}×${r.probe.height}, ${r.probe.codec.toUpperCase().replace("H", "H.")})`}</dd></div>)}
           {cam.status.detector && <><dt>{t("Server AI")}</dt><dd className="num">{t("{n} fps", { n: cam.status.detector.fps.toLocaleString(locale()) })}</dd></>}
         </dl>
-        {can(cam.id, "configure") && <Link className="btn" to={`/verwaltung/kameras/${cam.id}`}>{t("Open settings")}</Link>}
+        {can(cam.id, "configure") && <Link className="btn" to={`/admin/cameras/${cam.id}`}>{t("Open settings")}</Link>}
       </div>
     </aside>
   );

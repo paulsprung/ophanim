@@ -266,7 +266,7 @@ function Feed({ cams, onPick }: { cams: Camera[]; onPick: (e: Ev) => void }) {
   useEffect(() => { const t = setInterval(reload, 60000); return () => clearInterval(t); }, [reload]);
   return (
     <aside className="feed" aria-label={t("Recent events")}>
-      <div className="feed-head"><h2>{t("Recent events")}</h2><Link to="/suche" className="small">{t("Open search")}</Link></div>
+      <div className="feed-head"><h2>{t("Recent events")}</h2><Link to="/search" className="small">{t("Open search")}</Link></div>
       <div className="chips">{FILTERS.map((k) => <button key={k} className="chip" aria-pressed={kind === k} onClick={() => setKind(kind === k ? "" : k)}><i className="dot" style={{ "--c": evColor(k) } as React.CSSProperties} />{labelName(k)}</button>)}</div>
       <div className="feed-list">
         {data?.map((e) => <Hit key={e.id} e={e} onClick={() => onPick(e)} />)}

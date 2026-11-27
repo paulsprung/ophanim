@@ -32,7 +32,7 @@ def main() -> None:
         db.add(Invite(token_hash=sha256(token), user_id=u.id, expires_at=now() + 3600))
         name = u.username
     audit.log("system", "", "2fa_reset", name, _("Emergency access from the command line"))
-    print(_("Valid for one hour: {url}", url=f"{settings.public_url}/einladung/{token}"))
+    print(_("Valid for one hour: {url}", url=f"{settings.public_url}/invite/{token}"))
 
 
 if __name__ == "__main__":
