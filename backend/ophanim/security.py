@@ -350,7 +350,7 @@ def ctx_enrolling(request: Request, db: Session = Depends(get_db, scope="functio
 
 def ctx(c: Ctx = Depends(ctx_enrolling)) -> Ctx:
     if needs_enrollment(c.user):
-        raise HTTPException(403, {"code": "enroll_2fa", "message": _("Set up two-factor sign-in first.")})
+        raise HTTPException(403, {"code": "enroll_2fa", "message": _("Set up a second factor first.")})
     return c
 
 

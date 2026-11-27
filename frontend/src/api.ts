@@ -66,7 +66,7 @@ export async function api<T = any>(path: string, method = "GET", body?: unknown)
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
   } catch {
-    throw new ApiError(0, t("The server cannot be reached."));
+    throw new ApiError(0, t("The server cannot be reached. Check the network connection and try again."));
   }
   if (r.ok) return r.json();
   let detail: any;
@@ -78,7 +78,7 @@ export async function api<T = any>(path: string, method = "GET", body?: unknown)
   if (r.status === 401 && !path.startsWith("/auth/")) hooks.unauthorized?.();
   const msg = typeof detail === "string" ? detail
     : Array.isArray(detail) ? t("Check these fields: {fields}.", { fields: detail.map((d: any) => d.loc?.at(-1)).join(", ") })
-    : detail?.message ?? t("The server reported an error ({status}).", { status: r.status });
+    : detail?.message ?? t("The server reported an error ({status}). Try again; if it keeps happening, check the server log.", { status: r.status });
   throw new ApiError(r.status, msg, detail?.code);
 }
 

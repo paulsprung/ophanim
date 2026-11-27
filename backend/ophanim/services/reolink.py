@@ -155,7 +155,7 @@ CONTROLS: list[Control] = [
     Control("volume_speak", "Light and alarm", "Talk volume", "range", _sup("volume_speak"), lambda h, c: h.volume_speak(c),
             lambda h, c, v: h.set_volume(c, volume_speak=v), 0, 100),
     Control("audio", "Light and alarm", "Camera microphone", "switch", _sup("audio"), lambda h, c: h.audio_record(c),
-            lambda h, c, v: h.set_audio(c, v), hint="Recording sound is usually not allowed in Germany (§ 201 StGB)."),
+            lambda h, c, v: h.set_audio(c, v), hint="Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first."),
     # Bild
     Control("day_night", "Image", "Day/night", "select", _sup("dayNight"), lambda h, c: h.daynight_state(c),
             lambda h, c, v: h.set_daynight(c, v), options=_enum(DayNightEnum)),
@@ -545,7 +545,7 @@ def refusal(e: Exception) -> str:
     if code == -26 or "ability error" in text:
         return _("The camera account Ophanim signs in with is not allowed to do this. Make it an administrator in the camera.")
     if code == -9 or isinstance(e, NotSupportedError) or "not support" in text.lower():
-        return _("This camera cannot do that.")
+        return _("This camera does not support this function.")
     if code in (-12, -13, -17):
         return _("The camera could not apply this right now. Try again in a moment.")
     if isinstance(e, ReolinkTimeoutError):

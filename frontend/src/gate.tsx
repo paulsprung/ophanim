@@ -270,7 +270,7 @@ export function ReauthDialog({ me, done }: { me: Me; done: (v: boolean) => void 
   const needPasskey = me.passkeys > 0 && !me.totp;
   return (
     <Dialog title={t("Confirm your identity")} onClose={() => done(false)}>
-      <p>{t("This change requires you to confirm your identity. The confirmation is valid for 15 minutes.")}</p>
+      <p>{t("Confirm it is you to make this change. This stays valid for 15 minutes.")}</p>
       {err && <div className="note bad" role="alert">{err}</div>}
       {me.passkeys > 0 && <button className="btn primary wide" onClick={() => go(async () => api("/auth/reauth", "POST", await passkeyAssertion()))}><KeyRound size={18} />{t("Confirm with passkey")}</button>}
       {!needPasskey && (

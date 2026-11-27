@@ -849,7 +849,7 @@ def push_subscribe(body: PushIn, c: Ctx = Depends(ctx)):
         raise HTTPException(400, _("This push service is not supported."))
     s = c.db.scalar(select(PushSubscription).where(PushSubscription.endpoint == body.endpoint))
     if not s and c.db.scalar(select(func.count(PushSubscription.id)).where(PushSubscription.user_id == c.user.id)) >= 10:
-        raise HTTPException(400, _("Ten devices are already registered."))
+        raise HTTPException(400, _("Ten devices are already registered. Remove one under Account first."))
     data = {"endpoint": body.endpoint, "keys": {k: body.keys.get(k, "") for k in ("p256dh", "auth")}}
     if s:
         s.user_id, s.data = c.user.id, data

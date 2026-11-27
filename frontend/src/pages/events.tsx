@@ -114,7 +114,7 @@ export default function SearchPage() {
         {groups.map(([k, evs]) => <section key={k} className="stack" style={{ gap: 10 }}><h2 className="hour">{k}</h2><div className="hits">{evs.map((e) => (
           <Hit key={e.id} e={e} onClick={() => setSel(e)}>{can(e.camera_id, "review") && <input className="pick" type="checkbox" aria-label={t("Select")} checked={picked.has(e.id)} onClick={(x) => x.stopPropagation()} onChange={() => { const n = new Set(picked); n.has(e.id) ? n.delete(e.id) : n.add(e.id); setPicked(n); }} />}</Hit>))}</div></section>)}
         {more && list && <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => load(list.at(-1)!.id)}>{t("Load older")}</button></div>}
-        {!canAny("review") && !!list?.length && <p className="muted small">{t("You don't have permission to acknowledge or keep events.")}</p>}
+        {!canAny("review") && !!list?.length && <p className="muted small">{t("You do not have permission to acknowledge or keep events.")}</p>}
       </div>
       {sel && <EventDialog e={sel} onClose={() => setSel(null)} onChange={upd} />}
       {draw && oneCam && <AreaDialog cam={oneCam} onClose={() => setDraw(false)} onDone={(area) => { setF({ ...f, area }); setDraw(false); }} />}

@@ -65,7 +65,7 @@ const controls = (id: number) => (ctl[id] ??= [
   { key: "spotlight_mode", section: t("Light and alarm"), group: "light-and-alarm", label: t("Spotlight mode"), kind: "select", value: 1, hint: "", options: [{ value: 0, label: t("Off") }, { value: 1, label: t("Automatic") }, { value: 2, label: t("On at night") }] },
   { key: "spotlight_brightness", section: t("Light and alarm"), group: "light-and-alarm", label: t("Spotlight brightness"), kind: "range", value: 80, min: 1, max: 100, hint: "" },
   { key: "ir", section: t("Light and alarm"), group: "light-and-alarm", label: t("Automatic infrared light"), kind: "switch", value: true, hint: "" },
-  { key: "audio", section: t("Light and alarm"), group: "light-and-alarm", label: t("Camera microphone"), kind: "switch", value: false, hint: t("Recording sound is usually not allowed in Germany (§ 201 StGB).") },
+  { key: "audio", section: t("Light and alarm"), group: "light-and-alarm", label: t("Camera microphone"), kind: "switch", value: false, hint: t("Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first.") },
   { key: "day_night", section: t("Image"), group: "image", label: t("Day/night"), kind: "select", value: "Auto", hint: "", options: [{ value: "Auto", label: t("Automatic") }, { value: "Color", label: t("Color") }, { value: "Black&White", label: t("Black and white") }] },
   { key: "brightness", section: t("Image"), group: "image", label: t("Brightness"), kind: "range", value: 128, min: 0, max: 255, hint: "" },
   { key: "encoding", section: "Stream", label: t("Main stream codec"), kind: "select", value: "h265", hint: "", options: [{ value: "h264", label: "H.264" }, { value: "h265", label: "H.265" }] },

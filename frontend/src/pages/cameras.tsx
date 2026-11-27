@@ -264,10 +264,10 @@ function Recording({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
       {on && (
         <Section title={t("Content")}>
           <div className="settings">
-            <Row label={t("Also record in SD")} hint={t("Uses little space and plays smoothly.")}><input type="checkbox" className="switch" role="switch" checked={f.record_sub} onChange={(e) => set({ ...f, record_sub: e.target.checked })} /></Row>
+            <Row label={t("Also record the sub stream (SD)")} hint={t("Uses little space and plays smoothly.")}><input type="checkbox" className="switch" role="switch" checked={f.record_sub} onChange={(e) => set({ ...f, record_sub: e.target.checked })} /></Row>
             <Row label={t("Audio")}><input type="checkbox" className="switch" role="switch" checked={f.record_audio} onChange={(e) => set({ ...f, record_audio: e.target.checked })} /></Row>
           </div>
-          {f.record_audio && <div className="note bad">{t("In Germany, secretly recording sound is a criminal offense (§ 201 StGB). Check the legal situation first.")}</div>}
+          {f.record_audio && <div className="note bad">{t("Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first.")}</div>}
         </Section>
       )}
       <SaveBar dirty={dirty} busy={busy} onReset={reset} />
@@ -330,7 +330,7 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
           <Select label={t("Zone type")} value={z.mode} onChange={(v) => patch(i, { mode: v as Zone["mode"] })} options={[{ value: "include", label: t("Watch") }, { value: "ignore", label: t("Ignore") }]} />
           {z.mode === "include" ? <>
             <Chips label={t("Detects")} value={z.labels.length ? z.labels : ["person", "vehicle", "animal"]} options={["person", "vehicle", "animal"].map((l) => ({ value: l, label: labelName(l) }))} onChange={(v) => patch(i, { labels: v.length === 3 ? [] : v })} />
-            <span className="unit"><NumInput label={t("Dwell time")} min={0} max={600} value={z.dwell} onChange={(v) => v !== null && patch(i, { dwell: v })} /><span>{t("s dwell")}</span></span>
+            <span className="unit"><NumInput label={t("Dwell time")} min={0} max={600} value={z.dwell} onChange={(v) => v !== null && patch(i, { dwell: v })} /><span>{t("seconds")}</span></span>
           </> : <span />}
           <button type="button" className="btn quiet" onClick={() => onChange(zones.filter((_, j) => j !== i))}>{t("Remove")}</button>
         </div>

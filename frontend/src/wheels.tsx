@@ -94,7 +94,7 @@ const RANK = ["alarm", "offline", "person", "vehicle", "visitor", "animal", "pac
 const rank = (l: string) => { const i = RANK.indexOf(l); return i < 0 ? 11 : i; };
 const COUNT: Record<string, [string, string]> = {
   person: ["{n} person", "{n} people"], vehicle: ["{n} vehicle", "{n} vehicles"], animal: ["{n} animal", "{n} animals"], motion: ["{n} motion event", "{n} motion events"],
-  bookmark: ["{n} bookmark", "{n} bookmarks"], alarm: ["{n} manual alarm", "{n} alarms"], offline: ["{n} camera outage", "{n} camera outages"], visitor: ["{n} doorbell ring", "{n} doorbell rings"],
+  bookmark: ["{n} bookmark", "{n} bookmarks"], alarm: ["{n} manual alarm", "{n} manual alarms"], offline: ["{n} camera outage", "{n} camera outages"], visitor: ["{n} doorbell ring", "{n} doorbell rings"],
   package: ["{n} package", "{n} packages"], face: ["{n} face", "{n} faces"],
 };
 function summary(list: Ev0[]) {

@@ -237,7 +237,7 @@ function Tile({ cam, live, clock, quality, hd, sound, hot, single, fill, onOpen 
   const toggleTalk = async (e: React.MouseEvent) => {
     e.stopPropagation();
     if (talk) { talk.stop(); setTalk(null); return; }
-    if (DEMO) { toast(t("Talk isn't available in the demo.")); return; }
+    if (DEMO) { toast(t("Talk is not available in the demo.")); return; }
     const tk = new Talk(cam.id);
     try { await tk.start((why) => { setTalk(null); toast(why); }); setTalk(tk); } catch { tk.stop(); toast(t("No access to the microphone.")); }
   };

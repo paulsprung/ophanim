@@ -154,7 +154,7 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
                 user.locked_until = now() + 900 if pair_failures.full(pair) or user_failures.full(user.username) else 0
                 db.commit()
         audit.log(shown_name(body.username), ip, "login_failed", detail=_("locked") if locked else "")
-        raise HTTPException(401, _("Wrong username or password, or too many attempts. If so, wait 15 minutes."))
+        raise HTTPException(401, _("Wrong username or password. After too many attempts, sign-in is blocked for 15 minutes."))
     pair_failures.clear(pair)
     user.locked_until = 0
     db.commit()
@@ -190,7 +190,7 @@ def login_code(body: MfaIn, request: Request, response: Response, db: Session = 
         raise HTTPException(401, _("The code is wrong or has already been used."))
     tickets.pop(body.ticket)
     create_session(db, request, response, user, f"password+{method}")
-    label = _("Password + TOTP") if method == "totp" else _("Password + recovery code")
+    label = _("Password + authenticator app") if method == "totp" else _("Password + recovery code")
     audit.log(user.username, client_ip(request), "login", detail=label)
     return {"ok": True}
 
@@ -376,7 +376,7 @@ def totp_disable(c: Ctx = Depends(fresh)):
 @router.post("/recovery-codes")
 def new_recovery(c: Ctx = Depends(fresh)):
     if not c.user.has_2fa:
-        raise HTTPException(400, _("Set up two-factor sign-in first."))
+        raise HTTPException(400, _("Set up a second factor first."))
     codes, c.user.recovery_codes = generate_recovery_codes()
     c.db.commit()
     audit.by(c, "recovery_codes_new", c.user.username)

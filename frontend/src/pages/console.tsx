@@ -39,7 +39,7 @@ export function Console({ cam }: { cam: Camera }) {
 
   return (
     <aside className="pult" aria-label={t("Control panel")}>
-      {off && <div className="note bad">{t("Camera control cannot be reached.")}</div>}
+      {off && <div className="note bad">{t("The camera control is not responding. Check that the camera is on and reachable.")}</div>}
       {i.ptz && can(cam.id, "ptz") && (
         <div className="box">
           <h3>{t("Pan and zoom")}</h3>
@@ -89,7 +89,7 @@ export function Console({ cam }: { cam: Camera }) {
           {i.model && <><dt>{t("Model")}</dt><dd>{i.model}</dd></>}
           {cam.location && <><dt>{t("Place")}</dt><dd>{cam.location}</dd></>}
           {st?.wifi_signal != null && <><dt>{t("Wi-Fi")}</dt><dd>{st.wifi_signal < 0 ? `${st.wifi_signal} dBm` : t("{n} of 4", { n: st.wifi_signal })}</dd></>}
-          {cam.status.recorders.map((r) => <div key={r.stream} style={{ display: "contents" }}><dt>{r.stream === "main" ? t("HD recording") : t("SD recording")}</dt><dd>{r.state === "recording" ? t("running") : r.state === "paused" ? t("paused by schedule") : r.state === "starting" ? t("starting") : r.error}{r.probe && ` (${r.probe.width}×${r.probe.height}, ${r.probe.codec.toUpperCase().replace("H", "H.")})`}</dd></div>)}
+          {cam.status.recorders.map((r) => <div key={r.stream} style={{ display: "contents" }}><dt>{r.stream === "main" ? t("HD stream recording") : t("SD stream recording")}</dt><dd>{r.state === "recording" ? t("running") : r.state === "paused" ? t("paused by schedule") : r.state === "starting" ? t("starting") : r.error}{r.probe && ` (${r.probe.width}×${r.probe.height}, ${r.probe.codec.toUpperCase().replace("H", "H.")})`}</dd></div>)}
           {cam.status.detector && <><dt>{t("Server AI")}</dt><dd className="num">{t("{n} fps", { n: cam.status.detector.fps.toLocaleString(locale()) })}</dd></>}
         </dl>
         {can(cam.id, "configure") && <Link className="btn" to={`/admin/cameras/${cam.id}`}>{t("Open settings")}</Link>}

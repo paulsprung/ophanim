@@ -72,7 +72,7 @@ function RealLivePlayer({ cam, quality, muted = true }: { cam: number; quality: 
               sb = ms.addSourceBuffer(m.value);
               sb.mode = "segments";
               sb.addEventListener("updateend", pump);
-            } catch { stalled = t("The browser cannot play this format"); fallback(); sock.close(); }
+            } catch { stalled = t("This browser cannot play this video format"); fallback(); sock.close(); }
           } else if (m.type === "error") { stalled = t("The camera is not sending video right now"); fallback(); sock.close(); }
           return;
         }
@@ -94,7 +94,7 @@ function RealLivePlayer({ cam, quality, muted = true }: { cam: number; quality: 
         if (e.code === 4400) { setState(t("Open Ophanim at its configured address")); return; }
         if (e.code === 4415 && q !== "sub") { fallback(); timer = window.setTimeout(connect, 300); return; }
         const why: Record<number, [string, number]> = {
-          4401: [t("Signed out"), 15000], 4403: [t("No access to this camera"), 15000], 4415: [t("This browser cannot play the video format"), 30000],
+          4401: [t("Signed out"), 15000], 4403: [t("No access to this camera"), 15000], 4415: [t("This browser cannot play this video format"), 30000],
           4429: [t("Too many live views open at once"), 8000],
         };
         if (why[e.code]) {

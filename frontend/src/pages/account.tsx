@@ -65,7 +65,7 @@ export function SecurityPanel({ me, reload }: { me: Me; reload: () => Promise<vo
       {codes && <Dialog title={t("Recovery codes")} onClose={() => { setCodes(null); reload(); }}>
         <p>{t("Shown only once. Keep them safe.")}</p>
         <div className="codes">{codes.map((c) => <span key={c}>{c}</span>)}</div>
-        <div className="dlg-foot"><button className="btn" onClick={() => copy(codes.join("\n"), t("Codes copied."))}>{t("Copy")}</button><button className="btn primary" onClick={() => { setCodes(null); reload(); }}>{t("I have saved the codes")}</button></div></Dialog>}
+        <div className="dlg-foot"><button className="btn" onClick={() => copy(codes.join("\n"), t("Codes copied."))}>{t("Copy")}</button><button className="btn primary" onClick={() => { setCodes(null); reload(); }}>{t("I have stored the codes safely")}</button></div></Dialog>}
       {pw && <Dialog title={t("Change password")} onClose={() => setPw(null)}><form className="stack" onSubmit={(e) => { e.preventDefault(); changePw(); }}>
         <input type="text" hidden autoComplete="username" value={me.username} readOnly />
         <Field label={t("Current password")}><PasswordInput id="pw-old" autoComplete="current-password" value={pw.current} onChange={(v) => setPw({ ...pw, current: v })} /></Field>

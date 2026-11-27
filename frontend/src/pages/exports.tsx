@@ -17,7 +17,7 @@ export function ExportDialog({ cam, range, onRange, onClose }: { cam: Camera; ra
     <Dialog title={t("Export: {name}", { name: cam.name })} onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => {
         const r = await api("/exports", "POST", { camera_id: cam.id, start: range[0], end: range[1], convert, audio, reason });
-        toast(r.status === "pending" ? t("Export requested. Someone else needs to approve it.") : t("Creating the export. You'll find it under Exports."));
+        toast(r.status === "pending" ? t("Export requested. Someone else needs to approve it.") : t("Creating the export. You can find it under Exports."));
         onClose();
       }); }}>
         <div className="cols">

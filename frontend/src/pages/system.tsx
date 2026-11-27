@@ -148,7 +148,7 @@ export default function SystemPage() {
             </>}>
               <button type="button" className="btn" disabled={busy} onClick={() => run(async () => { await api("/system/backup-now", "POST"); await reloadSys(); toast(t("Backup created.")); })}>{t("Back up now")}</button>
             </Row>
-            <Row label={t("secret.key is backed up separately")} hint={t("Backups are useless without this file. It is left out on purpose.")}>
+            <Row label={t("I have backed up secret.key separately")} hint={t("Backups are useless without this file. It is left out on purpose.")}>
               <input type="checkbox" className="switch" role="switch" checked={f.key_saved} onChange={(e) => set({ ...f, key_saved: e.target.checked })} />
             </Row>
             <Row as="div" label={t("System alerts")} hint={reach
@@ -173,7 +173,7 @@ export default function SystemPage() {
             <Row as="div" label={t("Metrics address")} hint={<span className="line num">{s.public_url}/api/metrics</span>}>
               <button type="button" className="btn quiet" onClick={() => copy(`${s.public_url}/api/metrics`, t("Address copied."))}>{t("Copy")}</button>
             </Row>
-            <Row as="div" label={t("Key")} hint={conf?.metrics_enabled ? t("Key created. A new key replaces the old one immediately.") : t("Without a key, the address is turned off.")}>
+            <Row as="div" label={t("Key")} hint={conf?.metrics_enabled ? t("Key created. Generating another key replaces this one immediately.") : t("Without a key, the address is turned off.")}>
               <span className="row btnrow">
                 {conf?.metrics_enabled && <button type="button" className="btn quiet" disabled={busy} onClick={async () => (await ask(t("Turn off metrics?"), t("Grafana and other monitoring tools will stop receiving data."), t("Turn off"))) && run(async () => { await api("/system/metrics-key", "DELETE"); await reload(); toast(t("Metrics turned off.")); })}>{t("Turn off")}</button>}
                 <button type="button" className="btn" disabled={busy} onClick={async () => { if (conf?.metrics_enabled && !(await ask(t("Generate a new key?"), t("The old key stops working immediately. Enter the new key in your monitoring tool."), t("Generate new")))) return; run(async () => { const r = await api<{ token: string }>("/system/metrics-key", "POST"); setMetricsKey(r.token); await reload(); }); }}>{conf?.metrics_enabled ? t("Generate new") : t("Generate key")}</button>

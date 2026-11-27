@@ -66,7 +66,7 @@ export default function UpdatesSection() {
   const newer = loaded.current && u.version !== loaded.current;
   const check = () => run(async () => { await api("/system/update/check", "POST"); setFast(true); await reload(); setTimeout(() => setFast((f) => f && active), 30000); });
   const start = async () => {
-    const what = a.latest && a.latest !== u.version ? t("Ophanim {from} is updated to {to}.", { from: u.version, to: a.latest }) : t("Ophanim is updated to the newest state.");
+    const what = a.latest && a.latest !== u.version ? t("Updating Ophanim from {from} to {to}.", { from: u.version, to: a.latest }) : t("Updating Ophanim to the latest version.");
     if (!(await ask(t("Update now?"), `${what} ${t("A backup is saved first. Live view and recording pause for about a minute while Ophanim restarts. If the new version does not start, Ophanim goes back to this one.")}`, t("Update now")))) return;
     run(async () => { await api("/system/update", "POST"); setFast(true); await reload(); toast(t("Update started.")); });
   };
@@ -116,7 +116,7 @@ export default function UpdatesSection() {
               </span>
             )}
           </div>
-          {u.agent_installed && a.error === "not_connected" && <small>{t("Connect this server to its repository once, on the server:")}<code className="cmd">{CONNECT}</code></small>}
+          {u.agent_installed && a.error === "not_connected" && <small>{t("Run this once on the server to connect it to its repository:")}<code className="cmd">{CONNECT}</code></small>}
         </div>
 
         {a.behind > 0 && !active && a.commits.length > 0 && (

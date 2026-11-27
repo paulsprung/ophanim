@@ -74,7 +74,7 @@ export function HomePage() {
             <span><i className="bar" />{t("recorded")}</span>
             {([["person", t("People")], ["vehicle", t("Vehicles")], ["animal", t("Animals")]] as const).filter(([l]) => l === "person" || count(l) > 0).map(([l, n]) => <span key={l}><i className="dot" style={{ "--c": `var(--ev-${l})` } as React.CSSProperties} />{n} <b className="num" style={{ color: "var(--ink)", fontWeight: 600 }}>{count(l)}</b></span>)}
           </div>
-          {rows.length > 1 && <p className="muted small" style={{ textAlign: "center" }}>{t("From the outer ring inward: {names}.", { names: rows.slice(0, 8).map((c) => c.name).join(", ") })}{rows.length > 8 && ` ${t("You'll find {n} more in Search.", { n: rows.length - 8 })}`}</p>}
+          {rows.length > 1 && <p className="muted small" style={{ textAlign: "center" }}>{t("From the outer ring inward: {names}.", { names: rows.slice(0, 8).map((c) => c.name).join(", ") })}{rows.length > 8 && ` ${t("You can find {n} more in Search.", { n: rows.length - 8 })}`}</p>}
         </div>}
       </div>}
       {!rows.length && <div className="cards">{cams.map((c) => <Link key={c.id} className="card" to={`/live?k=${c.id}`}><div className="pic"><Img path={`/cameras/${c.id}/snapshot.jpg`} alt="" /></div><b>{c.name}</b></Link>)}</div>}

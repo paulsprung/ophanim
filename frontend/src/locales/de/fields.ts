@@ -16,7 +16,7 @@ const de: Record<string, string> = {
   "Today": "Heute",
   "Done": "Fertig",
   "Drop a file here": "Datei hierher ziehen",
-  "This file type is not supported.": "Diese Dateiart geht hier nicht.",
+  "This file type is not supported.": "Dieser Dateityp wird nicht unterstützt.",
   "Choose file": "Datei wählen",
 };
 export default de;

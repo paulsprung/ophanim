@@ -510,7 +510,7 @@ def put_settings(body: SettingsIn, c: Ctx = Depends(fresh_admin)):
     if vals.get("webhook_url") and not vals["webhook_url"].startswith(("https://", "http://")):
         raise HTTPException(400, _("The webhook address must start with http:// or https://."))
     if vals.get("require_2fa") in ("admins", "all") and not c.user.has_2fa:
-        raise HTTPException(400, _("Set up two-factor sign-in for yourself first, or you will lock yourself out."))
+        raise HTTPException(400, _("Set up a second factor for yourself first, or you will lock yourself out."))
     # Das gespeicherte Passwort geht nie an einen anderen Mailserver.
     if "smtp_host" in vals and vals["smtp_host"] != appsettings.get("smtp_host") and not vals.get("smtp_password"):
         vals["smtp_password"] = ""
@@ -635,7 +635,7 @@ def update_check(c: Ctx = Depends(admin)):
 def update_start(c: Ctx = Depends(fresh_admin)):
     st = updates.request_update()
     if st.get("error") == "no_agent":
-        raise HTTPException(409, _("The update helper is not set up on the server. Run sudo ./install.sh there once."))
+        raise HTTPException(409, _("The update helper is not set up on this server. Run sudo ./install.sh on the server once."))
     if st.get("error") == "running":
         raise HTTPException(409, _("An update is already running."))
     audit.by(c, "update_started", st["version"], st["available"].get("latest") or "")

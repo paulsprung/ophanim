@@ -150,7 +150,7 @@ def test_controls_speak_the_language_of_the_request(link):
         assert items["auto_track"]["section"] == "Verfolgung" and items["auto_track"]["label"] == "Auto-Tracking"
         assert items["ai_sens:people"]["label"] == "Personen: Empfindlichkeit"
         assert {"value": "Upper Left", "label": "Oben links"} in items["osd_time"]["options"]
-        assert items["backlight"]["options"][1]["label"] == "Gegenlicht"
+        assert items["backlight"]["options"][1]["label"] == "Gegenlichtausgleich"
         en = {it["key"]: it for it in ln.controls()}
         assert en["auto_track"]["section"] == "Tracking" and en["ai_sens:people"]["label"] == "People: sensitivity"
 
