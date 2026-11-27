@@ -15,9 +15,8 @@ services:
       OPHANIM_SETUP_TOKEN: ${SETUP_TOKEN:-}
       # Sprache des Servers für Mails, Push und Systemmeldungen (en oder de), solange unter System nichts anderes steht.
       OPHANIM_LANG: ${OPHANIM_LANG:-en}
-      # Update-Hinweis unter System: GitHub-Repository "besitzer/name", Token nur für private Repositories
-      OPHANIM_UPDATE_REPO: ${OPHANIM_UPDATE_REPO:-}
-      OPHANIM_UPDATE_TOKEN: ${OPHANIM_UPDATE_TOKEN:-}
+      # Fortschritt und Ergebnis von update.sh, nur lesbar (siehe unten bei volumes)
+      OPHANIM_OPS_DIR: /ops
       OPHANIM_TALK: ${TALK:-0}
       OPHANIM_WEBRTC_CANDIDATES: ${WEBRTC_CANDIDATES:-}
       OPHANIM_DETECTOR_THREADS: ${DETECTOR_THREADS:-2}
@@ -30,6 +29,8 @@ services:
       - ${MEDIA_PATH:-./media}:/media
       # Nächtliche Sicherungen. Am besten eine andere Platte oder ein eingehängtes NAS.
       - ${BACKUP_PATH:-./backup}:/backup
+      # Schreibt update.sh auf dem Server. Die App liest nur, ihre Anfragen legt sie in /data/ops ab.
+      - ./ops:/ops:ro
     tmpfs:
       - /tmp:size=512m
       # Hier liegt die go2rtc-Konfiguration mit Kamera-Passwörtern, deshalb nur im Arbeitsspeicher.

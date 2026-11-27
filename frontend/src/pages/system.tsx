@@ -1,15 +1,14 @@
 import { LANGS, locale, plural, t } from "../i18n";
-import { ExternalLink } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, DEMO, fBytes, fDateTime, fDuration, type CamStatus, type Sched } from "../api";
 import { useApp } from "../app";
 import { ask, Dialog, Row, ScheduleEdit, Section, toast, toastError, useBusy, useLoad } from "../ui";
 import { NumInput, Select } from "../fields";
+import UpdatesSection from "./updates";
 
 interface Backup { ts?: number; ok?: boolean; name?: string; size?: number; error?: string; failed_at?: number; dir: string; keep: number; count: number; hour: number }
 interface Notice { key: string; title: string; text: string; since: number | null; sent: boolean }
-interface Update { enabled: boolean; current: string; latest: string; available: boolean; url: string; checked_at: number; error: string }
-interface Sys { update: Update; backup: Backup; notices: Notice[]; recipients: { admins: number; mails: number; devices: number; smtp: boolean }; version: string; cpu: number; memory: number; disk: { total: number; used: number; percent: number }; recordings_bytes: number; usage: Record<number, { bytes: number; oldest: number }>; events: number; go2rtc: boolean; detector: { available: boolean; error: string; provider: string; inference_ms: number | null }; cameras: Record<number, CamStatus>; public_url: string; started_at: number }
+interface Sys { backup: Backup; notices: Notice[]; recipients: { admins: number; mails: number; devices: number; smtp: boolean }; version: string; cpu: number; memory: number; disk: { total: number; used: number; percent: number }; recordings_bytes: number; usage: Record<number, { bytes: number; oldest: number }>; events: number; go2rtc: boolean; detector: { available: boolean; error: string; provider: string; inference_ms: number | null }; cameras: Record<number, CamStatus>; public_url: string; started_at: number }
 interface Set { key_saved: boolean; org_name: string; timezone: string; language: string; require_2fa: string; session_idle_minutes: number; session_max_hours: number; four_eyes_export: boolean; export_quota_gb: number; export_days: number; max_disk_percent: number; audit_days: number; arm_schedule: Sched[]; smtp_host: string; smtp_port: number; smtp_security: string; smtp_user: string; smtp_password?: string; smtp_password_set: boolean; smtp_from: string; webhook_url: string; metrics_enabled: boolean }
 
 const copy = (text: string, msg: string) => navigator.clipboard.writeText(text).then(() => toast(msg)).catch(() => toast(t("Copying is not allowed here. Select the text by hand.")));
@@ -74,20 +73,7 @@ export default function SystemPage() {
     <div className="page-in narrow">
       <div className="page-head"><h1>{t("System")}</h1><span className="muted">{t("Ophanim {version}, running for {duration}", { version: s.version, duration: fDuration(Date.now() / 1000 - s.started_at) })}</span></div>
       <form className="stack" style={{ gap: 26 }} onSubmit={save}>
-        <Section title={t("Updates")}>
-          <div className="settings">
-            <Row as="div" label={t("Version {version}", { version: s.update.current })} hint={
-              !s.update.enabled ? t("Set OPHANIM_UPDATE_REPO in the server's .env to get notified about new versions.")
-                : s.update.available ? <span className="line warn">{t("Version {version} is available.", { version: s.update.latest.replace(/^v/, "") })}</span>
-                : s.update.error ? <span className="line warn">{t("Check failed: {error}", { error: s.update.error })}</span>
-                : s.update.checked_at ? t("Up to date. Checked {when}.", { when: fDateTime(s.update.checked_at) }) : t("Not checked yet.")}>
-              <span className="row btnrow">
-                {s.update.enabled && <button type="button" className="btn quiet" disabled={busy} onClick={() => run(async () => { await api("/system/update-check", "POST"); await reloadSys(); })}>{t("Check now")}</button>}
-                {s.update.url && <a className={`btn ${s.update.available ? "primary" : ""}`} href={s.update.url} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />{s.update.available ? t("Open release on GitHub") : t("GitHub")}</a>}
-              </span>
-            </Row>
-          </div>
-        </Section>
+        <UpdatesSection />
 
         <Section title={t("General")}>
           <div className="settings">

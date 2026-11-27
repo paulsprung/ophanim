@@ -620,10 +620,26 @@ def overview(c: Ctx = Depends(ctx)):
     return out
 
 
-@router.post("/system/update-check")
-async def update_check(c: Ctx = Depends(admin)):
-    c.db.close()
-    return await asyncio.to_thread(updates.check, True)
+@router.get("/system/update")
+def update_status(c: Ctx = Depends(admin)):
+    return updates.status()
+
+
+@router.post("/system/update/check")
+def update_check(c: Ctx = Depends(admin)):
+    updates.request_check(force=True)
+    return updates.status()
+
+
+@router.post("/system/update")
+def update_start(c: Ctx = Depends(fresh_admin)):
+    st = updates.request_update()
+    if st.get("error") == "no_agent":
+        raise HTTPException(409, _("The update helper is not set up on the server. Run sudo ./install.sh there once."))
+    if st.get("error") == "running":
+        raise HTTPException(409, _("An update is already running."))
+    audit.by(c, "update_started", st["version"], st["available"].get("latest") or "")
+    return st
 
 
 @router.get("/system")
@@ -643,7 +659,7 @@ def system(c: Ctx = Depends(admin)):
         "recordings_bytes": sum(u["bytes"] for u in usage.values()), "usage": usage,
         "events": c.db.scalar(select(func.count(Event.id))), "go2rtc": manager.go2rtc.running,
         "detector": manager.detector.status(), "cameras": manager.status(), "public_url": settings.public_url,
-        "started_at": manager.started_at, "update": updates.status(), **_ops_status(),
+        "started_at": manager.started_at, **_ops_status(),
     }
 
 

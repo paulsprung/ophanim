@@ -9,10 +9,18 @@ Alles läuft auf dem eigenen Server. Die Reolink-Cloud wird nicht benutzt.
 Sprache und speichert sie als `OPHANIM_LANG` in `.env`. Jeder Benutzer stellt seine eigene Sprache unter **Konto** ein. Die
 Sprache des Servers für E-Mails, Push und Systemmeldungen steht unter **Verwaltung → System**.
 
-**Updates:** Mit `OPHANIM_UPDATE_REPO=besitzer/name` in `.env` fragt Ophanim zweimal am Tag bei GitHub nach einer neueren
-Version. Administratoren sehen sie dann unter **Meldungen** und unter **Verwaltung → System → Updates**, mit einem Knopf zum
-Release. Bei einem privaten Repository zusätzlich `OPHANIM_UPDATE_TOKEN` setzen (Lesezugriff auf Contents). Das Update selbst
-bleibt ein bewusster Schritt auf dem Server: neue Version herunterladen, dann `sudo bash install.sh --update`.
+**Updates:** Administratoren aktualisieren Ophanim unter **Verwaltung → System → Updates**: Die Seite zeigt, was sich
+geändert hat, ein Knopf startet das Update. Auf dem Server läuft dann `update.sh`, außerhalb des Containers: Es holt die
+neue Version mit git, legt eine Sicherung an, baut, startet neu und prüft, ob die neue Version antwortet. Wenn nicht, geht
+Ophanim zur vorherigen Version zurück. Die Installation einmal mit ihrem Repository verbinden (ein privates Repository
+braucht einen Deploy-Key ohne Schreibrecht; der Befehl zeigt ihn an und sagt, wo er hingehört):
+
+```bash
+sudo /opt/ophanim/update.sh --connect https://github.com/BESITZER/NAME
+sudo /opt/ophanim/update.sh
+```
+
+`sudo /opt/ophanim/update.sh` geht auch von Hand, `--check` sieht nur nach einer neuen Version.
 
 ## Installation auf Ubuntu oder Debian
 

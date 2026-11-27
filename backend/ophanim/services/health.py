@@ -4,7 +4,7 @@ import psutil
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from .. import appsettings
+from .. import __version__, appsettings
 from ..config import settings
 from ..db import now
 from ..i18n import _
@@ -92,9 +92,10 @@ def security_findings(db: Session) -> list[dict]:
         add("high", _("The web interface is not using HTTPS."), "system")
     from . import updates
 
-    up = updates.status()  # nur der gespeicherte Stand, hier wird nichts abgefragt
-    if up["available"]:
-        add("medium", _("Version {version} is available.", version=up["latest"].lstrip("v")), "update")
+    up = updates.status()["available"]  # nur der Stand von update.sh, hier wird nichts abgefragt
+    if up["behind"]:
+        add("medium", _("Version {version} is available.", version=up["latest"] or "?") if up["latest"] and up["latest"] != __version__
+            else _("An update is available."), "update")
     bs = conf.get("backup_status") or {}
     if bs and not bs.get("ok"):
         add("high", _("Backup failed. {error}", error=bs.get("error", "")), "system")

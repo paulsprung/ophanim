@@ -267,9 +267,13 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       return auditLog.filter((e) => (!q.get("user") || e.user === q.get("user")) && (!q.get("action") || e.action === q.get("action")) && e.ts >= +(q.get("start") || 0) && e.ts <= +(q.get("end") || 9e12) && (!q.get("before") || e.id < +q.get("before")!));
     }
     case "system": adminOnly();
-      if (seg[1] === "update-check") { await wait(700); return {}; }
+      if (seg[1] === "update") {
+        if (seg[2] === "check") { upd.checked = now(); await wait(500); }
+        else if (method === "POST") { upd.start = now(); log("update_started", "1.1.0", "1.2.0"); }
+        return updateState();
+      }
       if (seg[1] === "metrics-key") { conf.metrics = method === "POST"; log(method === "POST" ? "metrics_key_created" : "metrics_disabled"); return method === "POST" ? { token: "Demo-" + Math.random().toString(36).slice(2, 14) } : { ok: true }; }
-      if (seg[1] === "backup-now") { await wait(900); backupState = { ts: now(), ok: true, name: stampName(), size: 18_400_000, error: "", reason: "von Hand" }; return backupState; } return { version: "1.1.0", cpu: 23 + Math.round(Math.random() * 6), memory: 41.2, disk: SITE ? { total: 1e12, used: 6.4e10, percent: 6.4 } : { total: 8e12, used: 3.4e12, percent: 42.5 }, recordings_bytes: SITE ? 1.1e10 : 1.02e12, usage: Object.fromEntries(SCENES.map((s) => [s.id, { bytes: SITE ? 1.1e10 : 1.7e11, oldest: now() - 72 * 3600 }])), events: SCENES.reduce((n, s) => n + actors(s.id, now() - 72 * 3600, now()).length, 0), go2rtc: true, detector: { available: true, error: "", provider: "CPUExecutionProvider", inference_ms: 20.8 }, cameras: Object.fromEntries(SCENES.map((s) => [s.id, status(s.id)])), public_url: "https://ophanim.nordlicht.example", started_at: T0 - 9 * 86400, update: { enabled: true, current: "1.1.0", latest: "v1.2.0", available: true, url: "https://github.com/", checked_at: now() - 3600, error: "" },
+      if (seg[1] === "backup-now") { await wait(900); backupState = { ts: now(), ok: true, name: stampName(), size: 18_400_000, error: "", reason: "von Hand" }; return backupState; } return { version: "1.1.0", cpu: 23 + Math.round(Math.random() * 6), memory: 41.2, disk: SITE ? { total: 1e12, used: 6.4e10, percent: 6.4 } : { total: 8e12, used: 3.4e12, percent: 42.5 }, recordings_bytes: SITE ? 1.1e10 : 1.02e12, usage: Object.fromEntries(SCENES.map((s) => [s.id, { bytes: SITE ? 1.1e10 : 1.7e11, oldest: now() - 72 * 3600 }])), events: SCENES.reduce((n, s) => n + actors(s.id, now() - 72 * 3600, now()).length, 0), go2rtc: true, detector: { available: true, error: "", provider: "CPUExecutionProvider", inference_ms: 20.8 }, cameras: Object.fromEntries(SCENES.map((s) => [s.id, status(s.id)])), public_url: "https://ophanim.nordlicht.example", started_at: T0 - 9 * 86400,
       backup: { ...backupState, dir: "/backup", keep: 14, count: 14, hour: 3 }, notices: [],
       recipients: { admins: users.filter((x) => x.role === "admin").length, mails: users.filter((x) => x.role === "admin" && x.email).length, devices: 2, smtp: true } };
     case "push": throw new ApiError(400, t("The demo has no push notifications."));
@@ -281,6 +285,27 @@ const inPlan = (plan: any[], t: number) => !plan.length || plan.some((s) => { co
 const finish = (e: ExportRow) => setTimeout(() => { Object.assign(e, { status: "done", size: Math.round((e.end - e.start) * 640_000), sha256: Array.from({ length: 64 }, () => "0123456789abcdef"[Math.floor(Math.random() * 16)]).join("") }); emit({ type: "export", id: e.id, status: "done" }); }, 2500);
 // Die nächtliche Sicherung der Vorführung: heute um 3:15 Uhr.
 const stampName = (t = Date.now()) => { const d = new Date(t), p = (n: number) => String(n).padStart(2, "0"); return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`; };
+// Update unter System: läuft in der Demo in einer halben Minute durch.
+const upd = { start: 0, checked: 0 };
+const UPD_STAGES: [string, number][] = [["download", 3], ["build", 15], ["backup", 18], ["restart", 23], ["verify", 27]];
+const UPD_LOG = ["==> Updating Ophanim 1.1.0", "    Downloading the new version …", "    ✓ 3 changes fetched (1.1.0 → 1.2.0).", "    Building the new version. This takes a few minutes; Ophanim keeps running meanwhile …", "#14 [app 6/9] RUN pip install --no-cache-dir -r requirements.txt", "#17 [app 9/9] COPY --from=ui /ui/dist /app/static", "#18 exporting to image", "    ✓ The new version is built.", "    Saving a backup of the database …", "    ✓ Backup 2026-11-27_031204 saved in /backup.", "    Restarting Ophanim with the new version …", "    Checking the new version …", "    ✓ Ophanim runs version 1.2.0 (4be21c7)."];
+const UPD_COMMITS = [
+  { commit: "4be21c7", committed_at: Math.floor(Date.now() / 1000) - 2 * 86400, subject: "Site plan: cameras keep their angle after moving" },
+  { commit: "9a03e11", committed_at: Math.floor(Date.now() / 1000) - 4 * 86400, subject: "Search: filter by image area in German and English" },
+  { commit: "17c5d2f", committed_at: Math.floor(Date.now() / 1000) - 6 * 86400, subject: "Exports: faster checksums for long clips" },
+];
+function updateState() {
+  const t0 = Math.floor(Date.now() / 1000), el = upd.start ? t0 - upd.start : -1;
+  const done = upd.start > 0 && el >= 30;
+  const stage = upd.start && !done ? (UPD_STAGES.find(([, end]) => el < end)?.[0] ?? "verify") : "";
+  const lines = done ? UPD_LOG : UPD_LOG.slice(0, Math.max(1, Math.round((el / 30) * UPD_LOG.length)));
+  return {
+    version: done ? "1.2.0" : "1.1.0", agent_installed: true, running: !!stage, pending: false, stage, started_at: upd.start || null, checking: false,
+    available: { checked_at: upd.checked || t0 - 3600, behind: done ? 0 : 3, latest: done ? "" : "1.2.0", commits: done ? [] : UPD_COMMITS, repo: "https://github.com/", error: "", detail: "" },
+    last: done ? { finished_at: upd.start + 30, status: "ok", reason: "", stage: "verify", rolled_back: 0, from_version: "1.1.0", version: "1.2.0", backup: "2026-11-27_031204" } : null,
+    log: upd.start ? lines : [], server_time: t0,
+  };
+}
 let backupState: Record<string, any> = (() => { const d = new Date(); if (d.getHours() < 4) d.setDate(d.getDate() - 1); d.setHours(3, 15, 4, 0); return { ts: d.getTime() / 1000, ok: true, name: stampName(d.getTime()), size: 18_200_000, error: "", reason: "nachts" }; })();
 function findings() {
   const out: any[] = [];

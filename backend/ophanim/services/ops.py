@@ -388,7 +388,7 @@ async def loop(manager) -> None:
             if slow:
                 from . import updates
 
-                await asyncio.to_thread(updates.check)  # selbst nur alle 12 Stunden, sonst sofort zurück
+                await asyncio.to_thread(updates.request_check)  # selbst nur alle 12 Stunden, sonst sofort zurück
             if now() - last_care > 20 * 3600 and datetime.now(_tz()).hour in (BACKUP_HOUR, BACKUP_HOUR + 1):
                 last_care = now()
                 await asyncio.to_thread(maintain_db)

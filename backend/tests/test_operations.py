@@ -308,30 +308,84 @@ def test_notices_use_the_server_language(boss):  # noqa: F811
         appsettings.update({"language": ""})
 
 
-def test_update_hint_only_for_newer_releases(boss, monkeypatch):  # noqa: F811
+def _ops_dir(tmp_path, monkeypatch, agent=True):
+    import json
+    import time
+
     from ophanim.services import updates
 
-    class R:
-        status_code = 200
+    ops_dir = tmp_path / "ops"
+    ops_dir.mkdir()
+    monkeypatch.setattr(settings, "ops_dir", ops_dir)
+    monkeypatch.setattr(updates, "_checked", {"at": 0.0})
+    shutil.rmtree(settings.data_dir / "ops", ignore_errors=True)
+    if agent:
+        (ops_dir / "agent.ready").write_text("{}")
 
-        def __init__(self, tag):
-            self.tag = tag
+    def put(name, data):
+        (ops_dir / name).write_text(json.dumps({"checked_at": time.time(), **data} if name == "update.available" else data))
+    return ops_dir, put
 
-        def raise_for_status(self):
-            pass
 
-        def json(self):
-            return {"tag_name": self.tag, "html_url": f"https://github.com/acme/ophanim/releases/tag/{self.tag}"}
+def test_update_needs_the_helper(boss, tmp_path, monkeypatch):  # noqa: F811
+    _ops_dir(tmp_path, monkeypatch, agent=False)
+    assert boss.get("/api/system/update").json()["agent_installed"] is False
+    assert boss.post("/api/system/update").status_code == 409
+    assert not (settings.data_dir / "ops" / "update.request").exists()
 
-    monkeypatch.setattr(settings, "update_repo", "acme/ophanim")
-    monkeypatch.setattr(updates.requests, "get", lambda *a, **k: R("v1.1.0"))
-    assert updates.check(True)["available"] is False  # gleiche Version
-    monkeypatch.setattr(updates.requests, "get", lambda *a, **k: R("v1.12.0"))
-    st = boss.post("/api/system/update-check").json()
-    assert st["available"] and st["url"].endswith("v1.12.0")
+
+def test_update_request_progress_and_result(boss, tmp_path, monkeypatch):  # noqa: F811
+    import json
+    import time
+
+    from ophanim.services import updates
+
+    ops_dir, put = _ops_dir(tmp_path, monkeypatch)
+    put("update.available", {"behind": 2, "latest_version": "1.2.0", "commits": [{"commit": "abc1234", "committed_at": 1, "subject": "Fix"}],
+                             "repo": "https://github.com/acme/ophanim", "error": ""})
+    st = boss.get("/api/system/update").json()
+    assert st["available"]["behind"] == 2 and st["available"]["latest"] == "1.2.0"
     assert any(f["where"] == "update" for f in boss.get("/api/overview").json()["findings"])
-    monkeypatch.setattr(updates.requests, "get", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
-    st = updates.check(True)
-    assert st["available"] and st["error"]  # ohne Netz bleibt der letzte Stand
-    monkeypatch.setattr(settings, "update_repo", "")
-    assert updates.status()["enabled"] is False
+
+    st = boss.post("/api/system/update").json()
+    req = json.loads((settings.data_dir / "ops" / "update.request").read_text())
+    assert req["action"] == "update" and st["pending"] and st["stage"] == "queued"
+    assert boss.post("/api/system/update").status_code == 409  # schon angestoßen
+    assert updates.request_check(force=True) is False  # nicht dazwischenfunken
+
+    # update.sh hat die Anfrage abgeholt und baut
+    (settings.data_dir / "ops" / "update.request").unlink()
+    (ops_dir / ".update-log.Ab12").write_text("==> Updating\n    Building …\n", encoding="utf-8")
+    put("update.running", {"started_at": time.time() - 30, "stage": "build", "stage_at": time.time(), "log": ".update-log.Ab12"})
+    st = boss.get("/api/system/update").json()
+    assert st["running"] and st["stage"] == "build" and st["log"][-1].strip() == "Building …"
+
+    # Ein fremder Name für das Log wird nicht gelesen
+    put("update.running", {"started_at": time.time(), "stage": "build", "stage_at": time.time(), "log": "../../secret.key"})
+    assert boss.get("/api/system/update").json()["log"] == []
+
+    # Ein liegengebliebener Lauf (Server neu gestartet) zählt nicht mehr
+    put("update.running", {"started_at": time.time() - 9000, "stage": "build", "stage_at": time.time() - 8000, "log": ""})
+    assert boss.get("/api/system/update").json()["running"] is False
+
+    (ops_dir / "update.running").unlink()
+    put("update.result", {"finished_at": time.time(), "status": "error", "reason": "verify", "rolled_back": 1, "from_version": "1.1.0", "version": "1.1.0"})
+    st = boss.get("/api/system/update").json()
+    assert st["last"]["reason"] == "verify" and not st["running"]
+    assert any(e["action"] == "update_started" for e in boss.get("/api/audit").json())
+
+
+def test_update_check_is_throttled(boss, tmp_path, monkeypatch):  # noqa: F811
+    import json
+
+    from ophanim.services import updates
+
+    _ops_dir(tmp_path, monkeypatch)
+    assert updates.request_check() is True  # noch nie nachgesehen
+    req = settings.data_dir / "ops" / "update.request"
+    assert json.loads(req.read_text())["action"] == "check"
+    req.unlink()
+    assert updates.request_check() is False  # ohne force nur alle zwölf Stunden
+    assert updates.request_check(force=True) is False  # mit force höchstens alle 20 Sekunden
+    assert boss.get("/api/system/update").json()["checking"] is True
+    assert boss.post("/api/system/update/check").json()["pending"] is False  # eine Prüfung ist kein Update

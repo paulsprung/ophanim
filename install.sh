@@ -483,10 +483,37 @@ Persistent=true
 WantedBy=timers.target
 EOF
   fi
-  chmod 755 deploy/watchdog.sh restore.sh install.sh
+  # Update-Knopf unter System: Die App legt DATA_PATH/ops/update.request an, systemd startet dann update.sh.
+  # Fortschritt und Ergebnis schreibt update.sh nach ./ops, das die App nur lesen kann.
+  cat >/etc/systemd/system/ophanim-upgrade.path <<EOF
+[Unit]
+Description=$(L "Wait for update requests from Ophanim" "Auf Update-Anfragen von Ophanim warten")
+
+[Path]
+PathExists=$DATA_PATH/ops/update.request
+Unit=ophanim-upgrade.service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat >/etc/systemd/system/ophanim-upgrade.service <<EOF
+[Unit]
+Description=$(L "Update Ophanim when an administrator asks for it" "Ophanim aktualisieren, wenn ein Administrator es anstößt")
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/env bash $DIR/update.sh --agent
+TimeoutStartSec=45min
+EOF
+  install -d -m 755 -o root -g root "$DIR/ops"
+  printf '{"installed_at": %s}\n' "$(date +%s)" >"$DIR/ops/agent.ready"
+  chmod 644 "$DIR/ops/agent.ready"
+  chmod 755 deploy/watchdog.sh restore.sh install.sh update.sh
   systemctl daemon-reload
   systemctl enable --now ophanim.service
   systemctl enable --now ophanim-watchdog.timer
+  systemctl enable --now ophanim-upgrade.path
   [[ $MONATLICH == 1 ]] && systemctl enable --now ophanim-update.timer
   if [[ $AUTOUPDATE == 1 ]]; then
     dpkg -s unattended-upgrades >/dev/null 2>&1 || apt-get install -y -q unattended-upgrades
@@ -525,6 +552,10 @@ installieren() {
     mkdir -p "$DATA_PATH" "$MEDIA_PATH" "$BACKUP_PATH"
     chown 10001:10001 "$DATA_PATH" "$MEDIA_PATH" "$BACKUP_PATH"
     chmod 700 "$DATA_PATH" "$MEDIA_PATH" "$BACKUP_PATH"
+    # Hier legt die App Update-Anfragen ab. Ein Link an dieser Stelle wird ersetzt, nicht verfolgt.
+    [[ -L $DATA_PATH/ops ]] && rm -f "$DATA_PATH/ops"
+    install -d -m 700 -o 10001 -g 10001 "$DATA_PATH/ops"
+    install -d -m 755 -o root -g root "$DIR/ops"
   fi
   # Frische Grundlagen bei jedem Lauf: neue Basis-Abbilder, einmal je Woche neue Systempakete, aktuelles Caddy.
   export APT_REFRESH

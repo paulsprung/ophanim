@@ -24,9 +24,8 @@ class Settings:
     host: str = field(default_factory=lambda: _env("HOST", "127.0.0.1"))
     # Sprache des Servers, bei der Installation gewählt. Unter System lässt sie sich ändern.
     language: str = field(default_factory=lambda: _env("LANG", "en"))
-    # Update-Hinweis: GitHub-Repository "besitzer/name", leer schaltet ihn ab. Token nur für private Repositories.
-    update_repo: str = field(default_factory=lambda: _env("UPDATE_REPO", ""))
-    update_token: str = field(default_factory=lambda: _env("UPDATE_TOKEN", ""))
+    # Hier schreibt update.sh auf dem Server Fortschritt und Ergebnis hin. Die App liest nur.
+    ops_dir: Path = field(default_factory=lambda: Path(_env("OPS_DIR", "./ops")).resolve())
     port: int = field(default_factory=lambda: int(_env("PORT", "8080")))
     trusted_proxies: str = field(default_factory=lambda: _env("TRUSTED_PROXIES", "127.0.0.1"))
     go2rtc_bin: str = field(default_factory=lambda: _env("GO2RTC_BIN") or shutil.which("go2rtc") or "go2rtc")

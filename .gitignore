@@ -9,6 +9,9 @@ backup/
 ops/
 *.db
 *.db-*
+deploy/certs/*.pem
+ophanim-root.crt
+.update-backup/
 
 # Gebautes und Abhängigkeiten
 frontend/node_modules/

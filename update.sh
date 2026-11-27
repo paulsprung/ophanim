@@ -1,0 +1,346 @@
+#!/usr/bin/env bash
+# Updates Ophanim in place: fetches the new version with git, saves a backup, builds, restarts and checks it.
+# If the new version does not answer, Ophanim goes back to the version that ran before.
+#
+#   sudo ./update.sh                  update now
+#   sudo ./update.sh --check          only look for a new version
+#   sudo ./update.sh --connect URL    connect this folder to its GitHub repository, once
+#                                     (for a private repository with a read-only deploy key)
+#
+# The Update button under System writes DATA_PATH/ops/update.request. The systemd unit ophanim-upgrade.path
+# sees the file and starts this script with --agent. {"action": "check"} only looks for a new version.
+# Progress, log and result go to ./ops, which the app sees read-only as /ops.
+#
+# Settings, users and recordings stay. The backup made before the update is the newest one in BACKUP_PATH;
+# sudo ./restore.sh puts it back if ever needed.
+set -uo pipefail
+cd "$(dirname "$(readlink -f "$0")")" || exit 1
+DIR=$PWD
+
+wert() { grep -E "^$1=" .env 2>/dev/null | head -1 | cut -d= -f2-; }
+LANG_UI=$(wert OPHANIM_LANG)
+[[ $LANG_UI == de ]] || LANG_UI=en
+# First text English, second German.
+L() { if [[ $LANG_UI == de ]]; then printf '%s\n' "$2"; else printf '%s\n' "$1"; fi; }
+
+if [[ $EUID -ne 0 ]]; then
+  L "Please run as root, for example: sudo ./update.sh" "Bitte als root ausführen, zum Beispiel: sudo ./update.sh" >&2
+  exit 1
+fi
+
+OPS=$DIR/ops
+mkdir -p "$OPS" && chown root:root "$OPS" && chmod 755 "$OPS"
+DATA_PATH=$(wert DATA_PATH)
+INBOX=""
+[[ $DATA_PATH == /* ]] && INBOX=$DATA_PATH/ops
+KEY=/root/.ssh/ophanim_deploy
+KNOWN=/root/.ssh/ophanim_known_hosts
+# GitHub's published host key (api.github.com/meta), pinned so the first connection cannot be intercepted.
+GITHUB_KEY="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl"
+
+ACTION=update FROM_AGENT=0 CONNECT=""
+while (($#)); do
+  case $1 in
+    --check) ACTION=check ;;
+    --agent) FROM_AGENT=1 ;;
+    --connect) ACTION=connect CONNECT=${2:-}; shift ;;
+    *) L "Unknown option: $1" "Unbekannte Option: $1" >&2; exit 2 ;;
+  esac
+  shift
+done
+
+# The request comes from the container. Only one word is read from it, and a link is never followed.
+if [[ $FROM_AGENT == 1 ]]; then
+  REQ=$INBOX/update.request
+  [[ -n $INBOX && -f $REQ && ! -L $REQ ]] || { rm -f -- "$REQ" 2>/dev/null; exit 0; }
+  body=$(head -c 512 -- "$REQ" 2>/dev/null | tr -cd '[:alnum:] {}":,_.-')
+  rm -f -- "$REQ"
+  [[ $body =~ \"action\":\ *\"check\" ]] && ACTION=check
+fi
+
+json_escape() { printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+
+write_ops() { # name, json. Via a new file, so the app never reads half of one.
+  local tmp
+  tmp=$(mktemp "$OPS/.ops.XXXXXX") || return 1
+  printf '%s\n' "$2" >"$tmp" && chmod 644 "$tmp" && mv -f "$tmp" "$OPS/$1"
+}
+
+git_here() { git -c safe.directory="$DIR" -C "$DIR" "$@"; }
+head_commit() { git_here rev-parse --short HEAD 2>/dev/null || echo ""; }
+version_of() { sed -n 's/^__version__ = "\([0-9A-Za-z.+-]*\)".*/\1/p' | head -1; }
+version_here() { version_of <backend/ophanim/__init__.py; }
+version_at() { git_here show "$1:backend/ophanim/__init__.py" 2>/dev/null | version_of; }
+
+repo_web() { # https address of the repository for the page, or nothing
+  local url path
+  url=$(git_here remote get-url origin 2>/dev/null) || return 0
+  path=${url#https://github.com/}
+  path=${path#git@github.com:}
+  path=${path#ssh://git@ssh.github.com:443/}
+  path=${path%/}
+  path=${path%.git}
+  [[ $path != "$url" && $path =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && echo "https://github.com/$path"
+}
+
+# ---------------------------------------------------------------- connect
+
+connect() {
+  local url=$1 path remote
+  path=${url#https://github.com/}
+  path=${path#git@github.com:}
+  path=${path%/}
+  path=${path%.git}
+  if [[ $path == "$url" || ! $path =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+    L "Please give the repository like this: sudo ./update.sh --connect https://github.com/OWNER/NAME" \
+      "Bitte das Repository so angeben: sudo ./update.sh --connect https://github.com/BESITZER/NAME"
+    return 2
+  fi
+  command -v git >/dev/null || apt-get install -y -q git >/dev/null || { L "git is missing and could not be installed." "git fehlt und ließ sich nicht installieren."; return 1; }
+  install -d -m 700 /root/.ssh
+  [[ -f $KEY ]] || ssh-keygen -q -t ed25519 -N "" -C "ophanim@$(hostname)" -f "$KEY" || return 1
+  printf 'github.com %s\n[ssh.github.com]:443 %s\n' "$GITHUB_KEY" "$GITHUB_KEY" >"$KNOWN"
+  chmod 600 "$KNOWN"
+  [[ -d .git ]] || git -c safe.directory="$DIR" init -q "$DIR" || return 1
+  git_here config core.sshCommand "ssh -i $KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=$KNOWN -o StrictHostKeyChecking=yes -o ConnectTimeout=15"
+  # install.sh sets the execute bits itself. Without this, git would count that as a local change and refuse to update.
+  git_here config core.fileMode false
+  git_here remote remove origin 2>/dev/null
+  remote="git@github.com:$path.git"
+  git_here remote add origin "$remote"
+  if ! git_here ls-remote origin HEAD >/dev/null 2>&1; then
+    # Some networks block port 22. GitHub also answers on 443.
+    git_here remote set-url origin "ssh://git@ssh.github.com:443/$path.git"
+    if ! git_here ls-remote origin HEAD >/dev/null 2>&1; then
+      git_here remote set-url origin "$remote"
+      echo
+      L "GitHub does not let this server in yet. Add this key to the repository once, as a deploy key without write access:" \
+        "GitHub lässt diesen Server noch nicht hinein. Diesen Schlüssel einmal im Repository als Deploy-Key ohne Schreibrecht eintragen:"
+      echo
+      echo "  $(cat "$KEY.pub")"
+      echo
+      L "  https://github.com/$path/settings/keys/new" "  https://github.com/$path/settings/keys/new"
+      echo
+      L "Then run the same command again. A public repository needs no key; then check the address." \
+        "Danach denselben Befehl noch einmal. Ein öffentliches Repository braucht keinen Schlüssel, dann die Adresse prüfen."
+      return 3
+    fi
+  fi
+  local branch
+  branch=$(git_here ls-remote --symref origin HEAD 2>/dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')
+  branch=${branch:-main}
+  git_here fetch -q origin "$branch" || return 1
+  # Files of the running version are replaced by the ones from GitHub. .env, certificates and data are not in git and stay.
+  git_here checkout -q -f -B "$branch" "origin/$branch" || return 1
+  git_here branch -q -u "origin/$branch" "$branch" || return 1
+  chown -R root:root "$DIR"
+  chmod -R go-w "$DIR"
+  chmod 755 install.sh update.sh restore.sh deploy/watchdog.sh 2>/dev/null
+  check_updates >/dev/null 2>&1
+  L "Connected to github.com/$path ($branch, version $(version_here), $(head_commit))." \
+    "Mit github.com/$path verbunden ($branch, Version $(version_here), $(head_commit))."
+  L "Now build this version once: sudo ./update.sh   After that, the Update button under System works." \
+    "Jetzt diese Version einmal bauen: sudo ./update.sh   Danach funktioniert der Knopf Aktualisieren unter System."
+}
+
+# ---------------------------------------------------------------- check
+
+check_updates() { # writes ops/update.available: how many changes are waiting and what they are
+  local out err="" detail="" behind=0 items="" sha ts subj latest=""
+  if [[ ! -d .git ]]; then
+    err=not_connected
+  elif ! out=$(timeout 60 git -c safe.directory="$DIR" -C "$DIR" fetch --quiet 2>&1); then
+    err=unreachable
+    detail=$(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -1)
+  elif ! git_here rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+    err=no_upstream
+  else
+    behind=$(git_here rev-list --count 'HEAD..@{u}' 2>/dev/null || echo 0)
+    latest=$(version_at '@{u}')
+    while IFS=$'\t' read -r sha ts subj; do
+      [[ -n $sha ]] || continue
+      items="${items:+$items, }{\"commit\": \"$sha\", \"committed_at\": ${ts:-0}, \"subject\": \"$(json_escape "$subj")\"}"
+    done < <(git_here log --no-merges --format='%h%x09%ct%x09%s' -n 20 'HEAD..@{u}' 2>/dev/null)
+  fi
+  write_ops update.available "{\"checked_at\": $(date +%s), \"current\": \"$(head_commit)\", \"current_version\": \"$(json_escape "$(version_here)")\", \"latest_version\": \"$(json_escape "$latest")\", \"behind\": ${behind:-0}, \"commits\": [${items}], \"repo\": \"$(json_escape "$(repo_web)")\", \"error\": \"$err\", \"detail\": \"$(json_escape "$detail")\"}"
+  [[ -z $err ]]
+}
+
+# One update or check at a time, also when someone runs the script by hand.
+exec 9>"$OPS/.lock" || exit 1
+
+case $ACTION in
+  connect)
+    flock -n 9 || { L "An update is running. Wait until it has finished." "Ein Update läuft. Warte, bis es fertig ist."; exit 1; }
+    connect "$CONNECT"
+    exit $? ;;
+  check)
+    flock -n 9 || exit 0
+    if check_updates; then L "Checked for a new version." "Nach einer neuen Version gesehen."; else L "Could not check for a new version." "Konnte nicht nach einer neuen Version sehen."; exit 1; fi
+    exit 0 ;;
+esac
+
+# ---------------------------------------------------------------- update
+
+FROM=$(head_commit)
+FROM_VERSION=$(version_here)
+STARTED=$(date +%s)
+STAGE=""
+BACKUP_NAME=""
+LOG=$(mktemp "$OPS/.update-log.XXXXXX") && chmod 644 "$LOG"
+
+stage() { # download, backup, build, restart, verify, rollback: tells the page how far the update is
+  STAGE=$1
+  write_ops update.running "{\"started_at\": $STARTED, \"stage\": \"$1\", \"stage_at\": $(date +%s), \"log\": \"$(basename "$LOG")\", \"from_version\": \"$(json_escape "$FROM_VERSION")\", \"from_commit\": \"$FROM\"}"
+}
+
+finish() { # status, reason, rolled back (0/1)
+  write_ops update.result "{\"finished_at\": $(date +%s), \"started_at\": $STARTED, \"status\": \"$1\", \"reason\": \"$2\", \"stage\": \"$STAGE\", \"rolled_back\": ${3:-0}, \"from_version\": \"$(json_escape "$FROM_VERSION")\", \"from_commit\": \"$FROM\", \"version\": \"$(json_escape "$(version_here)")\", \"commit\": \"$(head_commit)\", \"backup\": \"$(json_escape "$BACKUP_NAME")\"}"
+  sleep 1
+  mv -f "$LOG" "$OPS/update.log"
+  rm -f "$OPS/update.running"
+  check_updates >/dev/null 2>&1 || true
+}
+
+refuse() { # reason, text: ends before anything changed
+  echo "    ! $2"
+  finish error "$1"
+  exit 1
+}
+
+flock -n 9 || { echo "    ! $(L "Another update is running. Wait until it has finished." "Ein anderes Update läuft. Warte, bis es fertig ist.")"; rm -f "$LOG"; exit 1; }
+stage download
+exec > >(tee -a "$LOG") 2>&1
+
+L "==> Updating Ophanim $FROM_VERSION" "==> Ophanim $FROM_VERSION wird aktualisiert"
+[[ -d .git ]] || refuse not_connected "$(L "This folder is not connected to its repository yet. Run once: sudo $DIR/update.sh --connect https://github.com/OWNER/NAME" \
+  "Dieser Ordner ist noch nicht mit seinem Repository verbunden. Einmal ausführen: sudo $DIR/update.sh --connect https://github.com/BESITZER/NAME")"
+[[ -f .env ]] || refuse no_env "$(L "There is no .env here. Install Ophanim with install.sh first." "Hier liegt keine .env. Zuerst Ophanim mit install.sh einrichten.")"
+command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || refuse no_docker "$(L "Docker Compose is missing." "Docker Compose fehlt.")"
+
+app_running() { [[ -n $(docker compose ps -q --status running app 2>/dev/null) ]]; }
+app_python() { # python in the app image: in the running app, or in a one-off container when it is stopped
+  if app_running; then docker compose exec -T app python "$@"; else docker compose run --rm --no-deps -T --entrypoint python app "$@"; fi
+}
+
+L "    Downloading the new version …" "    Die neue Version wird geholt …"
+if ! out=$(git_here pull --ff-only 2>&1); then
+  printf '%s\n' "$out" | sed 's/^/      /'
+  refuse download "$(L "Could not download the new version. Nothing was changed." "Die neue Version ließ sich nicht holen. Es wurde nichts geändert.")"
+fi
+if [[ $(head_commit) == "$FROM" ]]; then
+  L "    ✓ Already the newest version ($FROM_VERSION). It is built again, which also fetches security updates." \
+    "    ✓ Schon die neueste Version ($FROM_VERSION). Sie wird neu gebaut, das holt auch Sicherheitsupdates."
+else
+  n=$(git_here rev-list --count "$FROM..HEAD" 2>/dev/null || echo 0)
+  L "    ✓ $n changes fetched ($FROM_VERSION → $(version_here), $FROM → $(head_commit))." \
+    "    ✓ $n Änderungen geholt ($FROM_VERSION → $(version_here), $FROM → $(head_commit))."
+fi
+chmod 755 install.sh update.sh restore.sh deploy/watchdog.sh 2>/dev/null
+
+back_to_old_code() {
+  [[ $(head_commit) == "$FROM" ]] || git_here reset -q --keep "$FROM" || git_here reset -q --hard "$FROM"
+  chmod 755 install.sh update.sh restore.sh deploy/watchdog.sh 2>/dev/null
+}
+
+stage build
+L "    Building the new version. This takes a few minutes; Ophanim keeps running meanwhile …" \
+  "    Die neue Version wird gebaut. Das dauert einige Minuten, Ophanim läuft solange weiter …"
+# Keep the image that runs now under a second name, so going back needs no new build.
+HELD=0
+docker image inspect ophanim:latest >/dev/null 2>&1 && docker image tag ophanim:latest ophanim:before-update && HELD=1
+release_held() { [[ $HELD == 1 ]] && docker image rm ophanim:before-update >/dev/null 2>&1; HELD=0; return 0; }
+# Points ophanim:latest back at the image that runs now, so a restart (or a reboot) does not start the new one with old files.
+old_image_back() { [[ $HELD == 1 ]] && docker image tag ophanim:before-update ophanim:latest; release_held; }
+# Same as install.sh: a new calendar week fetches fresh system packages (ffmpeg, OpenSSL).
+export APT_REFRESH
+APT_REFRESH=$(date +%G-%V)
+if ! docker compose --progress plain build --pull app; then
+  old_image_back
+  back_to_old_code
+  refuse build "$(L "Building the new version failed (see the lines above). Ophanim keeps running the old version." \
+    "Der Bau der neuen Version ist fehlgeschlagen (siehe oben). Ophanim läuft mit der alten Version weiter.")"
+fi
+L "    ✓ The new version is built." "    ✓ Die neue Version ist gebaut."
+
+stage backup
+# Right before the restart, so the backup holds everything up to the update.
+L "    Saving a backup of the database …" "    Die Datenbank wird gesichert …"
+BACKUP_PY='
+import sys
+from ophanim.services import ops
+from ophanim.i18n import _
+st = ops.backup_now(_("before an update"))
+print(st.get("name", "") if st.get("ok") else "ERROR " + str(st.get("error", "")))
+sys.exit(0 if st.get("ok") else 1)
+'
+if out=$(app_python -c "$BACKUP_PY" 2>&1); then
+  BACKUP_NAME=$(printf '%s\n' "$out" | tail -1)
+  L "    ✓ Backup $BACKUP_NAME saved in $(wert BACKUP_PATH)." "    ✓ Sicherung $BACKUP_NAME liegt in $(wert BACKUP_PATH)."
+else
+  printf '%s\n' "$out" | tail -5 | sed 's/^/      /'
+  old_image_back
+  back_to_old_code
+  refuse backup "$(L "The backup failed, so nothing was changed. Ophanim keeps running the old version." \
+    "Die Sicherung ist fehlgeschlagen, deshalb wurde nichts geändert. Ophanim läuft mit der alten Version weiter.")"
+fi
+
+
+VERIFY_PY='
+import json, sys, urllib.request
+import ophanim
+r = json.load(urllib.request.urlopen("http://127.0.0.1:8080/api/health", timeout=4))
+print(ophanim.__version__ if r.get("ok") else "unhealthy")
+'
+healthy() { # seconds: true once the app answers with the version of these files and Caddy runs
+  local end=$(($(date +%s) + $1)) v want
+  want=$(version_here)
+  while (($(date +%s) < end)); do
+    v=$(docker compose exec -T app python -c "$VERIFY_PY" 2>/dev/null | tail -1)
+    [[ $v == "$want" && -n $(docker compose ps -q --status running caddy 2>/dev/null) ]] && return 0
+    sleep 3
+  done
+  return 1
+}
+
+roll_back() { # reason
+  local ok=0
+  stage rollback
+  L "    Going back to version $FROM_VERSION …" "    Zurück zu Version $FROM_VERSION …"
+  back_to_old_code
+  if [[ $HELD == 1 ]] && docker image tag ophanim:before-update ophanim:latest \
+     && docker compose up -d --no-build --force-recreate --remove-orphans && healthy 180; then
+    ok=1
+  else
+    L "    Building version $FROM_VERSION again …" "    Version $FROM_VERSION wird neu gebaut …"
+    bash ./install.sh --update && healthy 180 && ok=1
+  fi
+  release_held
+  if [[ $ok == 1 ]]; then
+    L "    ! The update did not work. Ophanim runs version $FROM_VERSION again, as before." \
+      "    ! Das Update hat nicht geklappt. Ophanim läuft wieder mit Version $FROM_VERSION, wie vorher."
+    finish error "$1" 1
+  else
+    L "    ! The update did not work and version $FROM_VERSION did not start either. See: cd $DIR && docker compose logs --tail 80 app" \
+      "    ! Das Update hat nicht geklappt und Version $FROM_VERSION startet auch nicht. Siehe: cd $DIR && docker compose logs --tail 80 app"
+    finish error "$1" 2
+  fi
+  exit 1
+}
+
+stage restart
+L "    Restarting Ophanim with the new version …" "    Ophanim startet mit der neuen Version neu …"
+# install.sh --update starts the new image, sets up the services again and waits for the app.
+bash ./install.sh --update || roll_back restart
+
+stage verify
+L "    Checking the new version …" "    Die neue Version wird geprüft …"
+if ! healthy 120; then
+  L "    Last lines of the app log:" "    Letzte Zeilen aus dem Log der App:"
+  docker compose logs --tail 30 app 2>&1 | sed 's/^/      /'
+  roll_back verify
+fi
+release_held
+docker image prune -f >/dev/null 2>&1 || true
+L "    ✓ Ophanim runs version $(version_here) ($(head_commit))." "    ✓ Ophanim läuft mit Version $(version_here) ($(head_commit))."
+finish ok "" 0

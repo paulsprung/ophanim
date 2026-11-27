@@ -191,4 +191,6 @@ DE: dict[str, str] = {
     "This key is not valid from your IP address.": "Dieser Schlüssel gilt nicht von deiner Adresse aus.",
     "Access key missing.": "Zugangsschlüssel fehlt.",
     "Version {version} is available.": "Version {version} ist verfügbar.",
+    "An update is available.": "Ein Update ist verfügbar.",
+    "before an update": "vor einem Update",
 }

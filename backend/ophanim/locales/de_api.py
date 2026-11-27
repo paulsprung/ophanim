@@ -161,6 +161,8 @@ DE: dict[str, str] = {
     "target": "ziel",
     "ophanim-audit-log.csv": "ophanim-protokoll.csv",
     "manual, {user}": "von Hand, {user}",
+    "The update helper is not set up on the server. Run sudo ./install.sh there once.": "Der Update-Helfer ist auf dem Server nicht eingerichtet. Dort einmal sudo ./install.sh ausführen.",
+    "An update is already running.": "Ein Update läuft schon.",
     "The backup failed: {error}": "Die Sicherung ist fehlgeschlagen: {error}",
     "replaces the old one": "ersetzt den alten",
 }
