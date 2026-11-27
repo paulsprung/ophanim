@@ -76,10 +76,18 @@ Off by default. Turn it on and create keys under **Admin → AI access**.
 
 | Area | Tools |
 |---|---|
-| Read | `get_overview`, `list_cameras`, `diagnose_camera`, `search_events`, `event_statistics`, `recording_coverage`, `storage_report`, `security_check`, `list_alarm_rules` |
-| Personal data | `list_users`, `search_audit_log`, `verify_audit_log` |
-| Images | `camera_snapshot`, `event_image` |
-| Control | `review_event`, `set_armed`, `get_camera_settings`, `set_camera_setting`, `reboot_camera`, `move_to_preset` |
+| Read | `ophanim_get_overview`, `ophanim_list_cameras`, `ophanim_diagnose_camera`, `ophanim_search_events`, `ophanim_event_statistics`, `ophanim_recording_coverage`, `ophanim_storage_report`, `ophanim_security_check`, `ophanim_list_alarm_rules` |
+| Personal data | `ophanim_list_users`, `ophanim_search_audit_log`, `ophanim_verify_audit_log` |
+| Images | `ophanim_camera_snapshot`, `ophanim_event_image` |
+| Control | `ophanim_review_event`, `ophanim_set_armed`, `ophanim_get_camera_settings`, `ophanim_set_camera_setting`, `ophanim_reboot_camera`, `ophanim_move_to_preset` |
+
+All tool names start with `ophanim_`. Long lists (`ophanim_search_events`, `ophanim_search_audit_log`) come in pages: when
+`has_more` is true, the next call passes `before_id`.
+
+With Ophanim's own certificate (`TLS=internal`), the computer running the AI must trust the root certificate, which you get at
+`http://<name>/ophanim-root.crt`. Install it in the system store, or point the application at the file: Python clients
+(including the official MCP SDK) read `SSL_CERT_FILE=/path/to/ophanim-root.crt`, Node.js reads `NODE_EXTRA_CA_CERTS`.
+Without it the connection fails with a certificate error, never silently without encryption.
 
 Keys belong to an administrator, expire, can be limited to networks and stop working when the administrator is locked.
 Every call is in the audit log, and changes are also logged under the same action as for a person. There are no tools for

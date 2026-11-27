@@ -526,6 +526,8 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 @media (prefers-reduced-motion: reduce) { .upsteps li.now { animation: none; } }
 .uplog summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
 .uplog pre { margin: 8px 0 0; max-height: 260px; overflow: auto; font: 12.5px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.certnote { display: grid; gap: 8px; margin-top: 14px; }
+.certnote p { margin: 0; color: var(--ink-2); font-size: 15px; max-width: 70ch; }
 .bars { display: flex; align-items: flex-end; gap: 2px; height: 46px; }
 .bars i { flex: 1; background: var(--ink-2); border-radius: 1px 1px 0 0; min-height: 2px; }
 

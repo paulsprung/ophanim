@@ -17,6 +17,7 @@ export default function AiPage() {
   const [busy, run] = useBusy();
   if (!data) return null;
   const config = JSON.stringify({ mcpServers: { ophanim: { type: "http", url: data.url, headers: { Authorization: `Bearer ${token || "oph_…"}` } } } }, null, 2);
+  const rootCert = (() => { try { return `http://${new URL(data.url).hostname}/ophanim-root.crt`; } catch { return "/ophanim-root.crt"; } })();
   const copy = (text: string, msg: string) => navigator.clipboard.writeText(text).then(() => toast(msg)).catch(() => toast(t("Copying is not allowed here. Select the text by hand.")));
   return (
     <div className="page-in narrow">
@@ -34,7 +35,14 @@ export default function AiPage() {
             <td><div className="row end"><button className="btn quiet" onClick={async () => (await ask(t("Delete key?"), t("“{name}” loses access immediately.", { name: tok.name }), t("Delete key"))) && run(async () => { await api(`/mcp/tokens/${tok.id}`, "DELETE"); await reload(); })}>{t("Delete")}</button></div></td></tr>))}</tbody></table></div>)}
       </Section>
       <Section title={t("Connect")} about={t("Streamable HTTP with the key as a bearer token. The application must trust this server's certificate.")} action={<button className="btn" onClick={() => copy(config, t("Configuration copied."))}><Copy size={16} />{t("Copy")}</button>}>
-        <pre className="code">{config}</pre></Section>
+        <pre className="code">{config}</pre>
+        <div className="certnote">
+          <p>{t("Does Ophanim use its own certificate? Then install the root certificate on the computer that runs the AI, or point the application at the file:")} <a href={rootCert} download>ophanim-root.crt</a></p>
+          <pre className="code">{`# Python
+SSL_CERT_FILE=/path/to/ophanim-root.crt
+# Node.js
+NODE_EXTRA_CA_CERTS=/path/to/ophanim-root.crt`}</pre>
+        </div></Section>
       {add && <Dialog title={token ? t("Copy key") : t("Create key")} onClose={() => setAdd(false)}>
         {token ? <>
           <p>{t("Shown only once.")}</p>

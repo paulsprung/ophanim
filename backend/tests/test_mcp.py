@@ -59,24 +59,24 @@ def test_initialize_and_tools_by_scope(mcp, boss):  # noqa: F811
     r = rpc(mcp, t, "initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
     assert r.json()["result"]["serverInfo"]["name"] == "ophanim"
     tools = {x["name"]: x for x in rpc(mcp, t, "tools/list").json()["result"]["tools"]}
-    assert "get_overview" in tools and "list_users" not in tools and "reboot_camera" not in tools and "camera_snapshot" not in tools
-    assert tools["get_overview"]["annotations"]["readOnlyHint"] is True
+    assert "ophanim_get_overview" in tools and "ophanim_list_users" not in tools and "ophanim_reboot_camera" not in tools and "ophanim_camera_snapshot" not in tools
+    assert tools["ophanim_get_overview"]["annotations"]["readOnlyHint"] is True
     everything = {x["name"]: x for x in rpc(mcp, key(boss, ["read", "people", "images", "control"]), "tools/list").json()["result"]["tools"]}
-    assert everything["reboot_camera"]["annotations"]["destructiveHint"] is True
+    assert everything["ophanim_reboot_camera"]["annotations"]["destructiveHint"] is True
     assert not [n for n in everything if "delete" in n or "export" in n or "create_user" in n]
 
 
 def test_calls_are_limited_and_logged(mcp, boss):  # noqa: F811
     add_cam("Tor")
     t = key(boss, ["read"])
-    res = call(mcp, t, "list_cameras")["result"]
+    res = call(mcp, t, "ophanim_list_cameras")["result"]
     assert json.loads(res["content"][0]["text"])[0]["name"] == "Tor"
-    for name, args in (("list_users", {}), ("set_armed", {"armed": True}), ("camera_snapshot", {"camera_id": 1})):
+    for name, args in (("ophanim_list_users", {}), ("ophanim_set_armed", {"armed": True}), ("ophanim_camera_snapshot", {"camera_id": 1})):
         assert call(mcp, t, name, **args)["result"]["isError"], name
     assert appsettings.get("armed") is False
     with session() as db:
         rows = [e for e in db.scalars(select(AuditEntry)) if e.action == "mcp_call"]
-        assert [e.target for e in rows] == ["list_cameras"] and rows[0].user == "KI:Lokale KI"
+        assert [e.target for e in rows] == ["ophanim_list_cameras"] and rows[0].user == "KI:Lokale KI"
 
 
 def test_all_read_tools_run(mcp, boss):  # noqa: F811
@@ -84,15 +84,35 @@ def test_all_read_tools_run(mcp, boss):  # noqa: F811
     with session() as db:
         db.add(Event(camera_id=cid, label="person", sources=["server"], start=time.time() - 60, end=time.time() - 50, score=0.9))
     t = key(boss, ["read", "people"])
-    for name, args in (("get_overview", {}), ("diagnose_camera", {"camera_id": cid}), ("search_events", {"label": "person"}), ("event_statistics", {}),
-                       ("recording_coverage", {"camera_id": cid}), ("storage_report", {}), ("security_check", {}), ("list_alarm_rules", {}),
-                       ("list_users", {}), ("search_audit_log", {}), ("verify_audit_log", {})):
+    for name, args in (("ophanim_get_overview", {}), ("ophanim_diagnose_camera", {"camera_id": cid}), ("ophanim_search_events", {"label": "person"}), ("ophanim_event_statistics", {}),
+                       ("ophanim_recording_coverage", {"camera_id": cid}), ("ophanim_storage_report", {}), ("ophanim_security_check", {}), ("ophanim_list_alarm_rules", {}),
+                       ("ophanim_list_users", {}), ("ophanim_search_audit_log", {}), ("ophanim_verify_audit_log", {})):
         res = call(mcp, t, name, **args)["result"]
         assert not res.get("isError"), (name, res)
         text = res["content"][0]["text"]
         json.loads(text)
         assert "argon2" not in text and "rtsp://" not in text and "totp_secret" not in text
-    assert call(mcp, t, "diagnose_camera", camera_id=999)["result"]["isError"]
+    assert call(mcp, t, "ophanim_diagnose_camera", camera_id=999)["result"]["isError"]
+
+
+def test_lists_come_in_pages(mcp, boss):  # noqa: F811
+    cid = add_cam("Tor")
+    with session() as db:
+        for i in range(5):
+            db.add(Event(camera_id=cid, label="person", sources=[], start=time.time() - 60 * i, end=time.time() - 60 * i + 5))
+    t = key(boss, ["read", "people"])
+    seen, before = [], 0
+    while True:
+        page = json.loads(call(mcp, t, "ophanim_search_events", limit=2, before_id=before)["result"]["content"][0]["text"])
+        seen += [e["id"] for e in page["events"]]
+        assert all(e["label_name"] == "Person" for e in page["events"])
+        if not page["has_more"]:
+            assert page["next_before_id"] is None
+            break
+        before = page["next_before_id"]
+    assert len(seen) == 5 and seen == sorted(seen, reverse=True)
+    first = json.loads(call(mcp, t, "ophanim_search_audit_log", limit=1)["result"]["content"][0]["text"])
+    assert len(first["entries"]) == 1 and first["has_more"] and first["next_before_id"] == first["entries"][0]["id"]
 
 
 def test_review_via_ai(mcp, boss):  # noqa: F811
@@ -102,7 +122,7 @@ def test_review_via_ai(mcp, boss):  # noqa: F811
         db.add(e)
         db.flush()
         eid = e.id
-    call(mcp, key(boss, ["control"]), "review_event", event_id=eid, note="Katze")
+    call(mcp, key(boss, ["control"]), "ophanim_review_event", event_id=eid, note="Katze")
     ev = boss.get(f"/api/events/{eid}").json()
     assert ev["reviewed_by"] == "KI:Lokale KI" and "[KI] Katze" in ev["note"]
 

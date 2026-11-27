@@ -286,12 +286,12 @@ def test_big_uploads_only_for_signed_in_admins(boss):  # noqa: F811
 
 def test_ai_cannot_disarm_or_blind_a_camera(mcp, boss):  # noqa: F811
     t = key(boss, ["read", "control"])
-    r = call(mcp, t, "set_armed", armed=False)
+    r = call(mcp, t, "ophanim_set_armed", armed=False)
     assert r["result"]["isError"] and "human" in r["result"]["content"][0]["text"]
-    assert not call(mcp, t, "set_armed", armed=True)["result"].get("isError")
+    assert not call(mcp, t, "ophanim_set_armed", armed=True)["result"].get("isError")
     cid = add_cam()
     for k in ("privacy_mode", "audio", "cloud_push", "cam_ftp", "cam_email", "sd_recording"):
-        r = call(mcp, t, "set_camera_setting", camera_id=cid, key=k, value=True)
+        r = call(mcp, t, "ophanim_set_camera_setting", camera_id=cid, key=k, value=True)
         assert r["result"]["isError"] and "human" in r["result"]["content"][0]["text"], k
     with session() as db:
         assert db.scalar(select(AuditEntry).where(AuditEntry.action == "armed", AuditEntry.user.like("KI:%")))

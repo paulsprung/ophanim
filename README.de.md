@@ -76,10 +76,18 @@ Standardmäßig aus. Einschalten und Schlüssel anlegen unter **Verwaltung → K
 
 | Bereich | Werkzeuge |
 |---|---|
-| Lesen | `get_overview`, `list_cameras`, `diagnose_camera`, `search_events`, `event_statistics`, `recording_coverage`, `storage_report`, `security_check`, `list_alarm_rules` |
-| Personenbezogen | `list_users`, `search_audit_log`, `verify_audit_log` |
-| Bilder | `camera_snapshot`, `event_image` |
-| Steuern | `review_event`, `set_armed`, `get_camera_settings`, `set_camera_setting`, `reboot_camera`, `move_to_preset` |
+| Lesen | `ophanim_get_overview`, `ophanim_list_cameras`, `ophanim_diagnose_camera`, `ophanim_search_events`, `ophanim_event_statistics`, `ophanim_recording_coverage`, `ophanim_storage_report`, `ophanim_security_check`, `ophanim_list_alarm_rules` |
+| Personenbezogen | `ophanim_list_users`, `ophanim_search_audit_log`, `ophanim_verify_audit_log` |
+| Bilder | `ophanim_camera_snapshot`, `ophanim_event_image` |
+| Steuern | `ophanim_review_event`, `ophanim_set_armed`, `ophanim_get_camera_settings`, `ophanim_set_camera_setting`, `ophanim_reboot_camera`, `ophanim_move_to_preset` |
+
+Alle Werkzeugnamen beginnen mit `ophanim_`. Lange Listen (`ophanim_search_events`, `ophanim_search_audit_log`) kommen
+seitenweise: Ist `has_more` wahr, gibt der nächste Aufruf `before_id` mit.
+
+Mit dem eigenen Zertifikat von Ophanim (`TLS=internal`) muss der Rechner mit der KI dem Stammzertifikat vertrauen, das unter
+`http://<name>/ophanim-root.crt` liegt. Entweder im System installieren oder der Anwendung die Datei nennen: Python-Clients
+(auch das offizielle MCP-SDK) lesen `SSL_CERT_FILE=/pfad/zu/ophanim-root.crt`, Node.js liest `NODE_EXTRA_CA_CERTS`.
+Ohne Zertifikat scheitert die Verbindung mit einem Zertifikatsfehler, nie stillschweigend unverschlüsselt.
 
 Schlüssel gehören einem Administrator, laufen ab, lassen sich auf Netze beschränken und verlieren die Gültigkeit, wenn der Administrator gesperrt wird.
 Jeder Aufruf steht im Protokoll, Änderungen zusätzlich unter derselben Aktion wie bei einem Menschen. Werkzeuge zum Löschen, Exportieren
