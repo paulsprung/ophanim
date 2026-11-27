@@ -49,14 +49,14 @@ export function SecurityPanel({ me, reload }: { me: Me; reload: () => Promise<vo
             <button className="btn quiet" onClick={async () => (await ask(t("Remove passkey?"), last ? t("“{name}” is your only second factor. Without it, only your password protects your account.", { name: k.name }) : t("You will no longer be able to sign in with “{name}”.", { name: k.name }), t("Remove passkey"))) && run(async () => { await api(`/auth/passkeys/${k.id}`, "DELETE"); await reloadKeys(); await reload(); })}>{t("Remove")}</button>
           </Row>))}</div>}
         </>}
-        <Row as="div" label={t("Authenticator app")} hint={me.totp ? t("Set up.") : t("Six-digit code from your phone.")}>
+        <Row as="div" label={t("Authenticator app")} hint={me.totp ? t("Set up") : t("Six-digit code from your phone.")}>
           {me.totp ? <button className="btn quiet" onClick={async () => (await ask(t("Remove app?"), last ? t("The app is your only second factor. Without it, only your password protects your account.") : t("You will then sign in with a passkey."), t("Remove app"))) && run(async () => { await api("/auth/totp", "DELETE"); await reload(); })}>{t("Remove")}</button> : <button className="btn" onClick={() => run(async () => { setTotp(await api("/auth/totp/begin", "POST")); setCode(""); })}>{t("Set up app")}</button>}
         </Row>
-        {(me.totp || me.passkeys > 0) && <Row as="div" label={t("Recovery codes")} hint={t("{n} left.", { n: me.recovery_left })}><button className="btn" onClick={async () => (await ask(t("Create new codes?"), t("Your current codes will stop working."), t("Create new codes"))) && run(async () => setCodes((await api("/auth/recovery-codes", "POST")).recovery_codes))}>{t("Create new codes")}</button></Row>}
+        {(me.totp || me.passkeys > 0) && <Row as="div" label={t("Recovery codes")} hint={t("{n} left", { n: me.recovery_left })}><button className="btn" onClick={async () => (await ask(t("Create new codes?"), t("Your current codes will stop working."), t("Create new codes"))) && run(async () => setCodes((await api("/auth/recovery-codes", "POST")).recovery_codes))}>{t("Create new codes")}</button></Row>}
         <Row as="div" label={t("Password")}><button className="btn" onClick={() => setPw({ current: "", new: "", again: "" })}>{t("Change password")}</button></Row>
       </div>
 
-      {naming && <Dialog title={t("Add passkey")} onClose={() => setNaming(false)}><form className="stack" onSubmit={(e) => { e.preventDefault(); addKey(); }}><Field label={t("Name")}><input className="input" autoFocus maxLength={80} value={name} onChange={(e) => setName(e.target.value)} /></Field><div className="dlg-foot"><button className="btn primary" disabled={busy}>{t("Continue")}</button></div></form></Dialog>}
+      {naming && <Dialog title={t("Add passkey")} onClose={() => setNaming(false)}><form className="stack" onSubmit={(e) => { e.preventDefault(); addKey(); }}><Field label={t("Name")}><input className="input" autoFocus maxLength={80} placeholder={t("e.g. Work laptop")} value={name} onChange={(e) => setName(e.target.value)} /></Field><div className="dlg-foot"><button type="button" className="btn" onClick={() => setNaming(false)}>{t("Cancel")}</button><button className="btn primary" disabled={busy}>{t("Continue")}</button></div></form></Dialog>}
       {totp && <Dialog title={t("Set up authenticator app")} onClose={() => setTotp(null)}><form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { const r = await api("/auth/totp/confirm", "POST", { state: totp.state, code }); setTotp(null); toast(t("Authenticator app set up.")); await finish(r.recovery_codes); }); }}>
 
         <div className="row" style={{ alignItems: "flex-start", gap: 18 }}><img className="qr" src={totp.qr} alt={t("QR code for the authenticator app")} /><div className="grow small"><span className="muted">{t("Or enter this key manually:")}</span><div style={{ overflowWrap: "anywhere", userSelect: "all", marginTop: 6, fontFamily: "var(--mono)" }}>{totp.secret.match(/.{1,4}/g)?.join(" ")}</div></div></div>
@@ -109,7 +109,7 @@ export function AccountPage() {
           </Row>
           <SaveBar dirty={dirty} busy={busy} onReset={() => setP(profile())} />
         </form>
-        <div className="settings"><Row as="div" label={t("Appearance")}><Seg<Theme> label={t("Appearance")} value={theme} options={[{ value: "dark", label: t("Dark") }, { value: "light", label: t("Light") }, { value: "auto", label: t("Same as device") }]} onChange={(v) => { setT(v); setTheme(v); }} /></Row></div>
+        <div className="settings joined"><Row as="div" label={t("Appearance")}><Seg<Theme> className="full" label={t("Appearance")} value={theme} options={[{ value: "dark", label: t("Dark") }, { value: "light", label: t("Light") }, { value: "auto", label: t("Same as device") }]} onChange={(v) => { setT(v); setTheme(v); }} /></Row></div>
       </Section>
       <Section title={t("Sign-in")}><SecurityPanel me={me} reload={async () => { await reloadMe(); await reload(); }} /></Section>
       <Section title={t("Alarms")}><PushPanel /></Section>

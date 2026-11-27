@@ -59,6 +59,7 @@ class Control:
     hi: int = 100
     options: Callable[[Host, int], list] | None = None
     hint: str = ""
+    unit: str = ""  # Einheit hinter dem Wert eines Reglers, etwa " s"
 
 
 def _sup(*caps: str) -> Callable[[Host, int], bool]:
@@ -126,18 +127,18 @@ CONTROLS: list[Control] = [
             lambda h, c, v: h.set_auto_tracking(c, enable=v), hint="The camera follows detected people, vehicles and animals."),
     Control("auto_track_method", "Tracking", "Method", "select", _sup("auto_track_method"), lambda h, c: h.auto_track_method(c),
             lambda h, c, v: h.set_auto_tracking(c, method=v), options=_enum(TrackMethodEnum)),
-    Control("auto_track_disappear", "Tracking", "Return after target is lost (seconds)", "range", _sup("auto_track_disappear_time"),
-            lambda h, c: h.auto_track_disappear_time(c), lambda h, c, v: h.set_auto_tracking(c, disappear_time=v), 1, 60),
-    Control("auto_track_stop", "Tracking", "Return after target stops (seconds)", "range", _sup("auto_track_stop_time"),
-            lambda h, c: h.auto_track_stop_time(c), lambda h, c, v: h.set_auto_tracking(c, stop_time=v), 1, 60),
+    Control("auto_track_disappear", "Tracking", "Return after target is lost", "range", _sup("auto_track_disappear_time"),
+            lambda h, c: h.auto_track_disappear_time(c), lambda h, c, v: h.set_auto_tracking(c, disappear_time=v), 1, 60, unit=" s"),
+    Control("auto_track_stop", "Tracking", "Return after target stops", "range", _sup("auto_track_stop_time"),
+            lambda h, c: h.auto_track_stop_time(c), lambda h, c, v: h.set_auto_tracking(c, stop_time=v), 1, 60, unit=" s"),
     Control("track_left", "Tracking", "Left limit (-1 = none)", "range", _sup("auto_track_limit"),
             lambda h, c: h.auto_track_limit_left(c), lambda h, c, v: h.set_auto_track_limit(c, left=v), -1, 2700),
     Control("track_right", "Tracking", "Right limit (-1 = none)", "range", _sup("auto_track_limit"),
             lambda h, c: h.auto_track_limit_right(c), lambda h, c, v: h.set_auto_track_limit(c, right=v), -1, 2700),
     Control("guard", "Tracking", "Return to home position", "switch", _sup("ptz_guard"), lambda h, c: h.ptz_guard_enabled(c),
             lambda h, c, v: h.set_ptz_guard(c, enable=v)),
-    Control("guard_time", "Tracking", "Return after (seconds)", "range", _sup("ptz_guard"), lambda h, c: h.ptz_guard_time(c),
-            lambda h, c, v: h.set_ptz_guard(c, time=v), 10, 300),
+    Control("guard_time", "Tracking", "Return after", "range", _sup("ptz_guard"), lambda h, c: h.ptz_guard_time(c),
+            lambda h, c, v: h.set_ptz_guard(c, time=v), 10, 300, unit=" s"),
     # Licht und Alarm
     Control("spotlight_mode", "Light and alarm", "Spotlight mode", "select", _sup("floodLight"), lambda h, c: h.whiteled_mode(c),
             lambda h, c, v: h.set_whiteled(c, mode=v),
@@ -467,7 +468,7 @@ class ReolinkLink:
                 item = {"key": c.key, "section": _(c.section), "group": _slug(c.section), "label": _(c.label), "kind": c.kind, "value": c.get(h, self.ch),
                         "hint": _(c.hint) if c.hint else ""}
                 if c.kind == "range":
-                    item |= {"min": c.lo, "max": c.hi}
+                    item |= {"min": c.lo, "max": c.hi, "unit": c.unit}
                 if c.options:
                     item["options"] = c.options(h, self.ch)
                     if not item["options"]:

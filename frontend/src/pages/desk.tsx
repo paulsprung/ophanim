@@ -1,4 +1,4 @@
-import { ArrowLeft, Keyboard, BookmarkPlus, Camera as CamIcon, Check as CheckIcon, ChevronLeft, ChevronRight, LayoutGrid, Maximize, MoreHorizontal, Mic, PanelLeft, PanelRight, Pause, Play, Plus, Scissors, Shield, ShieldOff, Trash2, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Keyboard, BookmarkPlus, Camera as CamIcon, Check as CheckIcon, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, Maximize, MoreHorizontal, Mic, PanelLeft, PanelRight, Pause, Play, Plus, Scissors, Shield, ShieldOff, Trash2, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, DEMO, evColor, fDate, fromLocalInput, fTime, labelName, store, toLocalInput, type Camera, type Ev, type Group, type Layout, type TimelineData } from "../api";
@@ -10,7 +10,7 @@ import { Timeline } from "../timeline";
 import { ask, Check, Dialog, Empty, Field, Seg, toast, toastError, useBusy, useLoad } from "../ui";
 import { DateTime, Select, usePop } from "../fields";
 import { Console } from "./console";
-import { Hit } from "./events";
+import { Hit, kindInk } from "./events";
 import { ExportDialog } from "./exports";
 
 const SPANS = [{ value: 600, label: "10 min" }, { value: 3600, label: "1 h" }, { value: 21600, label: "6 h" }, { value: 86400, label: "24 h" }];
@@ -158,7 +158,7 @@ export function Desk() {
         {!shown.length && <Empty title={t("This view is empty")}><button className="btn" onClick={() => setView("all")}>{t("Show all cameras")}</button></Empty>}
       </div>
 
-      {side ? <div className="side">{single && one && live && <div className="side-tabs"><Seg label={t("Sidebar")} value={panel} options={[{ value: "console", label: t("Controls") }, { value: "feed", label: t("Recent events") }]} onChange={setPanel} /></div>}{single && one && live && panel === "console" ? <Console cam={one} /> : <Feed cams={shown} onPick={(e) => { setSingle(e.camera_id); seek(e.start - 4); }} />}</div> : <span />}
+      {side ? <div className="side">{single && one && live && <div className="side-tabs"><Seg label={t("Sidebar")} value={panel} options={[{ value: "console", label: t("Controls") }, { value: "feed", label: t("Recent events") }]} onChange={setPanel} /></div>}{single && one && live && panel === "console" ? <Console cam={one} /> : <Feed cams={shown} inTabs={!!(single && one && live)} onPick={(e) => { setSingle(e.camera_id); seek(e.start - 4); }} />}</div> : <span />}
 
       <div className="band">
         <div className="band-bar">
@@ -242,11 +242,12 @@ function Tile({ cam, live, clock, quality, hd, sound, hot, single, fill, onOpen 
     try { await tk.start((why) => { setTalk(null); toast(why); }); setTalk(tk); } catch { tk.stop(); toast(t("No access to the microphone.")); }
   };
   return (
-    <div className={`tile ${fill ? "fill" : ""} ${live && color ? "hot" : ""} ${cam.enabled && !cam.status.online ? "off" : ""}`} style={{ "--hot": color } as React.CSSProperties} onDoubleClick={onOpen} onClick={() => !single && onOpen()}>
+    <div className={`tile ${fill ? "fill" : ""} ${live && color ? "hot" : ""} ${cam.enabled && !cam.status.online ? "off" : ""}`} style={{ "--hot": color } as React.CSSProperties} onDoubleClick={onOpen} onClick={() => !single && onOpen()}
+      tabIndex={0} role="button" aria-label={single ? t("{name}, back to all cameras", { name: cam.name }) : t("{name}, show large", { name: cam.name })} onKeyDown={(e) => { if (e.key === "Enter" && e.target === e.currentTarget) { e.preventDefault(); onOpen(); } }}>
       {live ? <LivePlayer key={quality} cam={cam.id} quality={quality} muted={!sound} /> : cam.permissions.includes("playback") ? <PlaybackPlayer cam={cam.id} clock={clock} quality={hd && canHevc ? "main" : "sub"} muted={!sound} /> : <div className="tile-msg">{t("No permission to view recordings")}</div>}
       {cam.enabled && !cam.status.online && <span className="tile-state">{t("No connection")}</span>}
       <div className="tile-name"><i className={`lamp ${cam.status.online ? "ok" : "bad"}`} title={cam.status.online ? t("Connected") : t("No connection")} /><span className="ell">{cam.name}</span></div>
-      {live && !!hot.length && <div className="tile-events">{[...new Set(hot.map((e) => e.label))].map((l) => <span key={l} style={{ "--c": evColor(l) } as React.CSSProperties}>{labelName(l)}</span>)}</div>}
+      {live && !!hot.length && <div className="tile-events">{[...new Set(hot.map((e) => e.label))].map((l) => <span key={l} className={kindInk(l)} style={{ "--c": evColor(l) } as React.CSSProperties}>{labelName(l)}</span>)}</div>}
       <div className="tile-tools">{live && <Download className="glass" path={`/cameras/${cam.id}/snapshot.jpg`} name={`${cam.name}.jpg`} label={t("Save snapshot")}><CamIcon size={18} /></Download>}</div>
       {live && single && cam.info.two_way_audio && can(cam.id, "talk") && <div className="tile-talk"><button className={`glass text ${talk ? "hot" : ""}`} onClick={toggleTalk}><Mic size={18} />{talk ? t("End talk") : t("Talk")}</button></div>}
     </div>
@@ -254,7 +255,7 @@ function Tile({ cam, live, clock, quality, hd, sound, hot, single, fill, onOpen 
 }
 
 const FILTERS = ["person", "vehicle", "animal"];
-function Feed({ cams, onPick }: { cams: Camera[]; onPick: (e: Ev) => void }) {
+function Feed({ cams, onPick, inTabs }: { cams: Camera[]; onPick: (e: Ev) => void; inTabs?: boolean }) {
   const ids = cams.filter((c) => c.permissions.includes("playback")).map((c) => c.id).join(",");
   const [kind, setKind] = useState("");
   const { data, reload, set } = useLoad<Ev[]>(ids ? `/events?limit=40&cameras=${ids}${kind ? `&labels=${kind}` : ""}` : null);
@@ -266,11 +267,12 @@ function Feed({ cams, onPick }: { cams: Camera[]; onPick: (e: Ev) => void }) {
   useEffect(() => { const t = setInterval(reload, 60000); return () => clearInterval(t); }, [reload]);
   return (
     <aside className="feed" aria-label={t("Recent events")}>
-      <div className="feed-head"><h2>{t("Recent events")}</h2><Link to="/search" className="small">{t("Open search")}</Link></div>
+      {/* Unter dem Reiter "Letzte Ereignisse" steht der Titel schon. */}
+      <div className="feed-head" style={inTabs ? { justifyContent: "flex-end" } : undefined}>{!inTabs && <h2>{t("Recent events")}</h2>}<Link to="/search" className="small">{t("Open search")}</Link></div>
       <div className="chips">{FILTERS.map((k) => <button key={k} className="chip" aria-pressed={kind === k} onClick={() => setKind(kind === k ? "" : k)}><i className="dot" style={{ "--c": evColor(k) } as React.CSSProperties} />{labelName(k)}</button>)}</div>
       <div className="feed-list">
         {data?.map((e) => <Hit key={e.id} e={e} onClick={() => onPick(e)} />)}
-        {data && !data.length && <p className="muted small" style={{ gridColumn: "1 / -1" }}>{t("No alerts yet.")}</p>}
+        {data && !data.length && <p className="muted small" style={{ gridColumn: "1 / -1" }}>{t("No events yet.")}</p>}
       </div>
     </aside>
   );
@@ -284,7 +286,7 @@ function BookmarkDialog({ cam, t: at, onClose, onDone }: { cam: Camera; t: numbe
       <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api("/bookmarks", "POST", { camera_id: cam.id, t: at, note }); toast(t("Bookmark added.")); onDone(); }); }}>
         <p className="muted num">{cam.name}, {fDate(at)}, {fTime(at)}</p>
         <Field label={t("Note")}><textarea id="bm-note" className="input" autoFocus maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
-        <div className="dlg-foot"><button className="btn primary" disabled={busy}>{t("Add bookmark")}</button></div>
+        <div className="dlg-foot"><button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button><button className="btn primary" disabled={busy}>{t("Add bookmark")}</button></div>
       </form>
     </Dialog>
   );
@@ -305,14 +307,15 @@ function LayoutDialog({ current, onClose, onSaved, cams }: { current?: Layout; o
         <div className="stack tight"><span className="legend">{t("Camera order")}</span>
           {l.cameras.map((id, i) => { const c = cams.find((x) => x.id === id); return c && (
             <div className="row" key={id} style={{ flexWrap: "nowrap" }}><span className="grow">{c.name}</span>
-              <button type="button" className="btn quiet icon" disabled={!i} aria-label={t("Move earlier")} onClick={() => move(i, -1)}><ChevronLeft size={18} /></button>
-              <button type="button" className="btn quiet icon" disabled={i === l.cameras.length - 1} aria-label={t("Move later")} onClick={() => move(i, 1)}><ChevronRight size={18} /></button>
+              <button type="button" className="btn quiet icon" disabled={!i} aria-label={t("Move up")} title={t("Move up")} onClick={() => move(i, -1)}><ChevronUp size={18} /></button>
+              <button type="button" className="btn quiet icon" disabled={i === l.cameras.length - 1} aria-label={t("Move down")} title={t("Move down")} onClick={() => move(i, 1)}><ChevronDown size={18} /></button>
               <button type="button" className="btn quiet icon" aria-label={t("Remove")} onClick={() => set({ ...l, cameras: l.cameras.filter((x) => x !== id) })}><Trash2 size={17} /></button>
             </div>); })}
           {cams.some((c) => !l.cameras.includes(c.id)) && <Select id="lay-add" label={t("Add camera")} value={null} placeholder={t("Add camera")} onChange={(v) => set({ ...l, cameras: [...l.cameras, v] })} options={cams.filter((c) => !l.cameras.includes(c.id)).map((c) => ({ value: c.id, label: c.name }))} />}
         </div>
         <div className="dlg-foot">
           {current && <button type="button" className="btn danger" onClick={async () => { if (await ask(t("Delete view?"), t("“{name}” will be removed. The cameras are not affected.", { name: current.name }), t("Delete view"))) run(async () => { await save(me.layouts.filter((x) => x.name !== current.name)); onSaved(null); }); }}>{t("Delete")}</button>}
+          <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
           <button className="btn primary" disabled={busy}>{t("Save view")}</button>
         </div>
       </form>

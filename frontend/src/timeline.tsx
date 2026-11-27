@@ -4,6 +4,10 @@ import { fTime, labelName, tzOffset, type TimelineData } from "./api";
 import { Img } from "./media";
 
 const RULER = 24;
+/** Breite der Namensspalte links. Die Spuren beginnen dahinter, damit kein Name ein Ereignis verdeckt. */
+const NAMES = 110;
+/** Wo die Marke steht: in der Wiedergabe in der Mitte, live weit rechts, denn rechts von jetzt gibt es nichts zu sehen. */
+const anchor = (live: boolean) => (live ? 0.85 : 0.5);
 const STEPS = [10, 30, 60, 300, 600, 1800, 3600, 7200, 21600, 43200, 86400];
 
 interface Props {
@@ -42,12 +46,15 @@ export function Timeline({ cams, data, time, span, live, selection, onSeek, onZo
       const el = cv.current, host = box.current;
       if (!el || !host || document.hidden) return;
       if (performance.now() - themeAt > 1000) { c = colors(); themeAt = performance.now(); }
-      const p = props.current, dpr = devicePixelRatio || 1, w = host.clientWidth;
-      if (el.width !== Math.round(w * dpr) || el.height !== Math.round(height * dpr)) { el.width = Math.round(w * dpr); el.height = Math.round(height * dpr); el.style.height = `${height}px`; }
+      const p = props.current, dpr = devicePixelRatio || 1, full = host.clientWidth;
+      if (el.width !== Math.round(full * dpr) || el.height !== Math.round(height * dpr)) { el.width = Math.round(full * dpr); el.height = Math.round(height * dpr); el.style.height = `${height}px`; }
       const g = el.getContext("2d")!;
       g.setTransform(dpr, 0, 0, dpr, 0, 0);
-      g.clearRect(0, 0, w, height);
-      const mid = p.time(), t0 = mid - p.span / 2, x = (t: number) => ((t - t0) / p.span) * w, now = Date.now() / 1000;
+      g.clearRect(0, 0, full, height);
+      // Alles Weitere zeichnet nur rechts der Namensspalte.
+      const w = Math.max(1, full - NAMES);
+      g.save(); g.beginPath(); g.rect(NAMES, 0, w, height); g.clip(); g.translate(NAMES, 0);
+      const mid = p.time(), t0 = mid - p.span * anchor(p.live), x = (t: number) => ((t - t0) / p.span) * w, now = Date.now() / 1000;
 
       // Teilung
       const step = STEPS.find((s) => (s / p.span) * w > 74) ?? 86400;
@@ -96,9 +103,10 @@ export function Timeline({ cams, data, time, span, live, selection, onSeek, onZo
       g.fillStyle = c("--ink-2");
       if (!p.live) g.fillRect(x(now), RULER - 4, 1.5, height);
       g.fillStyle = p.live ? c("--red") : c("--beryl");
-      const m = w / 2;
+      const m = w * anchor(p.live);
       g.fillRect(m - 1, 0, 2, height);
       g.beginPath(); g.moveTo(m - 7, 0); g.lineTo(m + 7, 0); g.lineTo(m, 9); g.fill();
+      g.restore();
     };
     draw();
     return () => cancelAnimationFrame(raf);
@@ -114,17 +122,17 @@ export function Timeline({ cams, data, time, span, live, selection, onSeek, onZo
 
   const at = (clientX: number) => {
     const r = box.current!.getBoundingClientRect();
-    return time() - span / 2 + ((clientX - r.left) / r.width) * span;
+    return time() - span * anchor(live) + (Math.max(0, clientX - r.left - NAMES) / Math.max(1, r.width - NAMES)) * span;
   };
   const nowT = () => Date.now() / 1000;
 
   return (
     <div
       className="strip" ref={box} role="slider" tabIndex={0} aria-label={tr("Timeline")} aria-valuetext={fTime(time())} aria-valuenow={Math.round(time())}
-      onPointerDown={(e) => { drag.current = { x: e.clientX, t: time(), moved: false }; e.currentTarget.setPointerCapture(e.pointerId); setPeek(null); }}
+      onPointerDown={(e) => { drag.current = { x: e.clientX, t: time() - span * (anchor(live) - 0.5), moved: false }; e.currentTarget.setPointerCapture(e.pointerId); setPeek(null); }}
       onPointerMove={(e) => {
         const d = drag.current;
-        const w = box.current!.clientWidth;
+        const w = Math.max(1, box.current!.clientWidth - NAMES);
         if (d) {
           if (Math.abs(e.clientX - d.x) > 3) d.moved = true;
           if (d.moved) onSeek(Math.min(nowT(), d.t - ((e.clientX - d.x) / w) * span), false);
@@ -132,10 +140,10 @@ export function Timeline({ cams, data, time, span, live, selection, onSeek, onZo
         }
         if (e.pointerType !== "mouse") return;
         const r = box.current!.getBoundingClientRect(), y = e.clientY - r.top - RULER, i = Math.max(0, Math.min(cams.length - 1, Math.floor(y / (rowH + 3)))), t = at(e.clientX);
-        if (!cams[i] || t > nowT()) { setPeek(null); return; }
+        if (!cams[i] || t > nowT() || e.clientX - r.left < NAMES) { setPeek(null); return; }
         const tol = (4 / w) * span;
         const ev = data[cams[i].id]?.events.filter((v) => t >= v.start - tol && t <= (v.end ?? nowT()) + tol).map((v) => labelName(v.label));
-        setPeek({ x: Math.max(110, Math.min(w - 110, e.clientX - r.left)), t, cam: cams[i].id, label: [...new Set(ev)].join(", ") });
+        setPeek({ x: Math.max(110, Math.min(r.width - 110, e.clientX - r.left)), t, cam: cams[i].id, label: [...new Set(ev)].join(", ") });
       }}
       onPointerUp={(e) => {
         const d = drag.current;

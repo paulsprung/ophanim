@@ -33,16 +33,16 @@ export default function UsersPage() {
           <tr key={u.id} className="click" tabIndex={0} onClick={() => setEdit(u)} onKeyDown={(e) => e.key === "Enter" && setEdit(u)}>
             <td><b>{u.display_name || u.username}</b><div className="muted small">{u.username}</div></td>
             <td>{ROLE[u.role]}<div className="row" style={{ gap: 4 }}>{!u.enabled && <span className="tag red">{t("Disabled")}</span>}{u.locked && <span className="tag red">{t("Too many failed attempts")}</span>}{u.pending && <span className="tag yellow">{t("Invited")}</span>}{u.expires_at && u.expires_at < Date.now() / 1000 && <span className="tag red">{t("Expired")}</span>}</div></td>
-            <td className="opt small">{u.role === "admin" ? t("All cameras") : u.grants.map((g) => groups?.find((x) => x.id === g.group_id)?.name).filter(Boolean).join(", ") || t("None")}</td>
-            <td className="opt small">{[u.totp && t("App"), u.passkeys && plural(u.passkeys, "{n} passkey", "{n} passkeys")].filter(Boolean).join(", ") || <span className="tag yellow">{t("Missing")}</span>}</td>
-            <td className="opt small num">{u.last_login ? fDateTime(u.last_login) : t("Never")}</td>
+            <td className="opt">{u.role === "admin" ? t("All cameras") : u.grants.map((g) => groups?.find((x) => x.id === g.group_id)?.name).filter(Boolean).join(", ") || t("None")}</td>
+            <td className="opt">{[u.totp && t("App"), u.passkeys && plural(u.passkeys, "{n} passkey", "{n} passkeys")].filter(Boolean).join(", ") || <span className="tag yellow">{t("Missing")}</span>}</td>
+            <td className="opt num nowrap">{u.last_login ? fDateTime(u.last_login, { seconds: false }) : t("Never")}</td>
           </tr>))}</tbody>
       </table></div></Section>
       {edit && <UserDialog u={edit} groups={groups ?? []} onClose={() => setEdit(null)} onSaved={(l) => { setEdit(null); reload(); if (l) setLink(l); }} />}
       {link && <Dialog title={t("One-time link")} onClose={() => setLink("")}>
         <p>{t("Hand it over in person. It works once and expires after 72 hours.")}</p>
         <input className="input" readOnly value={link} onFocus={(e) => e.target.select()} />
-        <div className="dlg-foot"><button className="btn primary" onClick={() => navigator.clipboard.writeText(link).then(() => toast(t("Link copied.")))}><Copy size={17} />{t("Copy link")}</button></div>
+        <div className="dlg-foot"><button className="btn" onClick={() => navigator.clipboard.writeText(link).then(() => toast(t("Link copied."))).catch(() => toast(t("Copying is not allowed here. Select the text by hand.")))}><Copy size={16} />{t("Copy link")}</button><button className="btn primary" onClick={() => setLink("")}>{t("Done")}</button></div>
       </Dialog>}
     </div>
   );
@@ -89,7 +89,7 @@ function UserDialog({ u, groups, onClose, onSaved }: { u: UserRow; groups: Group
                   <b>{groups.find((x) => x.id === g.group_id)?.name}</b>
                   <Select label={t("Preset")} value={name} onChange={(v) => v ? patch(i, { permissions: PRESETS.find(([k]) => k === v)![2] }) : setOpen((s) => new Set(s).add(g.group_id))}
                     options={[...PRESETS.map(([k, l]) => ({ value: k, label: l })), { value: "", label: name ? t("Custom") : plural(g.permissions.length, "Custom ({n} permission)", "Custom ({n} permissions)") }]} />
-                  <button type="button" className={`btn quiet more ${shown ? "on" : ""}`} aria-expanded={shown} onClick={() => flipOpen(g.group_id)}>{t("Permissions")}<ChevronDown size={16} /></button>
+                  <button type="button" className={`btn more ${shown ? "open" : ""}`} aria-expanded={shown} onClick={() => flipOpen(g.group_id)}>{t("Permissions")}<ChevronDown size={16} /></button>
                   <button type="button" className="btn quiet icon" aria-label={t("Remove access")} onClick={() => set({ ...f, grants: f.grants.filter((_, j) => j !== i) })}><X size={18} /></button>
                 </div>
                 {shown && <div className="grant-body">

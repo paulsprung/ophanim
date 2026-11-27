@@ -8,7 +8,7 @@ DE: dict[str, str] = {
     "Wrong username or password. After too many attempts, sign-in is blocked for 15 minutes.": "Benutzername oder Passwort falsch. Nach zu vielen Versuchen ist die Anmeldung 15 Minuten gesperrt.",
     "Password": "Passwort",
     "The sign-in has expired. Start again.": "Die Anmeldung ist abgelaufen. Beginne von vorn.",
-    "second factor": "zweiter Faktor",
+    "Second factor": "Zweiter Faktor",
     "The code is wrong or has already been used.": "Der Code stimmt nicht oder wurde schon benutzt.",
     "Password + authenticator app": "Passwort + Authenticator-App",
     "Password + recovery code": "Passwort + Wiederherstellungscode",

@@ -1,6 +1,6 @@
 import { Check, ChevronDown, Download, RefreshCw, TriangleAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, fDate, fDuration, fTime, getTz } from "../api";
+import { api, fDate, fDay, fDuration, fTime, getTz } from "../api";
 import { locale, plural, t } from "../i18n";
 import { ask, Row, Section, toast, useBusy, useLoad } from "../ui";
 
@@ -67,7 +67,7 @@ export default function UpdatesSection() {
   const check = () => run(async () => { await api("/system/update/check", "POST"); setFast(true); await reload(); setTimeout(() => setFast((f) => f && active), 30000); });
   const start = async () => {
     const what = a.latest && a.latest !== u.version ? t("Updating Ophanim from {from} to {to}.", { from: u.version, to: a.latest }) : t("Updating Ophanim to the latest version.");
-    if (!(await ask(t("Update now?"), `${what} ${t("A backup is saved first. Live view and recording pause for about a minute while Ophanim restarts. If the new version does not start, Ophanim goes back to this one.")}`, t("Update now")))) return;
+    if (!(await ask(t("Update now?"), `${what} ${t("A backup is saved first. Live view and recording pause for about a minute while Ophanim restarts. If the new version does not start, Ophanim goes back to this one.")}`, t("Update now"), "primary"))) return;
     run(async () => { await api("/system/update", "POST"); setFast(true); await reload(); toast(t("Update started.")); });
   };
 
@@ -121,9 +121,9 @@ export default function UpdatesSection() {
 
         {a.behind > 0 && !active && a.commits.length > 0 && (
           <div className="setting wide">
-            <div>{t("What changes")}
+            <div><span className="changes-label">{t("What changes")}</span>
               <ul className="changes">
-                {a.commits.slice(0, 6).map((c) => <li key={c.commit}><span>{c.subject}</span><small>{fDate(c.committed_at)}</small></li>)}
+                {a.commits.slice(0, 6).map((c) => <li key={c.commit}><span>{c.subject}</span><small>{fDay(c.committed_at)}</small></li>)}
               </ul>
               {a.commits.length > 6 && <small>{plural(a.commits.length - 6, "and {n} more change", "and {n} more changes")}</small>}
             </div>

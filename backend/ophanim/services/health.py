@@ -104,7 +104,8 @@ def security_findings(db: Session) -> list[dict]:
     users = list(db.scalars(select(User)))
     missing = [u.username for u in users if user_active(u) and u.password_hash and not u.has_2fa]
     if missing:
-        add("medium", _("Without a second factor: {names}.", names=", ".join(missing)), "users")
+        names = ", ".join(missing)
+        add("medium", _("{names} has no second factor.", names=names) if len(missing) == 1 else _("{names} have no second factor.", names=names), "users")
     stale = [u.username for u in users if user_active(u) and u.last_login and now() - u.last_login > 90 * 86400]
     if stale:
         add("medium", _("Not signed in for 90 days: {names}.", names=", ".join(stale)), "users")

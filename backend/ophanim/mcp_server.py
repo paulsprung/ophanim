@@ -97,8 +97,10 @@ def tool(scope: str, title: str, read_only: bool = True, destructive: bool = Fal
             c = _caller.get()
             if not c or scope not in c.scopes:
                 raise ToolRefused(f'This key does not have the "{scope}" scope.')
-            shown = json.dumps(kwargs, ensure_ascii=False, default=str)[:500]
-            await asyncio.to_thread(audit.log, f"KI:{c.token_name}", c.ip, "mcp_call", name, _("Key owned by {user}. {args}", user=c.username, args=shown))
+            # Lesbar im Protokoll: "camera_id 4, label person". Ohne Werte entfällt der Teil.
+            shown = ", ".join(f"{k} {v if isinstance(v, (str, int, float)) else json.dumps(v, ensure_ascii=False, default=str)}" for k, v in kwargs.items())[:500]
+            detail = _("Key owned by {user}. {args}", user=c.username, args=shown).strip()
+            await asyncio.to_thread(audit.log, f"KI:{c.token_name}", c.ip, "mcp_call", name, detail)
             # Was die KI liest, ist englisch, auch Fehlertexte und Befunde aus anderen Modulen.
             lang = i18n.use("en")
             try:

@@ -15,10 +15,53 @@ const A: Record<string, string> = {
   event_updated: t("Event edited"), events_reviewed: t("Events acknowledged"), export_requested: t("Export requested"), export_approved: t("Export approved"), export_rejected: t("Export rejected"), export_done: t("Export finished"), export_failed: t("Export failed"), export_downloaded: t("Export downloaded"), export_deleted: t("Export deleted"), audit_exported: t("Audit log exported"), backup_downloaded: t("Backup downloaded"), disk_pressure: t("Storage low"), bookmark: t("Bookmark added"), plan_created: t("Site plan created"), plan_updated: t("Site plan changed"), plan_deleted: t("Site plan deleted"), mcp_call: t("AI query"), mcp_denied: t("AI access denied"), mcp_token_created: t("AI key created"), mcp_token_deleted: t("AI key deleted"), metrics_key_created: t("Metrics key created"), metrics_disabled: t("Metrics turned off"), update_started: t("Update started"),
 };
 
+// Werkzeuge der KI: gespeichert ist der technische Name (ophanim_…), angezeigt wird der Titel.
+const TOOLS: Record<string, string> = {
+  get_overview: t("Overview"), list_cameras: t("List cameras"), diagnose_camera: t("Diagnose camera"), search_events: t("Search events"), event_statistics: t("Event statistics"),
+  recording_coverage: t("Recording gaps"), storage_report: t("Storage report"), security_check: t("Security check"), list_alarm_rules: t("Alarm rules"), list_users: t("List users"),
+  search_audit_log: t("Search audit log"), verify_audit_log: t("Verify audit log"), camera_snapshot: t("Current snapshot"), event_image: t("Event image"), review_event: t("Acknowledge event"),
+  set_armed: t("Arm or disarm"), get_camera_settings: t("Read camera settings"), set_camera_setting: t("Change camera setting"), reboot_camera: t("Restart camera"), move_to_preset: t("Move to preset"),
+};
+// Einstellungen: gespeichert als schluessel=wert, angezeigt mit der Beschriftung aus System.
+const SETTINGS: Record<string, string> = {
+  org_name: t("Company"), timezone: t("Time zone"), language: t("Language"), require_2fa: t("Second factor"), session_idle_minutes: t("Sign out after inactivity"),
+  session_max_hours: t("Sign in again after at most"), four_eyes_export: t("Two-person approval"), export_days: t("Delete finished exports after"), export_quota_gb: t("Export space per user"),
+  max_disk_percent: t("Delete oldest recordings at"), audit_days: t("Keep audit log for"), arm_schedule: t("Arming"), smtp_host: t("Mail server"), smtp_port: t("Port"),
+  smtp_security: t("Encryption"), smtp_user: t("User"), smtp_password: t("Password"), smtp_from: t("Sender"), webhook_url: t("Webhook"), key_saved: t("I have backed up secret.key separately"), mcp_enabled: t("MCP access"),
+};
+const target = (r: Row) => (r.action.startsWith("mcp_") && r.target.startsWith("ophanim_") ? TOOLS[r.target.slice(8)] ?? r.target : r.target);
+/** Werte der KI-Aufrufe: {"camera_id": 4} wird zu "camera_id 4", {} entfällt. */
+const args = (json: string) => {
+  try {
+    const o = JSON.parse(json);
+    if (!o || typeof o !== "object" || Array.isArray(o)) return json;
+    return Object.entries(o).map(([k, v]) => `${k} ${typeof v === "object" ? JSON.stringify(v) : String(v)}`).join(", ");
+  } catch { return json; }
+};
+const detail = (r: Row) => {
+  const d = r.detail;
+  if (r.action === "settings_changed" && /^[a-z0-9_]+=/.test(d)) {
+    return d.split(/, (?=[a-z0-9_]+=)/).map((p) => {
+      const i = p.indexOf("="), k = p.slice(0, i), v = p.slice(i + 1);
+      const name = SETTINGS[k] ?? k;
+      if (v === "True" || v === "False") return `${name}: ${v === "True" ? t("On") : t("Off")}`;
+      // Zeitpläne und Listen sind als Text nicht lesbar, es reicht, dass sie geändert wurden.
+      return /^[[{]/.test(v) ? name : `${name}: ${v}`;
+    }).join("; ");
+  }
+  if (r.action === "mcp_call") {
+    const m = d.match(/^(.*?)\s*(\{.*\})$/s);
+    if (m) { const a = args(m[2]); return a ? `${m[1]} ${a}` : m[1]; }
+  }
+  // Ältere Einträge beginnen klein ("second factor").
+  return /^(second factor|zweiter Faktor)$/.test(d) ? d[0].toUpperCase() + d.slice(1) : d;
+};
+
 export default function AuditPage() {
   const [f, set] = useState({ user: "", action: "", from: "", to: "" });
   const [rows, setRows] = useState<Row[] | null>(null);
   const [more, setMore] = useState(false);
+  const filtered = !!(f.user || f.action || f.from || f.to);
   const [check, setCheck] = useState<{ ok: boolean; count: number; broken_at: number | null; reason?: string } | null>(null);
   const q = useCallback((extra = "") => {
     const p = new URLSearchParams();
@@ -36,17 +79,17 @@ export default function AuditPage() {
     <div className="page-in">
       <div className="page-head"><h1>{t("Audit log")}</h1><div className="row">
         <button className="btn" onClick={() => api("/audit/verify").then(setCheck).catch(toastError)}><ShieldCheck size={18} />{t("Check integrity")}</button>
-        <DownloadLink className="btn" path={`/audit.csv?${q()}`}><Download size={17} />{t("As CSV")}</DownloadLink></div></div>
+        <DownloadLink className="btn" path={`/audit.csv?${q()}`}><Download size={17} />{t("Download CSV")}</DownloadLink></div></div>
       {check && <div className={`note ${check.ok ? "" : "bad"}`}>{check.ok ? t("All {n} entries are unchanged.", { n: check.count.toLocaleString(locale()) }) : check.reason === "truncated" ? t("Entries are missing at the end of the audit log. Someone deleted the newest ones.") : check.reason === "head" ? t("The recorded state of the audit log was changed.") : t("The hash chain breaks at entry {id}. The entry was changed after it was written.", { id: check.broken_at ?? "" })}</div>}
       <Section><div className="cols">
         <Field label={t("User")}><input className="input" value={f.user} onChange={(e) => set({ ...f, user: e.target.value.trim() })} /></Field>
         <Field label={t("Action")}><Select label={t("Action")} value={f.action} onChange={(v) => set({ ...f, action: v })} options={[{ value: "", label: t("All") }, ...Object.entries(A).sort((a, b) => a[1].localeCompare(b[1], locale())).map(([k, v]) => ({ value: k, label: v }))]} /></Field>
-        <Field label={t("From")}><DateTime label={t("From")} clearable value={f.from} onChange={(v) => set({ ...f, from: v })} /></Field>
-        <Field label={t("To")}><DateTime label={t("To")} clearable emptyTime="23:59:59" value={f.to} onChange={(v) => set({ ...f, to: v })} /></Field>
+        <Field label={t("From")}><DateTime label={t("From")} clearable placeholder={t("Any time")} value={f.from} onChange={(v) => set({ ...f, from: v })} /></Field>
+        <Field label={t("To")}><DateTime label={t("To")} clearable placeholder={t("Until now")} emptyTime="23:59:59" value={f.to} onChange={(v) => set({ ...f, to: v })} /></Field>
       </div></Section>
       <Section flush>
-      {rows && !rows.length ? <Empty title={t("No entries found")} /> : <div className="scroll-x"><table className="list"><thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th className="opt">{t("Details")}</th></tr></thead><tbody>{rows?.map((r) => (
-        <tr key={r.id}><td className="num small" style={{ whiteSpace: "nowrap" }}>{fDateTime(r.ts)}</td><td>{who(r.user)}<div className="muted small">{r.ip}</div></td><td>{A[r.action] ?? r.action}</td><td>{r.target}</td><td className="opt small" style={{ overflowWrap: "anywhere" }}>{r.detail}</td></tr>))}</tbody></table></div>}
+      {rows && !rows.length ? <Empty title={t("No entries found")}>{filtered && <><p>{t("Change or clear the filters.")}</p><button className="btn" onClick={() => set({ user: "", action: "", from: "", to: "" })}>{t("Clear filters")}</button></>}</Empty> : <div className="scroll-x"><table className="list audit"><thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th className="opt">{t("Details")}</th></tr></thead><tbody>{rows?.map((r) => (
+        <tr key={r.id}><td className="num nowrap">{fDateTime(r.ts)}</td><td className="nowrap">{who(r.user)}<div className="muted small">{r.ip}</div></td><td>{A[r.action] ?? r.action}</td><td>{target(r)}</td><td className="opt detail">{detail(r)}</td></tr>))}</tbody></table></div>}
       </Section>
       {more && rows && <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => load(rows.at(-1)!.id)}>{t("Load older")}</button></div>}
     </div>

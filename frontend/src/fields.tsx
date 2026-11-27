@@ -263,8 +263,10 @@ function show(v: string, withTime: boolean, seconds: boolean) {
  * Datum oder Datum mit Uhrzeit. Wert im Format von datetime-local ("2026-11-26T22:43[:05]") oder nur "2026-11-26",
  * in der eingestellten Zeitzone. Man kann tippen (26.11.2026 22:43) oder im Kalender wählen.
  */
-export function DateTime({ value, onChange, date: dateOnly, seconds = false, clearable, max, label, id, emptyTime = "00:00:00" }: {
+export function DateTime({ value, onChange, date: dateOnly, seconds = false, clearable, max, label, id, placeholder, emptyTime = "00:00:00" }: {
   value: string; onChange: (v: string) => void; date?: boolean; seconds?: boolean; clearable?: boolean; max?: string; label?: string; id?: string;
+  /** Was ein leeres Feld bedeutet, etwa "Beliebig" oder "Bis jetzt". Ohne Angabe das Datumsformat oder "unbefristet". */
+  placeholder?: string;
   /** Uhrzeit, wenn ein leeres Feld nur einen Tag bekommt. Für "bis" 23:59:59. */
   emptyTime?: string;
 }) {
@@ -313,7 +315,7 @@ export function DateTime({ value, onChange, date: dateOnly, seconds = false, cle
   return (
     <span className={`dt ${withTime ? (seconds ? "sec" : "") : "day"}`} ref={box}>
       <input className="input num" type="text" inputMode="numeric" autoComplete="off" id={id} aria-label={label} value={t}
-        placeholder={withTime ? (clearable ? tr("no end date") : tr("dd/mm/yyyy hh:mm")) : tr("dd/mm/yyyy")}
+        placeholder={placeholder ?? (withTime ? (clearable ? tr("no end date") : tr("dd/mm/yyyy hh:mm")) : tr("dd/mm/yyyy"))}
         onFocus={() => { editing.current = true; }} onChange={(e) => setT(e.target.value)} onBlur={commit}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } if (e.key === "ArrowDown" && e.altKey) p.show(); }} />
       <button type="button" className="dt-btn" popoverTarget={p.id} aria-label={label ? `${label}, ${tr("calendar")}` : tr("Calendar")} title={tr("Calendar")}><CalendarDays size={17} /></button>

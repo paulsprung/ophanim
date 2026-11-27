@@ -1,7 +1,7 @@
 import { Lock, LockOpen, Play, SquareDashedMousePointer, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, evColor, fDate, fDateTime, fDuration, fromLocalInput, fTime, labelName, type Ev } from "../api";
+import { api, evColor, fDate, fDateTime, fDuration, fromLocalInput, fShortDate, fTime, labelName, type Ev } from "../api";
 import { useApp, useMessages } from "../app";
 import { t, plural, who } from "../i18n";
 import { Crop, Img } from "../media";
@@ -43,12 +43,15 @@ function dayName(at: number) {
   return s.endsWith(String(new Date().getFullYear())) ? s.slice(0, -4) : s;
 }
 
+/** Schrift auf der Farbe einer Ereignisart: auf Elektrum und hellem Beryll dunkel, sonst weiß. */
+export const kindInk = (label: string) => (label === "person" ? "on-light" : evColor(label) === "var(--ev-other)" ? "on-beryl" : "");
+
 export function Hit({ e, onClick, children, date }: { e: Ev; onClick: () => void; children?: React.ReactNode; date?: boolean }) {
   const { cams } = useApp();
   return (
     <div className="hit" role="button" tabIndex={0} style={css(evColor(e.label))} onClick={onClick} onKeyDown={(k) => k.key === "Enter" && onClick()}>
-      <div className="pic"><Crop e={e} /><span className="kind">{labelName(e.label)}</span>{e.end === null && <span className="live" title={t("Happening now")} />}{children}</div>
-      <div className="txt"><b className="ell">{cams.find((c) => c.id === e.camera_id)?.name}</b><span className="muted num">{date ? fDateTime(e.start) : fTime(e.start)}{e.zone && `, ${e.zone}`}</span></div>
+      <div className="pic"><Crop e={e} /><span className={`kind ${kindInk(e.label)}`}>{labelName(e.label)}</span>{e.end === null && <span className="live" title={t("Happening now")} />}{children}</div>
+      <div className="txt"><b className="ell">{cams.find((c) => c.id === e.camera_id)?.name}</b><span className="muted num">{date ? `${fShortDate(e.start)} ${fTime(e.start, false)}` : fTime(e.start)}{e.zone && `, ${e.zone}`}</span></div>
     </div>
   );
 }
@@ -88,7 +91,7 @@ export default function SearchPage() {
     const out: [string, Ev[]][] = [];
     // Nach Stunden gruppieren lohnt erst bei vielen Treffern, sonst stünde in jeder Reihe nur ein Bild.
     const hours = new Set((list ?? []).map((e) => Math.floor(e.start / 3600))).size, byHour = (list?.length ?? 0) / Math.max(1, hours) > 4;
-    for (const e of list ?? []) { const k = byHour ? t("{day}, {hour}:00", { day: dayName(e.start), hour: fTime(e.start, false).slice(0, 2) }) : dayName(e.start); if (out.at(-1)?.[0] === k) out.at(-1)![1].push(e); else out.push([k, [e]]); }
+    for (const e of list ?? []) { const k = byHour ? t("{day}, {hour}:00", { day: dayName(e.start), hour: fTime(e.start, false).slice(0, 2), h: +fTime(e.start, false).slice(0, 2) }) : dayName(e.start); if (out.at(-1)?.[0] === k) out.at(-1)![1].push(e); else out.push([k, [e]]); }
     return out;
   }, [list]);
   const oneCam = f.cams.length === 1 ? f.cams[0] : views.length === 1 ? views[0].id : null;
@@ -99,8 +102,8 @@ export default function SearchPage() {
         <h1>{t("Search")}</h1>
         <details className="fgroup" open={true}><summary><span>{t("What")}</span><small>{f.kinds.length ? f.kinds.map(labelName).join(", ") : t("everything")}</small></summary><div className="fbody"><div className="picks">{KINDS.map((k) => <button key={k} className="pickrow" aria-pressed={f.kinds.includes(k)} onClick={() => setF({ ...f, kinds: flip(f.kinds, k) })}><i className="dot" style={css(evColor(k))} />{labelName(k)}</button>)}</div></div></details>
         <details className="fgroup" open={true}><summary><span>{t("When")}</span><small>{{ today: t("today"), yesterday: t("yesterday"), week: t("7 days"), all: t("everything"), own: t("date range") }[f.when]}</small></summary><div className="fbody"><div className="chips">{([["today", t("Today")], ["yesterday", t("Yesterday")], ["week", t("7 days")], ["all", t("All time")], ["own", t("Date range")]] as const).map(([v, l]) => <button key={v} className="chip" aria-pressed={f.when === v} onClick={() => setF({ ...f, when: v })}>{l}</button>)}</div>
-          {f.when === "own" && <><Field label={t("From")}><DateTime id="s-from" label={t("From")} clearable value={f.from} onChange={(v) => setF({ ...f, from: v })} /></Field><Field label={t("To")}><DateTime id="s-to" label={t("To")} clearable emptyTime="23:59:59" value={f.to} onChange={(v) => setF({ ...f, to: v })} /></Field></>}</div></details>
-        <details className="fgroup" open={f.cams.length > 0 || !!f.area}><summary><span>{t("Where")}</span><small>{[f.cams.length ? views.filter((c) => f.cams.includes(c.id)).map((c) => c.name).join(", ") : t("all cameras"), f.area && t("image area")].filter(Boolean).join(", ")}</small></summary><div className="fbody">{views.length > 1 && <div className="picks">{views.map((c) => <button key={c.id} className="pickrow" aria-pressed={f.cams.includes(c.id)} onClick={() => setF({ ...f, cams: flip(f.cams, c.id), area: null })}>{c.name}</button>)}</div>}
+          {f.when === "own" && <><Field label={t("From")}><DateTime id="s-from" label={t("From")} clearable placeholder={t("Any time")} value={f.from} onChange={(v) => setF({ ...f, from: v })} /></Field><Field label={t("To")}><DateTime id="s-to" label={t("To")} clearable placeholder={t("Open end")} emptyTime="23:59:59" value={f.to} onChange={(v) => setF({ ...f, to: v })} /></Field></>}</div></details>
+        <details className="fgroup" open={f.cams.length > 0 || !!f.area}><summary><span>{t("Where")}</span><small>{[f.cams.length ? views.filter((c) => f.cams.includes(c.id)).map((c) => c.name).join(", ") : t("all cameras"), f.area && t("image area")].filter(Boolean).join(", ")}</small></summary><div className="fbody">{views.length > 1 && <div className="picks">{views.map((c) => <button key={c.id} className="pickrow" aria-pressed={f.cams.includes(c.id)} onClick={() => setF({ ...f, cams: flip(f.cams, c.id), area: null })}><i className="dot blank" aria-hidden />{c.name}</button>)}</div>}
 </div></details>
         <details className="fgroup" open={f.open || f.locked}><summary><span>{t("State")}</span><small>{[f.open && t("not acknowledged"), f.locked && t("kept")].filter(Boolean).join(", ") || t("any")}</small></summary><div className="fbody"><div className="picks"><button className="pickrow" aria-pressed={f.open} onClick={() => setF({ ...f, open: !f.open })}>{t("Not acknowledged")}</button><button className="pickrow" aria-pressed={f.locked} onClick={() => setF({ ...f, locked: !f.locked })}>{t("Kept")}</button></div></div></details>
       </aside>
@@ -108,7 +111,7 @@ export default function SearchPage() {
         <div className="page-head" style={{ minHeight: 34 }}><div className="row"><h2 className="count">{list ? (more ? t("{n}+ results", { n: list.length }) : plural(list.length, "{n} result", "{n} results")) : ""}</h2>
           {/* Der Bildbereich ist der stärkste Filter ("wer kam durch dieses Tor"), deshalb steht er hier und nicht versteckt in der Spalte. */}
           {f.area ? <button className="chip" aria-pressed onClick={() => setF({ ...f, area: null })}><SquareDashedMousePointer size={15} />{t("Only in image area")}<X size={14} aria-label={t("Clear area")} /></button>
-            : <button className="btn quiet" disabled={!oneCam} title={oneCam ? t("Only events in part of the image") : t("Choose exactly one camera under “Where” first")} onClick={() => setDraw(true)}><SquareDashedMousePointer size={17} />{t("Image area")}</button>}</div>
+            : <span className="area-pick"><button className="btn quiet" disabled={!oneCam} aria-describedby={oneCam ? undefined : "area-why"} title={oneCam ? t("Only events in part of the image") : undefined} onClick={() => setDraw(true)}><SquareDashedMousePointer size={17} />{t("Image area")}</button>{!oneCam && <small id="area-why">{t("Choose one camera under “Where”")}</small>}</span>}</div>
           {picked.size > 0 ? <div className="row"><span>{t("{n} selected", { n: picked.size })}</span><button className="btn primary" onClick={async () => { try { const r = await api("/events/review", "POST", { ids: [...picked] }); toast(plural(r.count, "{n} event acknowledged.", "{n} events acknowledged.")); setPicked(new Set()); load(); } catch (e) { toastError(e); } }}>{t("Acknowledge")}</button></div> : <span className="muted small">{canAny("review") && !!list?.length ? t("Select images to acknowledge them") : ""}</span>}</div>
         {list && !list.length && <Empty title={t("Nothing found")}><p>{t("Remove a filter or choose a longer time range.")}</p></Empty>}
         {groups.map(([k, evs]) => <section key={k} className="stack" style={{ gap: 10 }}><h2 className="hour">{k}</h2><div className="hits">{evs.map((e) => (

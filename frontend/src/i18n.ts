@@ -39,7 +39,7 @@ export function t(en: string, vars?: Record<string, string | number>): string {
 }
 
 /** Einzahl oder Mehrzahl, {n} wird ersetzt. Beide Formen stehen einzeln im Sprachpaket. */
-export const plural = (n: number, one: string, other: string, vars?: Record<string, string | number>) => t(n === 1 ? one : other, { n, ...vars });
+export const plural = (n: number, one: string, other: string, vars?: Record<string, string | number>) => t(n === 1 ? one : other, { n: n.toLocaleString(locale()), ...vars });
 
 /** Die KI steht in Protokoll und Quittierungen als "KI:Name" (gespeichert, Teil der Hash-Kette). Angezeigt wird es übersetzt. */
 export const who = (user: string) => (user.startsWith("KI:") ? t("AI: {name}", { name: user.slice(3) }) : user);

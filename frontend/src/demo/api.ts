@@ -61,7 +61,7 @@ const OSD_POS = [{ value: "Off", label: t("Off") }, { value: "Upper Left", label
 const controls = (id: number) => (ctl[id] ??= [
   { key: "auto_track", section: t("Tracking"), group: "tracking", label: t("Auto-tracking"), kind: "switch", value: ptz(id).track, hint: t("The camera follows detected people, vehicles and animals.") },
   { key: "guard", section: t("Tracking"), group: "tracking", label: t("Return to home position"), kind: "switch", value: true, hint: "" },
-  { key: "guard_time", section: t("Tracking"), group: "tracking", label: t("Return after (seconds)"), kind: "range", value: 60, min: 10, max: 300, hint: "" },
+  { key: "guard_time", section: t("Tracking"), group: "tracking", label: t("Return after"), kind: "range", value: 60, min: 10, max: 300, unit: " s", hint: "" },
   { key: "spotlight_mode", section: t("Light and alarm"), group: "light-and-alarm", label: t("Spotlight mode"), kind: "select", value: 1, hint: "", options: [{ value: 0, label: t("Off") }, { value: 1, label: t("Automatic") }, { value: 2, label: t("On at night") }] },
   { key: "spotlight_brightness", section: t("Light and alarm"), group: "light-and-alarm", label: t("Spotlight brightness"), kind: "range", value: 80, min: 1, max: 100, hint: "" },
   { key: "ir", section: t("Light and alarm"), group: "light-and-alarm", label: t("Automatic infrared light"), kind: "switch", value: true, hint: "" },
@@ -87,10 +87,10 @@ let exportsList: ExportRow[] = SITE ? [
 ];
 const auditLog: any[] = [];
 const log = (action: string, target = "", detail = "", user = current, ts = now(), ip = "10.0.10.24") => auditLog.unshift({ id: 1000 + auditLog.length, ts, user, ip, action, target, detail });
-const keyOf = (user: string, args: string) => t("Key owned by {user}. {args}", { user, args });
+const keyOf = (user: string, args: string) => t("Key owned by {user}. {args}", { user, args }).trim();
 const reasonOf = (id: number, reason: string) => t("Export {id}. Reason: {reason}", { id, reason });
-const SITE_LOG: any[] = [["login", "", "Passkey", "admin", 5200], ["live_view", "Serverraum", "", "technik", 6100], ["alarm", "Serverraum", t("Rule “{name}”", { name: t("Person outside working hours") }), "system", 8990], ["playback", "Serverraum", "", "bereitschaft", 8700], ["export_requested", "Serverraum", reasonOf(1, t("Unclear entry in the evening, ticket 4711")), "admin", 1400], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", '{"camera_id": 6}'), `KI:${AI_KEY}`, 900], ["user_created", "klima", t("Role user. Access ends in 2 days"), "admin", 90000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000]];
-(SITE ? SITE_LOG : [["login", "", "Passkey", "admin", 5200], ["live_view", "Hof", "", "wache", 6100], ["mcp_call", "ophanim_security_check", keyOf("admin", "{}"), `KI:${AI_KEY}`, 940], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", '{"camera_id": 4}'), `KI:${AI_KEY}`, 900], ["export_requested", "Hof", reasonOf(2, t("Damage at ramp 3, case 2291")), "leitung", 2400], ["playback", "Hof", "", "leitung", 2700], ["login_failed", "", t("second factor"), "praktikum", 7300], ["export_approved", "Tor Nord", t("Export {id} by {user}", { id: 1, user: "admin" }), "leitung", 87000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000]]).sort((a, b) => (b[4] as number) - (a[4] as number)).forEach(([a, t, d, u, s]) => log(a as string, t as string, d as string, u as string, now() - (s as number)));
+const SITE_LOG: any[] = [["login", "", "Passkey", "admin", 5200], ["live_view", "Serverraum", "", "technik", 6100], ["alarm", "Serverraum", t("Rule “{name}”", { name: t("Person outside working hours") }), "system", 8990], ["playback", "Serverraum", "", "bereitschaft", 8700], ["export_requested", "Serverraum", reasonOf(1, t("Unclear entry in the evening, ticket 4711")), "admin", 1400], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 6"), `KI:${AI_KEY}`, 900], ["user_created", "klima", t("Role user. Access ends in 2 days"), "admin", 90000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000]];
+(SITE ? SITE_LOG : [["login", "", "Passkey", "admin", 5200], ["live_view", "Hof", "", "wache", 6100], ["mcp_call", "ophanim_security_check", keyOf("admin", ""), `KI:${AI_KEY}`, 940], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 4"), `KI:${AI_KEY}`, 900], ["export_requested", "Hof", reasonOf(2, t("Damage at ramp 3, case 2291")), "leitung", 2400], ["playback", "Hof", "", "leitung", 2700], ["login_failed", "", t("Second factor"), "praktikum", 7300], ["export_approved", "Tor Nord", t("Export {id} by {user}", { id: 1, user: "admin" }), "leitung", 87000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000]]).sort((a, b) => (b[4] as number) - (a[4] as number)).forEach(([a, t, d, u, s]) => log(a as string, t as string, d as string, u as string, now() - (s as number)));
 
 // ---------------------------------------------------------------- Rechte
 
@@ -315,7 +315,7 @@ function findings() {
   if (!conf.key_saved) add("medium", t("secret.key has not been backed up separately yet. Without this file every backup is useless."), "system");
   if (conf.require_2fa !== "all") add("low", t("A second factor is only required for administrators."), "system");
   const no = users.filter((x) => x.enabled && !x.totp && !x.passkeys).map((x) => x.username);
-  if (no.length) add("medium", t("Without a second factor: {names}.", { names: no.join(", ") }), "users");
+  if (no.length) add("medium", plural(no.length, "{names} has no second factor.", "{names} have no second factor.", { names: no.join(", ") }), "users");
   if (users.filter((x) => x.role === "admin").length === 1) add("medium", t("There is only one administrator."), "users");
   for (const c of Object.values(full)) { if (c.record_audio) add("high", t("Sound is being recorded (in Germany, check § 201 StGB)."), c.name); if (Math.max(c.retention_hours, c.event_retention_hours) > 72) add("medium", t("Recordings are kept for more than 72 hours."), c.name); }
   return out.sort((a, b) => "high medium low".indexOf(a.severity) - "high medium low".indexOf(b.severity));

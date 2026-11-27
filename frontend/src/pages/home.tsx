@@ -7,7 +7,7 @@ import { t, plural } from "../i18n";
 import { Img } from "../media";
 import { Empty, Seg, useLoad } from "../ui";
 import { DayWheel, dayStartOf } from "../wheels";
-import { PlanView, type Plan } from "./plans";
+import { PLAN_COLORS, PlanView, type Plan } from "./plans";
 
 interface Overview {
   armed: boolean;
@@ -50,13 +50,16 @@ export function HomePage() {
       {rows.length > 0 && <div className="home">
         {showPlan ? <div className="home-ring">
           {plans!.length > 1 && <div className="row" style={{ justifyContent: "center" }}><div className="seg">{plans!.map((p, i) => <button key={p.id} aria-pressed={i === plan} onClick={() => setPlan(i)}>{p.name}</button>)}</div></div>}
-          <div className="planslot"><PlanView plan={plans![Math.min(plan, plans!.length - 1)]} cams={cams} hot={active} onPick={(id) => open(id)} /></div>
-          <div className="legend-row">
-            <span><i className="dot" style={{ "--c": "var(--beryl)" } as React.CSSProperties} />{t("running")}</span>
-            <span><i className="dot" style={{ "--c": "var(--ev-person)" } as React.CSSProperties} />{t("event in progress")}</span>
-            <span><i className="dot" style={{ "--c": "var(--red)" } as React.CSSProperties} />{t("offline")}</span>
-            {ov && <span><i className={`lamp ${ov.armed ? "ok" : ""}`} />{ov.armed ? t("System armed") : t("System disarmed")}</span>}
-          </div>
+          {/* Die Legende hängt direkt unter dem Plan, nicht unten an der Seite. */}
+          <div className="planslot"><div className="planfit">
+            <PlanView plan={plans![Math.min(plan, plans!.length - 1)]} cams={cams} hot={active} onPick={(id) => open(id)} />
+            <div className="legend-row">
+              <span><i className="dot" style={{ "--c": PLAN_COLORS.ok } as React.CSSProperties} />{t("running")}</span>
+              <span><i className="dot" style={{ "--c": PLAN_COLORS.event } as React.CSSProperties} />{t("event in progress")}</span>
+              <span><i className="dot" style={{ "--c": PLAN_COLORS.offline } as React.CSSProperties} />{t("offline")}</span>
+              {ov && <span><i className={`lamp ${ov.armed ? "ok" : ""}`} />{ov.armed ? t("System armed") : t("System disarmed")}</span>}
+            </div>
+          </div></div>
         </div> :         <div className="home-ring">
           <div className="row" style={{ justifyContent: "center" }}>
             <button className="btn quiet icon" aria-label={t("Previous day")} onClick={() => setDay(day + 1)}><ChevronLeft size={20} /></button>
@@ -66,8 +69,8 @@ export function HomePage() {
           <div className="wheelslot">
             <DayWheel cams={rows} data={tl} dayStart={start} now={now} onPick={(k, t) => open(k, t)}>
               <b className="num">{day === 0 ? fTime(now, false) : Object.values(tl).reduce((n, d) => n + d.events.length, 0)}</b>
-              <span className="muted">{day === 0 ? (active.length ? plural(active.length, "{n} event in progress", "{n} events in progress") : t("all quiet")) : t("Events")}</span>
-              {ov && <span className="armed"><i className={`lamp ${ov.armed ? "ok" : ""}`} />{ov.armed ? t("System armed") : t("System disarmed")}</span>}
+              <span className="muted">{day === 0 ? (active.length ? plural(active.length, "{n} event in progress", "{n} events in progress") : t("All quiet")) : t("Events")}</span>
+              {ov && day === 0 && <span className="armed"><i className={`lamp ${ov.armed ? "ok" : ""}`} />{ov.armed ? t("System armed") : t("System disarmed")}</span>}
             </DayWheel>
           </div>
           <div className="legend-row">

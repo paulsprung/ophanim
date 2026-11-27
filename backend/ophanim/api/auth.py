@@ -186,7 +186,7 @@ def login_code(body: MfaIn, request: Request, response: Response, db: Session = 
     mfa_user_daily.check(f"mfa:{user_id}")
     method = consume_second_factor(db, user, body.code)
     if not method:
-        audit.log(user.username, client_ip(request), "login_failed", detail=_("second factor"))
+        audit.log(user.username, client_ip(request), "login_failed", detail=_("Second factor"))
         raise HTTPException(401, _("The code is wrong or has already been used."))
     tickets.pop(body.ticket)
     create_session(db, request, response, user, f"password+{method}")

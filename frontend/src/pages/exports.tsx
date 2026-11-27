@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Download, Trash2 } from "lucide-react";
+import { Copy, Download, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { api, fBytes, fDateTime, fDuration, fromLocalInput, toLocalInput, type Camera, type ExportRow } from "../api";
 import { useApp, useMessages } from "../app";
@@ -35,8 +35,10 @@ export function ExportDialog({ cam, range, onRange, onClose }: { cam: Camera; ra
 }
 
 const STATUS: Record<string, [string, string]> = {
-  pending: [t("Awaiting approval"), "yellow"], queued: [t("Queued"), ""], running: [t("In progress"), "blue"], done: [t("Done"), ""], failed: [t("Failed"), "red"], rejected: [t("Rejected"), "red"],
+  pending: [t("Awaiting approval"), "yellow"], queued: [t("Queued"), ""], running: [t("In progress"), "blue"], done: [t("Done"), "green"], failed: [t("Failed"), "red"], rejected: [t("Rejected"), "red"],
 };
+
+const copySum = (sum: string) => navigator.clipboard.writeText(sum).then(() => toast(t("Checksum copied."))).catch(() => toast(t("Copying is not allowed here. Select the text by hand.")));
 
 export default function ExportsPage() {
   const { me } = useApp();
@@ -51,17 +53,17 @@ export default function ExportsPage() {
       <Section flush>
       {data && !data.length && <Empty title={t("No exports yet")}><p>{t("Open a camera in live view and choose Export clip in the “…” menu at the bottom.")}</p><Link className="btn" to="/live">{t("Go to live view")}</Link></Empty>}
       {!!data?.length && (
-        <div className="scroll-x"><table className="list">
+        <div className="scroll-x"><table className="list exports">
           <thead><tr><th>{t("Recording")}</th><th className="opt">{t("Requested")}</th><th>{t("Status")}</th><th /></tr></thead>
           <tbody>{data.map((e) => (
             <tr key={e.id}>
-              <td><b>{e.camera_name}</b><div className="num small">{fDateTime(e.start)}, {fDuration(e.end - e.start)}</div>{e.reason && <div className="muted small">{e.reason}</div>}</td>
-              <td className="opt small">{e.requested_by}<div className="muted num">{fDateTime(e.created_at)}</div></td>
-              <td><span className={`tag ${STATUS[e.status]?.[1]}`}>{STATUS[e.status]?.[0]}</span>{e.approved_by && <div className="small muted">{t("by {name}", { name: e.approved_by })}</div>}{e.error && <div className="small danger-text">{e.error}</div>}{e.sha256 && <div className="small muted" style={{ overflowWrap: "anywhere", maxWidth: 330 }} title={t("File checksum")}>SHA-256 {e.sha256}</div>}</td>
-              <td><div className="row" style={{ justifyContent: "flex-end" }}>
+              <td><b>{e.camera_name}</b><div className="num small"><span className="nowrap">{fDateTime(e.start)}</span>, <span className="nowrap">{fDuration(e.end - e.start)}</span></div>{e.reason && <div className="muted small">{e.reason}</div>}</td>
+              <td className="opt small">{e.requested_by}<div className="muted num nowrap">{fDateTime(e.created_at)}</div></td>
+              <td><span className={`tag ${STATUS[e.status]?.[1]}`}>{STATUS[e.status]?.[0]}</span>{e.approved_by && <div className="small muted">{t("by {name}", { name: e.approved_by })}</div>}{e.error && <div className="small danger-text">{e.error}</div>}{e.sha256 && <div className="small muted sha" title={`${t("File checksum")}: SHA-256 ${e.sha256}`}><span>SHA-256 {e.sha256.slice(0, 12)}…</span><button type="button" className="btn quiet icon" aria-label={t("Copy checksum")} title={t("Copy checksum")} onClick={() => copySum(e.sha256!)}><Copy size={14} /></button></div>}</td>
+              <td className="acts"><div className="row" style={{ justifyContent: "flex-end" }}>
                 {e.can_approve && <><button className="btn primary" disabled={busy} onClick={() => decide(e.id, true)}>{t("Approve")}</button><button className="btn" disabled={busy} onClick={() => decide(e.id, false)}>{t("Reject")}</button></>}
-                {e.status === "done" && (e.mine || me.role === "admin") && <DownloadLink className="btn" path={`/exports/${e.id}/file`}><Download size={17} />{fBytes(e.size)}</DownloadLink>}
-                {(e.mine || me.role === "admin") && e.status !== "running" && <button className="btn quiet icon" aria-label={t("Delete export")} onClick={async () => (await ask(t("Delete export?"), t("This deletes the file from the server. The recording itself is kept until its retention period ends."), t("Delete export"))) && run(async () => { await api(`/exports/${e.id}`, "DELETE"); reload(); })}><Trash2 size={17} /></button>}
+                {e.status === "done" && (e.mine || me.role === "admin") && <DownloadLink className="btn" path={`/exports/${e.id}/file`}><Download size={17} />{t("Download ({size})", { size: fBytes(e.size) })}</DownloadLink>}
+                {(e.mine || me.role === "admin") && e.status !== "running" && <button className="btn quiet icon" aria-label={t("Delete export")} title={t("Delete export")} onClick={async () => (await ask(t("Delete export?"), t("This deletes the file from the server. The recording itself is kept until its retention period ends."), t("Delete export"))) && run(async () => { await api(`/exports/${e.id}`, "DELETE"); reload(); })}><Trash2 size={17} /></button>}
               </div></td>
             </tr>))}</tbody>
         </table></div>

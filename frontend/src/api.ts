@@ -126,7 +126,14 @@ export const getTz = () => tz;
 const fmt = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale(), { timeZone: tz, ...o });
 export const fTime = (t: number, sec = true) => fmt({ hour: "2-digit", minute: "2-digit", ...(sec ? { second: "2-digit" } : {}) }).format(t * 1000);
 export const fDate = (t: number) => fmt({ weekday: "short", day: "2-digit", month: "2-digit", year: "numeric" }).format(t * 1000);
-export const fDateTime = (t: number) => fmt({ day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }).format(t * 1000);
+/** Datum und Uhrzeit. seconds: false für Angaben wie "zuletzt angemeldet", Sekunden nur dort, wo es darauf ankommt (Protokoll). */
+export const fDateTime = (t: number, o: { seconds?: boolean } = {}) => fmt({ day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", ...(o.seconds === false ? {} : { second: "2-digit" }) }).format(t * 1000);
+/** Kurzes Datum ohne Jahr und Wochentag: 26/11 bzw. 26.11. */
+export const fShortDate = (t: number) => fmt({ day: "2-digit", month: "2-digit" }).format(t * 1000);
+/** Datum ohne Wochentag: 26/11/2026 bzw. 26.11.2026. */
+export const fDay = (t: number) => fmt({ day: "2-digit", month: "2-digit", year: "numeric" }).format(t * 1000);
+/** Kurzer Wochentag ohne Punkt: Mon bzw. Mo. */
+export const fWeekday = (t: number) => fmt({ weekday: "short" }).format(t * 1000).replace(/\.$/, "");
 const de = (n: number, d: number) => n.toLocaleString(locale(), { maximumFractionDigits: d });
 export const fBytes = (b: number) => b > 1e12 ? `${de(b / 1e12, 2)} TB` : b > 1e9 ? `${de(b / 1e9, b > 1e11 ? 0 : 1)} GB` : b > 1e6 ? `${de(b / 1e6, 0)} MB` : `${Math.ceil(b / 1e3)} kB`;
 export function fDuration(s: number) {

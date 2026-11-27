@@ -176,7 +176,7 @@ function Setup({ onDone }: { onDone: () => Promise<void> }) {
         </form>
       ) : (
         <form onSubmit={(e) => { e.preventDefault(); create(); }}>
-          <div><h1>{t("Your account")}</h1><p className="muted">{t("The first account has all permissions.")}</p></div>
+          <div><h1>{t("Create the administrator account")}</h1><p className="muted">{t("The first account has all permissions.")}</p></div>
           {err && <div className="note bad" role="alert">{err}</div>}
           <div className="cols" style={{ gridTemplateColumns: "1fr 1fr", gap: 12 }}><Field label={t("Your name")}><input {...bind("display_name")} autoComplete="name" autoFocus maxLength={120} /></Field><Field label={t("Username")}><input {...bind("username")} required autoCapitalize="none" spellCheck={false} autoComplete="username" pattern="[A-Za-z0-9._@\-]{2,64}" title={t("Letters without accents, digits and . _ @ -")} /></Field></div>
           <Field label={t("Password")}><PasswordInput id="su-pw" autoComplete="new-password" readOnly={DEMO} value={f.password} onChange={(password) => set({ ...f, password })} onFocusChange={setShut} /></Field>
@@ -228,7 +228,7 @@ export function Enroll({ me, reload }: { me: Me; reload: () => Promise<void> }) 
   return (
     <Frame foot={foot} at="pick" dir={dir} locked={open} busy={busy} jolt={jolt}>
       {steps}
-      <div><h1>{t("Second factor")}</h1></div>
+      <div><h1>{t("How do you want to confirm sign-ins?")}</h1></div>
       <div className="choice">
         {(DEMO || me.passkeys_possible !== false) && <button disabled={busy || (!DEMO && !browserSupportsWebAuthn())} onClick={() => run(async () => { setCodes((await createPasskey(t("First passkey"))) ?? []); setDir("next"); })}><KeyRound size={22} /><span><b>Passkey</b><small>{t("Fingerprint, face or security key.")}</small></span></button>}
         <button disabled={busy} onClick={() => run(async () => { setTotp(await api("/auth/totp/begin", "POST")); setDir("next"); })}><Smartphone size={22} /><span><b>{t("Authenticator app")}</b><small>{t("Six-digit code from your phone.")}</small></span></button>

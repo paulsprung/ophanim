@@ -147,10 +147,13 @@ export function DayWheel({ cams, data, dayStart, now, onPick, children }: DayWhe
                 const top = list.reduce((a, b) => (rank(b.label) < rank(a.label) ? b : a));
                 const [x, y] = pt(rad, ang(list[0].start));
                 const many = list.length > 1 && dotR >= 7;
+                const show = () => setTip({ x: ((x + 345) / 690) * 100, y: ((y + 345) / 690) * 100, cam: c.name, list, top });
                 return (
-                  <g key={list[0].id} className="eye" transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} onClick={() => onPick(c.id, list[0].start)} onPointerLeave={() => setTip(null)}
-                    onPointerEnter={() => setTip({ x: ((x + 345) / 690) * 100, y: ((y + 345) / 690) * 100, cam: c.name, list, top })}>
+                  <g key={list[0].id} className="eye" transform={`translate(${x.toFixed(1)} ${y.toFixed(1)})`} onClick={() => onPick(c.id, list[0].start)} onPointerLeave={() => setTip(null)} onPointerEnter={show}
+                    tabIndex={0} role="button" aria-label={`${c.name}, ${summary(list)}, ${fTime(list[0].start)}`} onFocus={show} onBlur={() => setTip(null)}
+                    onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onPick(c.id, list[0].start); } }}>
                     <circle r={Math.max(11, dotR + 5)} fill="transparent" />
+                    <circle className="ring" r={dotR + 4.5} />
                     <circle r={dotR + 2} fill="var(--panel)" /><circle r={dotR} fill={evColor(top.label)} />
                     {many ? <text fontSize={dotR * 1.15} fontWeight="700" textAnchor="middle" dominantBaseline="central" fill="var(--panel)" style={{ fill: "var(--panel)" }}>{list.length > 9 ? "9+" : list.length}</text> : <circle r={dotR * 0.38} fill="var(--panel)" />}
                   </g>
@@ -162,12 +165,19 @@ export function DayWheel({ cams, data, dayStart, now, onPick, children }: DayWhe
         {now < dayStart + 86400 && (() => { const a = ang(now), [x1, y1] = pt(Math.max(inner, R - gap * shown.length) - 12, a), [x2, y2] = pt(R + 8, a); return <g><line x1={x1} y1={y1} x2={x2} y2={y2} stroke="var(--beryl)" strokeWidth="2.5" strokeLinecap="round" /><circle cx={x2} cy={y2} r="5" fill="var(--beryl)" /></g>; })()}
       </svg>
       <div className="wheel-mid">{children}</div>
-      {tip && (
-        <div className="tip" style={{ left: `${Math.min(84, Math.max(16, tip.x))}%`, top: `${tip.y}%` }}>
-          {tip.top.label !== "bookmark" && tip.top.label !== "offline" && <Img path={`/events/${tip.top.id}/snapshot.jpg`} alt="" />}
-          <div><b>{summary(tip.list)}</b>, {tip.cam}<br /><span className="muted num">{tip.list.length > 1 && fTime(tip.list[tip.list.length - 1].start) !== fTime(tip.list[0].start) ? t("{from} to {to}", { from: fTime(tip.list[0].start), to: fTime(tip.list[tip.list.length - 1].start) }) : fTime(tip.list[0].start)}</span></div>
-        </div>
-      )}
+      {tip && (() => {
+        // Der Hinweis zeigt vom Kreis weg nach außen, damit er die Mitte nicht verdeckt.
+        const dx = tip.x - 50, dy = tip.y - 50, side = Math.abs(dx) > Math.abs(dy) * 1.2;
+        const style: React.CSSProperties = side
+          ? { left: `${tip.x}%`, top: `${Math.min(80, Math.max(20, tip.y))}%`, transform: dx < 0 ? "translate(calc(-100% - 14px), -50%)" : "translate(14px, -50%)" }
+          : { left: `${Math.min(84, Math.max(16, tip.x))}%`, top: `${tip.y}%`, transform: dy < 0 ? "translate(-50%, calc(-100% - 14px))" : "translate(-50%, 14px)" };
+        return (
+          <div className="tip" style={style}>
+            {tip.top.label !== "bookmark" && tip.top.label !== "offline" && <Img path={`/events/${tip.top.id}/snapshot.jpg`} alt="" />}
+            <div><b>{tip.cam}</b><span>{summary(tip.list)}</span><span className="muted num">{tip.list.length > 1 && fTime(tip.list[tip.list.length - 1].start) !== fTime(tip.list[0].start) ? t("{from} to {to}", { from: fTime(tip.list[0].start), to: fTime(tip.list[tip.list.length - 1].start) }) : fTime(tip.list[0].start)}</span></div>
+          </div>
+        );
+      })()}
     </div>
   );
 }

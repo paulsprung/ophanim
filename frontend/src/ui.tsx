@@ -1,4 +1,4 @@
-import { Eye, EyeOff, X } from "lucide-react";
+import { Eye, EyeOff, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, type Sched } from "./api";
 import { NumInput, TimeInput } from "./fields";
@@ -52,10 +52,10 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
   );
 }
 
-type Ask = { title: string; text: string; ok: string; resolve: (v: boolean) => void };
+type Ask = { title: string; text: string; ok: string; tone: "danger" | "primary"; resolve: (v: boolean) => void };
 let openAsk: (a: Ask) => void = () => {};
-/** Rückfrage vor nicht umkehrbaren Aktionen. */
-export const ask = (title: string, text: string, ok: string) => new Promise<boolean>((resolve) => openAsk({ title, text, ok, resolve }));
+/** Rückfrage vor nicht umkehrbaren Aktionen. tone="primary", wenn nichts verloren geht (zum Beispiel ein Update). */
+export const ask = (title: string, text: string, ok: string, tone: "danger" | "primary" = "danger") => new Promise<boolean>((resolve) => openAsk({ title, text, ok, tone, resolve }));
 
 export function AskHost() {
   const [a, set] = useState<Ask | null>(null);
@@ -67,7 +67,7 @@ export function AskHost() {
       <p>{a.text}</p>
       <div className="dlg-foot">
         <button className="btn" onClick={() => done(false)}>{t("Cancel")}</button>
-        <button className="btn danger" onClick={() => done(true)}>{a.ok}</button>
+        <button className={`btn ${a.tone}`} onClick={() => done(true)}>{a.ok}</button>
       </div>
     </Dialog>
   );
@@ -156,31 +156,32 @@ export function Check({ checked, onChange, label, hint, disabled }: { checked: b
   );
 }
 
-export function Range({ value, min, max, step = 1, onCommit, unit = "", live }: { value: number; min: number; max: number; step?: number; onCommit: (v: number) => void; unit?: string; live?: boolean }) {
+/** Schieberegler mit Wert daneben. label: Name für Bildschirmleser, wenn keine sichtbare Beschriftung das Feld umschließt. */
+export function Range({ value, min, max, step = 1, onCommit, unit = "", live, label }: { value: number; min: number; max: number; step?: number; onCommit: (v: number) => void; unit?: string; live?: boolean; label?: string }) {
   const [v, set] = useState(value);
   useEffect(() => set(value), [value]);
   return (
     <div className="rangewrap">
-      <input type="range" min={min} max={max} step={step} value={v} onChange={(e) => { set(+e.target.value); if (live) onCommit(+e.target.value); }} onPointerUp={() => v !== value && onCommit(v)} onKeyUp={() => v !== value && onCommit(v)} />
+      <input type="range" aria-label={label} aria-valuetext={unit ? `${v}${unit}` : undefined} min={min} max={max} step={step} value={v} onChange={(e) => { set(+e.target.value); if (live) onCommit(+e.target.value); }} onPointerUp={() => v !== value && onCommit(v)} onKeyUp={() => v !== value && onCommit(v)} />
       <span className="num">{v}{unit}</span>
     </div>
   );
 }
 
-export function Seg<T extends string | number>({ value, options, onChange, label }: { value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; label: string }) {
+export function Seg<T extends string | number>({ value, options, onChange, label, className }: { value: T; options: { value: T; label: ReactNode }[]; onChange: (v: T) => void; label: string; className?: string }) {
   return (
-    <div className="seg" role="group" aria-label={label}>
+    <div className={className ? `seg ${className}` : "seg"} role="group" aria-label={label}>
       {options.map((o) => <button key={String(o.value)} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value)}>{o.label}</button>)}
     </div>
   );
 }
 
 const DAYS = [t("Mon"), t("Tue"), t("Wed"), t("Thu"), t("Fri"), t("Sat"), t("Sun")];
-export function ScheduleEdit({ value, onChange, empty }: { value: Sched[]; onChange: (v: Sched[]) => void; empty: string }) {
+export function ScheduleEdit({ value, onChange, empty }: { value: Sched[]; onChange: (v: Sched[]) => void; empty?: string }) {
   const patch = (i: number, p: Partial<Sched>) => onChange(value.map((s, j) => (i === j ? { ...s, ...p } : s)));
   return (
     <div className="stack tight">
-      {!value.length && <span className="muted small">{empty}</span>}
+      {!value.length && empty && <span className="muted small">{empty}</span>}
       {value.map((s, i) => (
         <div className="row" key={i}>
           <div className="days">
@@ -194,7 +195,7 @@ export function ScheduleEdit({ value, onChange, empty }: { value: Sched[]; onCha
           <button type="button" className="btn quiet icon" aria-label={t("Remove time range")} onClick={() => onChange(value.filter((_, j) => j !== i))}><X size={17} /></button>
         </div>
       ))}
-      <div><button type="button" className="btn" onClick={() => onChange([...value, { days: [0, 1, 2, 3, 4], start: "18:00", end: "06:00" }])}>{t("Add time range")}</button></div>
+      <div><button type="button" className="btn" onClick={() => onChange([...value, { days: [0, 1, 2, 3, 4], start: "18:00", end: "06:00" }])}><Plus size={17} aria-hidden />{t("Add time range")}</button></div>
     </div>
   );
 }

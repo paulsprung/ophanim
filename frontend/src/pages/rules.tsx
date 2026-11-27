@@ -1,11 +1,11 @@
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, labelName, LABELS, type Ev, type Sched, type UserRow } from "../api";
+import { api, fWeekday, labelName, LABELS, type Ev, type Sched, type UserRow } from "../api";
 import { useApp } from "../app";
 import { Hit } from "./events";
 import { ask, Chips, Dialog, Empty, NumberUnit, Row, ScheduleEdit, Section, toast, useBusy, useLoad } from "../ui";
 import { NumInput } from "../fields";
-import { plural, t } from "../i18n";
+import { locale, plural, t } from "../i18n";
 
 interface Rule { id: number; name: string; enabled: boolean; camera_ids: number[]; labels: string[]; zone: string; schedule: Sched[]; only_armed: boolean; cooldown: number; user_ids: number[]; actions: Record<string, any> }
 const blank: Rule = { id: 0, name: "", enabled: true, camera_ids: [], labels: ["person"], zone: "", schedule: [], only_armed: true, cooldown: 60, user_ids: [], actions: { push: true } };
@@ -44,6 +44,7 @@ function RuleDialog({ r, users, onClose, onSaved }: { r: Rule; users: UserRow[];
     const timer = setTimeout(() => { const { id, ...b } = f; api("/rules/preview", "POST", { ...b, name: b.name || "Vorschau" }).then(setPre).catch(() => setPre(null)); }, 350);
     return () => clearTimeout(timer);
   }, [key]);
+  const now = Date.now() / 1000;
   const ACTS = ["push", "email", "webhook", "lock", "siren", "spotlight"] as const;
   const ACT_LABEL: Record<string, string> = { push: t("Push"), email: t("Email with image"), webhook: t("Webhook"), lock: t("Keep event"), siren: t("Siren"), spotlight: t("Spotlight") };
   return (
@@ -63,15 +64,18 @@ function RuleDialog({ r, users, onClose, onSaved }: { r: Rule; users: UserRow[];
           <Row as="div" wide label={t("Schedule")}><ScheduleEdit value={f.schedule} onChange={(v) => set({ ...f, schedule: v })} empty={t("Without a schedule, the rule always applies.")} /></Row>
         </div>
         {pre && <div className="subbox"><div className="row between"><b>{pre.count === 0 ? t("Would not have triggered in the last 7 days") : plural(pre.count, "Would have triggered once in the last 7 days", "Would have triggered {n} times in the last 7 days")}</b>{pre.count > 70 && <span className="tag yellow">{t("very often")}</span>}</div>
-          {pre.count > 0 && <div className="bars" role="img" aria-label={t("Triggers per day: {list}", { list: pre.per_day.join(", ") })}>{pre.per_day.map((n, i) => <i key={i} title={`${n}`} style={{ height: `${(n / Math.max(...pre.per_day, 1)) * 100}%` }} />)}</div>}
-          {!!pre.recent.length && <div className="hits" style={{ gridTemplateColumns: "repeat(auto-fill, minmax(110px, 1fr))" }}>{pre.recent.slice(0, 5).map((e) => <Hit key={e.id} e={e} date onClick={() => {}} />)}</div>}</div>}
+          {pre.count > 0 && <div className="barwrap">
+            <div className="bars" role="img" aria-label={t("Triggers per day: {list}", { list: pre.per_day.join(", ") })}>{pre.per_day.map((n, i) => <i key={i} title={`${fWeekday(now - (6 - i) * 86400)}: ${n.toLocaleString(locale())}`} style={{ height: `${(n / Math.max(...pre.per_day, 1)) * 100}%` }} />)}</div>
+            <div className="bar-days" aria-hidden="true">{pre.per_day.map((_, i) => <span key={i}>{fWeekday(now - (6 - i) * 86400)}</span>)}</div>
+          </div>}
+          {!!pre.recent.length && <div className="hits rule-hits">{pre.recent.slice(0, 5).map((e) => <Hit key={e.id} e={e} date onClick={() => {}} />)}</div>}</div>}
         <h3 className="dlg-group">{t("Then")}</h3>
         <div className="settings">
           <Row as="div" wide label={t("Actions")}><Chips label={t("Actions")} value={ACTS.filter((k) => f.actions[k])} options={ACTS.map((k) => ({ value: k, label: ACT_LABEL[k] }))}
             onChange={(v) => set({ ...f, actions: { ...f.actions, ...Object.fromEntries(ACTS.map((k) => [k, v.includes(k)])) } })} /></Row>
           {f.actions.siren && <Row label={t("Siren")}><NumberUnit label={t("Siren")} unit={t("seconds")} min={5} max={120} value={f.actions.siren_seconds ?? 10} onChange={(v) => act("siren_seconds", v)} /></Row>}
           {f.actions.spotlight && <Row label={t("Spotlight")}><NumberUnit label={t("Spotlight")} unit={t("seconds")} min={5} max={600} value={f.actions.spotlight_seconds ?? 60} onChange={(v) => act("spotlight_seconds", v)} /></Row>}
-          <Row label={t("Move to position")} hint={t("Leave empty to stay in place.")}><span className="unit"><NumInput label={t("Position")} optional min={0} max={63} value={f.actions.preset} onChange={(v) => act("preset", v ?? undefined)} /><span>{t("Number")}</span></span></Row>
+          <Row label={t("Move to position")} hint={t("Preset 0–63. Leave empty to stay in place.")}><span className="unit bare"><NumInput label={t("Position")} optional min={0} max={63} value={f.actions.preset} onChange={(v) => act("preset", v ?? undefined)} /></span></Row>
           {people && <Row as="div" wide label={t("Recipients")} hint={t("Only users who can view the camera live receive the message.")}><Chips label={t("Recipients")} value={f.user_ids} options={users.map((u) => ({ value: u.id, label: u.display_name || u.username }))} onChange={(v) => set({ ...f, user_ids: v })} /></Row>}
         </div>
         <div className="dlg-foot">

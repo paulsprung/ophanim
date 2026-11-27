@@ -1,7 +1,7 @@
-import { Plus } from "lucide-react";
+import { ChevronLeft, Plus, VideoOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { api, fBytes, fDateTime, fDuration, fromLocalInput, labelName, toLocalInput, type CameraFull, type Group, type Zone } from "../api";
+import { api, fBytes, fDuration, fTime, fromLocalInput, labelName, toLocalInput, type CameraFull, type Group, type Zone } from "../api";
 import { useApp } from "../app";
 import { t } from "../i18n";
 import { Img } from "../media";
@@ -31,7 +31,7 @@ function List() {
       <div className="cards">
         {mine.map((c) => (
           <Link key={c.id} className="card" to={`${c.id}`}>
-            <div className="pic">{c.status.online && <Img path={`/cameras/${c.id}/snapshot.jpg`} alt="" />}</div>
+            <div className="pic">{c.status.online ? <Img path={`/cameras/${c.id}/snapshot.jpg`} alt="" /> : <span className="noimg"><VideoOff size={28} strokeWidth={1.7} aria-hidden />{t("No image")}</span>}</div>
             <div className="txt">
               <b>{c.name}</b>
               <span className="muted small">{c.info.model || t("RTSP camera")}{c.location && `, ${c.location}`}</span>
@@ -64,7 +64,8 @@ function GroupDialog({ g, onClose }: { g: Group; onClose: () => void }) {
         <Field label={t("Description")}><input className="input" maxLength={300} value={f.description} onChange={(e) => set({ ...f, description: e.target.value })} /></Field>
         <div className="field"><span>{t("Cameras")}</span><Chips label={t("Cameras")} value={f.camera_ids} options={cams.map((c) => ({ value: c.id, label: c.name }))} onChange={(v) => set({ ...f, camera_ids: v })} /></div>
         <div className="dlg-foot">
-          {!!g.id && <button type="button" className="btn danger" onClick={async () => (await ask(t("Delete group?"), t("All access to “{name}” is removed. The cameras are not affected.", { name: g.name }), t("Delete group"))) && run(async () => { await api(`/groups/${g.id}`, "DELETE"); await reloadCams(); onClose(); })}>{t("Delete")}</button>}
+          {!!g.id && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={async () => (await ask(t("Delete group?"), t("All access to “{name}” is removed. The cameras are not affected.", { name: g.name }), t("Delete group"))) && run(async () => { await api(`/groups/${g.id}`, "DELETE"); await reloadCams(); onClose(); })}>{t("Delete")}</button>}
+          <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
           <button className="btn primary" disabled={busy}>{t("Save group")}</button>
         </div>
       </form>
@@ -107,15 +108,21 @@ function Create() {
   const { data: groups } = useLoad<Group[]>("/groups");
   const [c, set] = useState<Conn>({ kind: "reolink", host: "", username: "admin", password: "", channel: 0, transport: "rtsp", main_url: "", sub_url: "" });
   const [info, setInfo] = useState<any>(null);
+  const [fail, setFail] = useState("");
   const [name, setName] = useState(""), [location, setLocation] = useState(""), [gids, setGids] = useState<number[]>([]);
   const [busy, run] = useBusy();
   return (
     <div className="page-in narrow">
-      <div className="page-head"><div><h1>{t("Add camera")}</h1><div className="page-sub"><Link to="/admin/cameras">{t("Cameras")}</Link></div></div></div>
-      <form onSubmit={(e) => { e.preventDefault(); run(async () => { setInfo(null); const r = await api("/cameras/test", "POST", c); setInfo(r); if (!name && r.name) setName(r.name); }); }}>
-        <Section title={t("Connection")} action={<Seg<Conn["kind"]> label={t("Camera type")} value={c.kind} options={[{ value: "reolink", label: "Reolink" }, { value: "rtsp", label: t("Other (RTSP)") }]} onChange={(k) => { set({ ...c, kind: k }); setInfo(null); }} />}>
-          <ConnRows c={c} set={(v) => { set(v); setInfo(null); }} />
+      <div className="page-head"><div><BackLink /><h1>{t("Add camera")}</h1></div></div>
+      <form onSubmit={(e) => { e.preventDefault(); run(async () => {
+        setInfo(null); setFail("");
+        // Ein Fehlschlag steht wie der Erfolg unter den Feldern, nicht nur kurz als Meldung.
+        try { const r = await api("/cameras/test", "POST", c); setInfo(r); if (!name && r.name) setName(r.name); } catch (err) { setFail(err instanceof Error ? err.message : String(err)); }
+      }); }}>
+        <Section title={t("Connection")} action={<Seg<Conn["kind"]> label={t("Camera type")} value={c.kind} options={[{ value: "reolink", label: "Reolink" }, { value: "rtsp", label: t("Other (RTSP)") }]} onChange={(k) => { set({ ...c, kind: k }); setInfo(null); setFail(""); }} />}>
+          <ConnRows c={c} set={(v) => { set(v); setInfo(null); setFail(""); }} />
           {info && <div className="note">{connectedText(info)}</div>}
+          {fail && <div className="note bad" role="alert">{fail}</div>}
           <div className="row end"><button className={`btn ${info ? "" : "primary"}`} disabled={busy}>{busy && !info ? t("Connecting") : t("Test connection")}</button></div>
         </Section>
       </form>
@@ -140,6 +147,11 @@ function Create() {
   );
 }
 
+/** Leiser Weg zurück zur Kameraliste, über dem Seitentitel. */
+function BackLink() {
+  return <Link className="backlink" to="/admin/cameras"><ChevronLeft size={16} aria-hidden />{t("Cameras")}</Link>;
+}
+
 // ---------------------------------------------------------------- Einzelne Kamera
 
 const TABS = [["general", t("General")], ["record", t("Recording")], ["detect", t("Detection")], ["device", t("Camera settings")], ["sd", t("SD card")]] as const;
@@ -158,7 +170,7 @@ function Detail() {
   return (
     <div className="page-in narrow">
       <div className="page-head">
-        <div><h1>{cam.name}</h1><div className="page-sub"><span className={`lamp ${lamp(cam)}`} />{stateText(cam)}<span className="muted">{[cam.info.model, cam.host].filter(Boolean).join(", ")}</span></div></div>
+        <div><BackLink /><h1>{cam.name}</h1><div className="page-sub"><span className={`lamp ${lamp(cam)}`} />{stateText(cam)}{(cam.info.model || cam.host) && <span className="muted">{[cam.info.model, cam.host].filter(Boolean).join(", ")}</span>}</div></div>
         <Link className="btn" to={`/live?k=${cam.id}`}>{t("Open live view")}</Link>
       </div>
       {cam.enabled && !cam.status.online && (cam.status.link?.error || cam.status.recorders[0]?.error) && <div className="note bad">{cam.status.link?.error || cam.status.recorders[0]?.error}</div>}
@@ -214,8 +226,8 @@ function General({ cam, reload }: { cam: CameraFull; reload: () => Promise<void>
       {(cam.kind === "reolink" || admin) && (
         <Section title={t("Maintenance")} tone={admin ? "danger" : undefined}>
           <div className="settings">
-            {cam.kind === "reolink" && <Row as="div" label={t("Restart")} hint={t("No image or recording for about a minute.")}><button type="button" className="btn" onClick={async () => (await ask(t("Restart camera?"), t("No image or recording for about a minute."), t("Restart"))) && run(async () => { await api(`/cameras/${cam.id}/action`, "POST", { action: "reboot" }); toast(t("The camera is restarting.")); })}>{t("Restart")}</button></Row>}
-            {admin && <Row as="div" label={t("Remove camera")} hint={t("Also deletes all recordings and events from this camera.")}><button type="button" className="btn danger" onClick={async () => (await ask(t("Remove camera?"), t("“{name}” and all its recordings and events will be permanently deleted, including kept events.", { name: cam.name }), t("Delete camera and recordings"))) && run(async () => { await api(`/cameras/${cam.id}`, "DELETE"); await reloadCams(); nav("/admin/cameras"); })}>{t("Remove")}</button></Row>}
+            {cam.kind === "reolink" && <Row as="div" label={t("Restart camera")} hint={t("No image or recording for about a minute.")}><button type="button" className="btn" onClick={async () => (await ask(t("Restart camera?"), t("No image or recording for about a minute."), t("Restart"), "primary")) && run(async () => { await api(`/cameras/${cam.id}/action`, "POST", { action: "reboot" }); toast(t("The camera is restarting.")); })}>{t("Restart")}</button></Row>}
+            {admin && <Row as="div" label={t("Remove camera")} hint={t("Also deletes all recordings and events from this camera.")}><button type="button" className="btn danger" onClick={async () => (await ask(t("Remove camera?"), t("“{name}” and all its recordings and events will be permanently deleted, including kept events.", { name: cam.name }), t("Delete camera and recordings"))) && run(async () => { await api(`/cameras/${cam.id}`, "DELETE"); await reloadCams(); nav("/admin/cameras"); })}>{t("Delete…")}</button></Row>}
           </div>
         </Section>
       )}
@@ -247,7 +259,7 @@ function Recording({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
       <Section title={t("Recording")}>
         <div className="settings">
           <Row as="div" label={t("Mode")}><Seg<CameraFull["record_mode"]> label={t("Recording mode")} value={f.record_mode} options={[{ value: "continuous", label: t("Continuous") }, { value: "events", label: t("Events") }, { value: "off", label: t("Off") }]} onChange={(v) => set({ ...f, record_mode: v })} /></Row>
-          {on && <Row as="div" wide label={t("Schedule")}><ScheduleEdit value={f.record_schedule} onChange={(v) => set({ ...f, record_schedule: v })} empty={t("Without a schedule, the camera always records.")} /></Row>}
+          {on && <Row as="div" wide label={t("Schedule")} hint={f.record_schedule.length ? undefined : t("Without a schedule, the camera always records.")}><ScheduleEdit value={f.record_schedule} onChange={(v) => set({ ...f, record_schedule: v })} /></Row>}
         </div>
       </Section>
       {on && (
@@ -291,8 +303,8 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
             <Chips label={t("Triggers")} value={triggers} options={TRIGGERS.map((l) => ({ value: l, label: l === "motion" ? t("Any motion") : labelName(l), color: `var(--ev-${l})` }))}
               onChange={(v) => set({ ...f, detect_labels: v.filter((x) => x !== "motion"), detect_motion_events: v.includes("motion") })} />
           </Row>
-          {f.detect_server && <Row as="div" label={t("Minimum confidence")} hint={t("Higher means fewer false alarms.")}><Range value={Math.round(f.detect_threshold * 100)} min={20} max={95} unit=" %" onCommit={(v) => set({ ...f, detect_threshold: v / 100 })} /></Row>}
-          {f.detect_server && <Row as="div" label={t("Motion sensitivity")}><Range value={f.motion_sensitivity} min={1} max={100} onCommit={(v) => set({ ...f, motion_sensitivity: v })} /></Row>}
+          {f.detect_server && <Row as="div" label={t("Minimum confidence")} hint={t("Higher means fewer false alarms.")}><Range label={t("Minimum confidence")} value={Math.round(f.detect_threshold * 100)} min={20} max={95} unit=" %" onCommit={(v) => set({ ...f, detect_threshold: v / 100 })} /></Row>}
+          {f.detect_server && <Row as="div" label={t("Motion sensitivity")}><Range label={t("Motion sensitivity")} value={f.motion_sensitivity} min={1} max={100} onCommit={(v) => set({ ...f, motion_sensitivity: v })} /></Row>}
         </div>
       </Section>
       {f.detect_server && <Section title={t("Zones")} about={t("Without zones, the whole image counts. On PTZ cameras, zones apply only in the home position.")}><ZoneEditor cam={cam} zones={f.zones} onChange={(zones) => set({ ...f, zones })} /></Section>}
@@ -328,18 +340,19 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
         <div className="zone-row" key={i} style={{ "--c": col(z) } as React.CSSProperties}>
           <input className="input" aria-label={t("Zone name")} value={z.name} onChange={(e) => patch(i, { name: e.target.value })} />
           <Select label={t("Zone type")} value={z.mode} onChange={(v) => patch(i, { mode: v as Zone["mode"] })} options={[{ value: "include", label: t("Watch") }, { value: "ignore", label: t("Ignore") }]} />
-          {z.mode === "include" ? <>
+          {/* Zweite Zeile: was die Zone erkennt und wie lange jemand verweilen muss. So bleibt die erste Zeile auch auf Deutsch und bei 1100 px heil. */}
+          {z.mode === "include" && <div className="zone-more">
             <Chips label={t("Detects")} value={z.labels.length ? z.labels : ["person", "vehicle", "animal"]} options={["person", "vehicle", "animal"].map((l) => ({ value: l, label: labelName(l) }))} onChange={(v) => patch(i, { labels: v.length === 3 ? [] : v })} />
-            <span className="unit"><NumInput label={t("Dwell time")} min={0} max={600} value={z.dwell} onChange={(v) => v !== null && patch(i, { dwell: v })} /><span>{t("seconds")}</span></span>
-          </> : <span />}
-          <button type="button" className="btn quiet" onClick={() => onChange(zones.filter((_, j) => j !== i))}>{t("Remove")}</button>
+            <span className="unit zone-dwell"><span aria-hidden>{t("Dwell time")}</span><NumInput label={t("Dwell time")} min={0} max={600} value={z.dwell} onChange={(v) => v !== null && patch(i, { dwell: v })} /><span>{t("seconds")}</span></span>
+          </div>}
+          <button type="button" className="btn quiet zone-del" onClick={() => onChange(zones.filter((_, j) => j !== i))}>{t("Remove")}</button>
         </div>
       ))}</div>}
     </div>
   );
 }
 
-interface Ctl { key: string; section: string; group?: string; label: string; kind: "switch" | "range" | "select"; value: any; hint: string; min?: number; max?: number; options?: { value: any; label: string }[] }
+interface Ctl { key: string; section: string; group?: string; label: string; kind: "switch" | "range" | "select"; value: any; hint: string; min?: number; max?: number; unit?: string; options?: { value: any; label: string }[] }
 
 function Device({ cam }: { cam: CameraFull }) {
   const { data, error, set, reload } = useLoad<Ctl[]>(`/cameras/${cam.id}/controls`);
@@ -368,7 +381,7 @@ function Device({ cam }: { cam: CameraFull }) {
           <div className="settings">{data.filter((c) => c.section === s).map((c) => (
             <Row as="div" key={c.key} label={c.label} hint={c.hint || undefined}>
               {c.kind === "switch" ? <input type="checkbox" className="switch" role="switch" aria-label={c.label} checked={!!c.value} disabled={busy === c.key} onChange={(e) => change(c.key, e.target.checked)} />
-                : c.kind === "range" ? <Range value={c.value ?? c.min!} min={c.min!} max={c.max!} onCommit={(v) => change(c.key, v)} />
+                : c.kind === "range" ? <Range label={c.label} value={c.value ?? c.min!} min={c.min!} max={c.max!} unit={c.unit} onCommit={(v) => change(c.key, v)} />
                 : <Select label={c.label} disabled={busy === c.key} value={String(c.value)} onChange={(v) => { const o = c.options!.find((x) => String(x.value) === v); o && change(c.key, o.value); }} options={[...(c.options!.some((o) => o.value === c.value) ? [] : [{ value: String(c.value), label: String(c.value) }]), ...c.options!.map((o) => ({ value: String(o.value), label: String(o.label) }))]} />}
             </Row>))}</div>
         </Section></div>
@@ -392,12 +405,12 @@ function SdCard({ cam }: { cam: CameraFull }) {
   }, [day, cam.id]);
   const trig = (x: string) => ({ person: t("Person"), vehicle: t("Vehicle"), animal: t("Animal"), motion: t("Motion"), visitor: t("Doorbell"), package: t("Package"), face: t("Face") } as Record<string, string>)[x] ?? x;
   return (
-    <Section flush title={t("SD card")} about={t("You can import missing footage to the server.")} action={<span style={{ width: 170 }}><DateTime date label={t("Day")} value={day} max={toLocalInput(Date.now() / 1000).slice(0, 10)} onChange={(v) => v && setDay(v)} /></span>}>
+    <Section flush about={t("You can import missing footage to the server.")} action={<span style={{ width: 170 }}><DateTime date label={t("Day")} value={day} max={toLocalInput(Date.now() / 1000).slice(0, 10)} onChange={(v) => v && setDay(v)} /></span>}>
       {err && <div className="note bad" style={{ margin: "0 20px 12px" }}>{err}</div>}
       {!list && !err && <p className="muted" style={{ padding: "0 20px 12px" }}>{t("Reading the SD card.")}</p>}
       {list && !list.length && <Empty title={t("No recordings on this day")}><p>{t("No card inserted or SD recording is off.")}</p></Empty>}
       {!!list?.length && <div className="scroll-x"><table className="list"><thead><tr><th>{t("Start")}</th><th>{t("Length")}</th><th className="opt">{t("Triggers")}</th><th className="opt">{t("Size")}</th><th /></tr></thead><tbody>{list.map((f) => (
-        <tr key={f.start}><td className="num">{fDateTime(f.start)}</td><td className="num">{fDuration(f.end - f.start)}</td><td className="opt">{f.triggers.map(trig).join(", ") || t("Schedule")}</td><td className="opt num">{fBytes(f.size)}</td>
+        <tr key={f.start}><td className="num">{fTime(f.start)}</td><td className="num">{fDuration(f.end - f.start)}</td><td className="opt">{f.triggers.map(trig).join(", ") || t("Schedule")}</td><td className="opt num">{fBytes(f.size)}</td>
           <td><div className="row" style={{ justifyContent: "flex-end" }}><button className="btn quiet" onClick={() => setPlay(`/api/cameras/${cam.id}/sd/stream?start=${f.start}&end=${f.end}`)}>{t("View")}</button><button className="btn" disabled={busy} onClick={() => run(async () => { await api(`/cameras/${cam.id}/sd/import`, "POST", { start: f.start, end: f.end }); toast(t("Recording imported.")); })}>{t("Import")}</button></div></td></tr>))}</tbody></table></div>}
       {play && <Dialog wide title={t("Recording from the SD card")} onClose={() => setPlay(null)}><video src={play} controls autoPlay style={{ width: "100%", background: "var(--well)", aspectRatio: "16/9" }} /></Dialog>}
     </Section>

@@ -90,7 +90,7 @@
 
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.45 var(--sans); font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased; overflow: hidden; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 400 16px/1.45 var(--sans); -webkit-font-smoothing: antialiased; overflow: hidden; }
 ::selection { background: color-mix(in srgb, var(--beryl) 34%, transparent); }
 * { scrollbar-width: thin; scrollbar-color: var(--hover) transparent; }
 h1, h2, h3, p, ul, ol, dl, dd { margin: 0; padding: 0; }
@@ -100,7 +100,7 @@ h3 { font-size: 16px; font-weight: 650; line-height: 1.4; }
 a { color: var(--beryl); text-underline-offset: 3px; }
 b, strong { font-weight: 650; }
 img, video, canvas, svg { display: block; }
-button, input, select, textarea { font: inherit; color: inherit; font-variant-numeric: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 2px solid var(--beryl); outline-offset: 2px; }
 .muted { color: var(--ink-2); }
 .small { font-size: 14px; }
@@ -169,7 +169,8 @@ input[type="checkbox"].switch:checked { background: var(--act); border-color: va
 .tag.red::before { background: var(--red); }
 .tag.yellow::before { background: var(--amber); }
 .tag.blue::before { background: var(--beryl); }
-.tag.red, .tag.yellow, .tag.blue { color: var(--ink); }
+.tag.green::before { background: var(--green); }
+.tag.red, .tag.yellow, .tag.blue, .tag.green { color: var(--ink); }
 .lamp { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-3); flex: none; }
 .lamp.ok { background: var(--green); }
 .lamp.bad { background: var(--red); }
@@ -230,14 +231,19 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .page-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; min-height: 38px; }
 .block { display: grid; gap: 16px; padding-top: 24px; border-top: 1px solid var(--line); }
 .block:first-child { border-top: 0; padding-top: 0; }
-.tabs { display: flex; gap: 4px; margin-inline: -10px; padding-inline: 10px; box-shadow: inset 0 -1px 0 var(--line); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+/* Reiter: Beschriftungen bündig mit dem Inhalt, Linie und Markierung so breit wie der Text. Die 8 px Rand je Knopf
+   bleiben als Klickfläche und für den Fokusring, der Streifen greift dafür 8 px nach außen. */
+.tabs { display: flex; gap: 6px; margin-inline: -8px; background: linear-gradient(var(--line), var(--line)) 8px 100% / calc(100% - 16px) 1px no-repeat; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .tabs::-webkit-scrollbar { display: none; }
-.tabs button { border: 0; background: none; padding: 10px 10px 12px; font-weight: 600; cursor: pointer; white-space: nowrap; color: var(--ink-3); border-radius: var(--r1) var(--r1) 0 0; box-shadow: inset 0 -2px 0 transparent; transition: color 0.11s, box-shadow 0.11s; }
+.tabs button { position: relative; border: 0; background: none; padding: 10px 8px 12px; font-weight: 600; cursor: pointer; white-space: nowrap; color: var(--ink-3); border-radius: var(--r2) var(--r2) 0 0; transition: color 0.11s; }
+.tabs button::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 2px; background: transparent; transition: background-color 0.11s; }
 .tabs button:hover { color: var(--ink); }
-.tabs button[aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -2px 0 var(--beryl); }
+.tabs button[aria-selected="true"] { color: var(--ink); }
+.tabs button[aria-selected="true"]::after { background: var(--beryl); }
 .tabs button:focus-visible { outline-offset: -2px; }
-.admin { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 100%; }
-.admin-nav { padding: 30px 12px 20px 18px; display: flex; flex-direction: column; gap: 14px; border-right: 1px solid var(--line); position: sticky; top: 0; align-self: start; min-height: 100%; }
+/* Die Trennlinie gehört zum Rahmen, nicht zur Leiste: So kann die Leiste so kurz sein wie ihr Inhalt und beim Scrollen oben stehen bleiben. */
+.admin { display: grid; grid-template-columns: 210px minmax(0, 1fr); min-height: 100%; background: linear-gradient(var(--line), var(--line)) 209px 0 / 1px 100% no-repeat; }
+.admin-nav { padding: 30px 12px 20px 18px; display: flex; flex-direction: column; gap: 14px; position: sticky; top: 0; align-self: start; max-height: 100vh; overflow-y: auto; scrollbar-width: thin; }
 .admin-nav h2 { padding: 0 10px; }
 .admin-nav .group { padding: 0 10px 6px; font-size: 13px; font-weight: 500; letter-spacing: 0.02em; color: var(--ink-3); }
 .admin-group { display: grid; gap: 2px; }
@@ -278,7 +284,7 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .link { border: 0; background: none; padding: 4px 0; justify-self: start; color: var(--beryl); font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: transparent; transition: text-decoration-color 0.11s; }
 .link:hover { text-decoration-color: currentColor; }
 .otp { font-size: 28px !important; font-weight: 650; letter-spacing: 0.16em; text-align: center; }
-.otp::placeholder { color: var(--line); }
+.otp::placeholder { color: var(--ink-3); opacity: 0.5; }
 .pw { position: relative; display: block; }
 .pw .input { padding-right: 48px; }
 .pw button { position: absolute; right: 3px; top: 3px; width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: none; color: var(--ink-3); cursor: pointer; border-radius: var(--r2); }
@@ -337,7 +343,7 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .tile { position: relative; background: var(--well); overflow: hidden; min-height: 0; min-width: 0; cursor: pointer; border-radius: var(--r1); }
 .tile video, .tile canvas.cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .tile.fill video, .tile.fill canvas.cam { object-fit: cover; }
-.tile-name { position: absolute; left: 10px; bottom: 8px; display: flex; gap: 8px; align-items: center; color: #fff; font-weight: 600; font-size: 14px; max-width: calc(100% - 20px); text-shadow: 0 1px 3px rgb(0 0 0 / 90%), 0 0 12px rgb(0 0 0 / 60%); pointer-events: none; }
+.tile-name { position: absolute; left: 10px; bottom: 10px; display: flex; gap: 8px; align-items: center; color: #fff; font-weight: 600; font-size: 14px; max-width: calc(100% - 20px); text-shadow: 0 1px 3px rgb(0 0 0 / 90%), 0 0 12px rgb(0 0 0 / 60%); pointer-events: none; }
 .tile-tools { position: absolute; right: 8px; top: 8px; display: flex; gap: 4px; opacity: 0; transition: opacity 0.12s; }
 .tile:hover .tile-tools, .tile:focus-within .tile-tools { opacity: 1; }
 .glass { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 36px; height: 36px; border: 0; border-radius: var(--r2); background: var(--on-video); color: #fff; cursor: pointer; font-weight: 600; font-size: 14px; text-decoration: none; transition: background-color 0.11s, transform 0.11s var(--ease); }
@@ -349,7 +355,7 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .tile-events { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 4px; pointer-events: none; }
 .tile-events span { padding: 1px 8px; border-radius: var(--r1); font-weight: 650; font-size: 13px; color: #fff; background: var(--c); }
 .tile.hot::after { content: ""; position: absolute; inset: 0; border: 3px solid var(--hot); border-radius: var(--r1); pointer-events: none; }
-.tile-talk { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); }
+.tile-talk { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); }
 .wall-tools { position: absolute; left: 10px; top: 10px; display: flex; gap: 4px; z-index: 3; }
 
 .side { display: flex; flex-direction: column; min-height: 0; }
@@ -506,7 +512,8 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .setting.wide > :last-child { justify-self: stretch; }
 .savebar { position: sticky; bottom: 16px; z-index: 6; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; background: var(--raise); border: 1px solid var(--edge); border-radius: var(--r3); padding: 10px 10px 10px 16px; box-shadow: var(--shadow); animation: toast-in 0.22s var(--ease) both; }
 .savebar span { flex: 1; min-width: 160px; font-weight: 600; }
-.rangewrap { display: grid; grid-template-columns: 1fr 48px; gap: 10px; align-items: center; }
+.rangewrap { display: grid; grid-template-columns: 1fr 56px; gap: 10px; align-items: center; }
+.rangewrap .num { text-align: right; white-space: nowrap; }
 .days { display: inline-flex; gap: 3px; }
 .days button { min-width: 34px; height: 34px; padding: 0 6px; border: 1px solid var(--line); background: transparent; border-radius: var(--r2); cursor: pointer; font-size: 14px; font-weight: 600; color: var(--ink-2); transition: background-color 0.11s, color 0.11s, border-color 0.11s; }
 .days button[aria-pressed="true"] { background: var(--chip-on); border-color: var(--chip-on); color: var(--chip-on-ink); }
@@ -564,7 +571,7 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
   .page-in.home-page { height: auto; }
   .home.split { grid-template-columns: minmax(0, 1fr); }
   .wheelslot { container-type: inline-size; min-height: 0; }
-  .wheelslot .wheelbox { width: 100%; }
+  .wheelslot .wheelbox { width: min(100%, calc(100dvh - 300px)); min-width: 320px; }
   .section { grid-template-columns: minmax(0, 1fr); gap: 14px; }
   .section > header { position: static; }
 }
@@ -620,12 +627,18 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .setting > div:first-child { min-width: 0; }
 .unit.two { grid-template-columns: 96px 120px; }
 .unit.two span, .unit.two select { min-width: 0; }
-.zone-row { display: grid; grid-template-columns: 4px minmax(120px, 1fr) 140px auto auto auto; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.zone-row::before { content: ""; align-self: stretch; background: var(--c); border-radius: 2px; }
-.zone-row .unit { grid-template-columns: 70px auto; }
+/* Zone: oben Name, Art und Entfernen, darunter Erkennung und Verweildauer. Der Farbstreifen reicht über beide Zeilen. */
+.zone-row { display: grid; grid-template-columns: 4px minmax(160px, 1fr) 150px auto; gap: 10px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.zone-row::before { content: ""; align-self: stretch; background: var(--c); border-radius: 2px; grid-row: 1 / span 2; }
+.zone-row:not(:has(.zone-more))::before { grid-row: 1; }
+.zone-row > .zone-del { grid-column: 4; grid-row: 1; }
+.zone-more { grid-column: 2 / 5; grid-row: 2; display: flex; align-items: center; justify-content: space-between; gap: 10px 20px; flex-wrap: wrap; }
+.zone-more .chips { flex-wrap: nowrap; }
+.zone-row .unit.zone-dwell { grid-template-columns: auto 70px auto; justify-content: start; }
+.zone-dwell > span { min-width: 0; white-space: nowrap; }
 .zone-row:last-child { border-bottom: 0; }
 @media (max-width: 860px) {
-  .zone-row { grid-template-columns: 4px 1fr 1fr; }
+  .zone-row { grid-template-columns: 4px minmax(0, 1fr) minmax(0, 150px) auto; }
   .admin-nav .group { display: none; }
   .admin-group { display: contents; }
   .panel-head { flex-wrap: wrap; }
@@ -730,8 +743,8 @@ input[type="checkbox"]:not(.switch):disabled { opacity: 0.5; cursor: default; }
 .grant-body { animation: unfold 0.16s var(--ease) both; }
 @keyframes unfold { from { opacity: 0; transform: translateY(-4px); } }
 .planslot { flex: 1; min-height: 0; container-type: size; display: grid; place-items: center; overflow: auto; }
-.planslot > .plan { width: min(100cqw, 165cqh); }
-@media (max-width: 860px) { .planslot { container-type: normal; } .planslot > .plan { width: 100%; } }
+.planslot > .planfit { width: min(100cqw, calc((100cqh - 40px) * 1.65)); display: grid; gap: 12px; align-content: start; }
+@media (max-width: 860px) { .planslot { container-type: normal; } .planslot > .planfit { width: 100%; } }
 /* Übersicht: Zustand der Anlage steht im Kreis, oben nur Ansicht und Live. */
 .wheel-mid .armed { display: inline-flex; align-items: center; justify-content: center; gap: 7px; margin-top: 6px; font-size: 13px; color: var(--ink-3); }
 .legend-row .bar { width: 14px; height: 6px; border-radius: 3px; background: var(--rec-ring); }
@@ -752,7 +765,7 @@ input[type="checkbox"]:not(.switch):disabled { opacity: 0.5; cursor: default; }
 .bell header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 12px 6px; }
 .bell > p { padding: 0 12px 12px; }
 .bell .todo > a { padding: 10px 10px 10px 12px; border-radius: var(--r2); }
-.bell .todo > a + a { border-top: 1px solid var(--line); border-radius: 0 0 var(--r2) var(--r2); }
+.bell .todo > a + a { border-top: 1px solid var(--line); border-radius: var(--r2); }
 .menu-list { display: grid; gap: 1px; min-width: 220px; }
 .menu-list button { display: grid; grid-template-columns: 22px minmax(0, 1fr) 16px; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: var(--r2); background: none; color: var(--ink-2); text-align: left; cursor: pointer; font: inherit; }
 .menu-list button:hover, .menu-list button:focus-visible { background: var(--hover); color: var(--ink); }
@@ -762,7 +775,7 @@ input[type="checkbox"]:not(.switch):disabled { opacity: 0.5; cursor: default; }
 .filters { gap: 6px; }
 .filters h1 { margin-bottom: 14px; }
 .fgroup { border-top: 1px solid var(--line); }
-.fgroup summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 12px 2px; cursor: pointer; list-style: none; }
+.fgroup summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; padding: 12px 0; cursor: pointer; list-style: none; }
 .fgroup summary::-webkit-details-marker { display: none; }
 .fgroup summary::after { content: ""; grid-column: 2; grid-row: 1; width: 7px; height: 7px; margin: 6px 4px 0; border-right: 1.5px solid var(--ink-3); border-bottom: 1.5px solid var(--ink-3); transform: rotate(45deg); transition: transform 0.18s var(--ease); }
 .fgroup[open] summary::after { transform: rotate(225deg); margin-top: 9px; }
@@ -799,7 +812,104 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin-right: 4p
 .btnrow { justify-content: flex-end; flex-wrap: nowrap; }
 
 /* ---- Release polish A: overview, live, search, exports, account, setup, sign-in ---- */
+/* Gewählt im hellen Thema: weiße Fläche mit Kante, statt Grau auf Grau. */
+:root[data-theme="light"] .seg button[aria-pressed="true"], :root[data-theme="light"] .pickrow[aria-pressed="true"] { background: var(--panel); box-shadow: 0 0 0 1px var(--line), 0 1px 2px rgb(0 0 0 / 8%); }
+/* Ereignisart auf dem Vorschaubild: dunkle Schrift auf hellen Signalfarben. */
+.hit .kind.on-light, .tile-events span.on-light { color: #1d1300; }
+:root:not([data-theme="light"]) .hit .kind.on-beryl, :root:not([data-theme="light"]) .tile-events span.on-beryl { color: var(--beryl-ink); }
+.hit:has(.pick:checked) .pic { outline-color: var(--beryl); }
+/* Suche: Filterzeilen gleich hoch, Kameras ohne Punkt fluchten mit den Ereignisarten. */
+.dot.blank { background: transparent; }
+.area-pick { display: grid; justify-items: start; gap: 2px; }
+.area-pick small { font-size: 13px; color: var(--ink-3); padding-left: 14px; }
+/* Live: Bedienpult in einer Sprache. Alle Knöpfe linksbündig in 14 px, Zustände als Schalter. */
+.pult .btn:not(.icon) { justify-content: flex-start; font-size: 14px; }
+.pult .swrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 0 10px 0 14px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--raise); font-size: 14px; font-weight: 600; cursor: pointer; }
+.pult .swrow:hover { border-color: var(--edge); }
+.tile:has(.tile-talk) .tile-name { min-height: 36px; }
+.tile:focus-visible { outline: 2px solid var(--beryl); outline-offset: -2px; }
+/* Zeitband: Namen in eigener Spalte, die Spuren beginnen dahinter. */
+.strip-names { width: 110px; }
+.strip-names span { max-width: none; padding: 0 10px 0 14px; background: none; }
+@media (max-width: 1180px) {
+  .feed .chips { flex-wrap: nowrap; gap: 4px; }
+  .feed .chip { padding: 0 8px; }
+}
+/* Übersicht: Punkte im Tagesrad sind per Tastatur erreichbar. */
+.eye { outline: none; }
+.eye .ring { fill: none; stroke: transparent; stroke-width: 2.5; }
+.eye:focus-visible .ring { stroke: var(--beryl); }
+.tip div { display: grid; gap: 1px; }
+.tip div b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Exporte: Aktionen und Zeitangaben bleiben in einer Zeile. */
+.exports td.acts { width: 1%; }
+.exports td.acts .row { flex-wrap: nowrap; }
+.exports .nowrap { white-space: nowrap; }
+.sha { display: inline-flex; align-items: center; gap: 4px; font-family: var(--mono); font-size: 13px; }
+.sha .btn.icon { width: 28px; min-height: 28px; }
+/* Konto: Darstellung wie die anderen Zeilen, Umschalter so breit und hoch wie die Felder. */
+.settings + .settings.joined { border-top: 1px solid var(--line); }
+.settings + .settings.joined > .setting:first-child { padding-top: 11px; }
+.setting > .seg.full { display: flex; width: 100%; }
+.setting > .seg.full button { flex: 1 1 auto; min-height: 32px; padding: 0 8px; white-space: nowrap; }
+/* Leiste: deutsche Beschriftungen brauchen etwas mehr Breite. */
+@media (min-width: 861px) { :root[lang="de"] .shell { grid-template-columns: 84px minmax(0, 1fr); } }
 
 /* ---- Release polish B: cameras, site plans ---- */
+/* Kopf einer Kamera: Zustand und Gerät durch einen feinen Strich getrennt. */
+.page-sub > .muted { color: var(--ink-3); padding-left: 12px; border-left: 1px solid var(--line); margin-left: 4px; }
+/* Leiser Weg zurück über dem Titel, mit Zeichen statt Pfeil im Text. */
+.backlink { display: inline-flex; align-items: center; gap: 2px; margin: 0 0 4px -3px; padding: 2px 4px 2px 0; border-radius: var(--r2); color: var(--ink-2); font-size: 14px; font-weight: 500; text-decoration: none; transition: color 0.11s; }
+.backlink:hover { color: var(--ink); }
+/* Zahl mit Einheit: Zahlenfelder stehen in einer Flucht mit den Feldern für Stunden oder Tage. */
+.setting > .unit:not(.bare, .two) { grid-template-columns: 96px 120px; }
+.setting > .unit:not(.bare) > span { text-align: left; }
+/* Farbpunkt auf einem gewählten Chip bekommt einen Saum in der Chipschrift, damit er auf hell und dunkel steht. */
+.chip[aria-pressed="true"] .dot { box-shadow: 0 0 0 2px var(--chip-on-ink); }
+/* Löschen steht im Dialog links, weg von Speichern. */
+.dlg-foot > .btn.danger:first-child { margin-right: auto; }
+/* Kamerakarte ohne Bild: ruhige Fläche mit Zeichen statt schwarzem Kasten. */
+.card .pic:has(.noimg) { background: var(--raise); }
+.noimg { height: 100%; display: grid; place-content: center; justify-items: center; gap: 6px; color: var(--ink-3); font-size: 14px; font-weight: 500; }
+/* Lageplan bearbeiten: Name nicht über die ganze Breite. */
+.plan-fields { grid-template-columns: repeat(auto-fill, minmax(260px, 360px)); }
+/* Kamera auf dem Plan: kein eckiger Browserrahmen, bei Tastatur ein runder Ring um die Marke. */
+.plan g.cam { outline: none; }
+.plan g.cam .focus { display: none; }
+.plan g.cam:focus-visible .focus { display: inline; }
+/* Übersicht unter 1180 px: Die Seite wächst mit dem Inhalt, der Plan richtet sich nach Breite und Fensterhöhe statt nach einem Rahmen ohne Höhe. */
+@media (max-width: 1180px) {
+  .planslot { container-type: normal; flex: none; }
+  .planslot > .planfit { width: min(100%, max(480px, calc((100dvh - 290px) * 1.65))); }
+}
+@media (max-width: 860px) {
+  .planslot > .planfit { width: 100%; }
+  .admin { background: none; }
+  .zone-more .chips { flex-wrap: wrap; }
+}
 
 /* ---- Release polish C: alarms, users, AI, audit, system, alerts ---- */
+/* Fokusring einer Tabellenzeile innen, sonst schneidet .scroll-x ihn ab. */
+table.list tr.click:focus-visible { outline-offset: -2px; }
+/* Kasten ohne Titel: oben so viel Luft wie unten. Tabellenkästen (flush) behalten ihren Abstand. */
+.panel:not(.flush) > .panel-body:first-child { padding-top: 16px; }
+.panel table.list tr:last-child td { border-bottom: 0; }
+.nowrap { white-space: nowrap; }
+code.hint { font: 500 13px/1.3 var(--mono); color: var(--ink-2); }
+table.list.audit td.detail { overflow-wrap: anywhere; min-width: 18ch; }
+/* Speicher: Legende mit Farbfeldern wie im Balken. */
+.meter i.other { background: var(--rec); }
+.legend-line { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.legend-line > span { display: inline-flex; align-items: center; gap: 7px; }
+.swatch { width: 10px; height: 10px; border-radius: 2px; background: var(--ink-2); flex: none; }
+.swatch.hot { background: var(--red); }
+.swatch.other { background: var(--rec); }
+.swatch.free { background: var(--raise); box-shadow: inset 0 0 0 1px var(--edge); }
+/* Rechte aufklappen: immer ein Knopf mit Rahmen, nur der Pfeil dreht sich. */
+.btn.more.open svg { transform: rotate(180deg); }
+/* Regelvorschau: fünf Treffer in einer Reihe, Wochentage unter den Balken. */
+.rule-hits { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 10px; }
+.barwrap { display: grid; gap: 4px; }
+.bar-days { display: flex; gap: 2px; }
+.bar-days span { flex: 1; text-align: center; font-size: 13px; line-height: 1.2; color: var(--ink-3); }
+.changes-label { font-size: 14px; font-weight: 600; color: var(--ink-2); }

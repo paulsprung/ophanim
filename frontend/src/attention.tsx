@@ -25,7 +25,8 @@ export function useAttention(): Todo[] {
       key: `c${c.id}`, tone: c.online ? "warn" : "bad", title: c.name, text: c.problems[0] ?? t("no connection"), to: admin ? `/admin/cameras/${c.id}` : `/live?k=${c.id}`,
     })),
     ...(ov?.storage && !ov.storage.fits ? [{ key: "disk", tone: "warn" as const, title: t("Not enough storage"), text: t("The retention periods need about {size} more space.", { size: fBytes(Math.max(0, ov.storage.needed_for_retention - (ov.storage.total - ov.storage.used))) }), to: "/admin/system" }] : []),
-    ...(ov?.findings ?? []).filter((x) => x.severity !== "low").map((x, i): Todo => ({
+    // Eine neue Version zeigt die Update-Karte unter System, hier wäre sie doppelt.
+    ...(ov?.findings ?? []).filter((x) => x.severity !== "low" && x.where !== "update").map((x, i): Todo => ({
       key: `f${i}`, tone: x.severity === "high" ? "bad" : "warn", title: x.text, to: x.where === "users" ? "/admin/users" : "/admin/system",
     })),
   ];
@@ -46,7 +47,7 @@ export function AttentionBell() {
       </button>
       {p.portal(
         <div className="bell">
-          <header><b>{todo.length ? t("Needs attention") : t("All good")}</b>{!!todo.length && <span className="muted small">{label}</span>}</header>
+          <header><b>{todo.length ? t("Needs attention") : t("All good")}</b></header>
           {todo.length ? (
             <div className="todo">{todo.map((x) => (
               <Link key={x.key} to={x.to} onClick={() => p.hide()}><span className={`lamp ${x.tone}`} /><span className="grow">{x.title}{x.text && <small>{x.text}</small>}</span><ChevronRight size={16} /></Link>

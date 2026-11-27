@@ -23,6 +23,9 @@ export function Console({ cam }: { cam: Camera }) {
   const [speed, setSpeed] = useState(25);
   const moving = useRef(false);
   const [name, setName] = useState("");
+  // Schalter springen sofort um. Die Kamera bestätigt beim nächsten Abruf, dann gilt wieder ihr Zustand.
+  const [want, setWant] = useState<{ track?: boolean; light?: boolean }>({});
+  useEffect(() => setWant({}), [st]);
   const i = cam.info;
   const post = async (path: string, body: object, done?: string) => { try { await api(`/cameras/${cam.id}${path}`, "POST", body); if (done) toast(done); setTimeout(reload, 900); } catch (e) { toastError(e); } };
   const move = (m: string) => { moving.current = true; post("/ptz", { move: m, speed }); };
@@ -51,7 +54,7 @@ export function Console({ cam }: { cam: Camera }) {
           {i.zoom && <div className="zoom"><button className="btn icon" aria-label={t("Zoom out")} {...hold("zoomout")} disabled={!!off}><Minus size={18} /></button><span>{t("Zoom")}</span><button className="btn icon" aria-label={t("Zoom in")} {...hold("zoomin")} disabled={!!off}><Plus size={18} /></button></div>}
           <label className="field"><span>{t("Speed")}</span><Range value={speed} min={1} max={64} onCommit={setSpeed} /></label>
           <div className="keys">
-            {i.auto_track && <button className={`btn ${st?.auto_track ? "on" : ""}`} onClick={() => act(st?.auto_track ? "track_off" : "track_on")}>{st?.auto_track ? t("Auto-tracking on") : t("Auto-tracking off")}</button>}
+            {i.auto_track && <label className="swrow"><span>{t("Auto-tracking")}</span><input type="checkbox" className="switch" role="switch" checked={want.track ?? !!st?.auto_track} disabled={!!off} onChange={(e) => { setWant({ ...want, track: e.target.checked }); act(e.target.checked ? "track_on" : "track_off"); }} /></label>}
             {i.patrol && <button className="btn" onClick={() => act("patrol_on", t("Patrol started."))}>{t("Start patrol")}</button>}
             {i.patrol && <button className="btn" onClick={() => act("patrol_off", t("Patrol stopped."))}>{t("Stop patrol")}</button>}
             {i.guard && can(cam.id, "configure") && <button className="btn" onClick={() => act("guard_set", t("Home position saved."))}>{t("Set home position here")}</button>}
@@ -76,7 +79,7 @@ export function Console({ cam }: { cam: Camera }) {
         <div className="box">
           <h3>{t("Light and alarm")}</h3>
           <div className="keys">
-            {i.spotlight && <button className={`btn ${st?.spotlight_on ? "on" : ""}`} onClick={() => act(st?.spotlight_on ? "light_off" : "light_on")}>{st?.spotlight_on ? t("Spotlight off") : t("Spotlight on")}</button>}
+            {i.spotlight && <label className="swrow"><span>{t("Spotlight")}</span><input type="checkbox" className="switch" role="switch" checked={want.light ?? !!st?.spotlight_on} disabled={!!off} onChange={(e) => { setWant({ ...want, light: e.target.checked }); act(e.target.checked ? "light_on" : "light_off"); }} /></label>}
             {i.siren && <button className="btn danger" onClick={() => act("siren_on", t("Siren sounds for 30 seconds."))}>{t("Siren on")}</button>}
             {i.siren && <button className="btn" onClick={() => act("siren_off", t("Siren off."))}>{t("Siren off")}</button>}
             <button className="btn danger" onClick={() => act("alarm", t("Alarm triggered."))}>{t("Trigger alarm")}</button>
