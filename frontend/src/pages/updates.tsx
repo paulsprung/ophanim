@@ -1,7 +1,7 @@
-import { ExternalLink } from "lucide-react";
+import { Download } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, fDate, fDuration, fTime } from "../api";
-import { plural, t } from "../i18n";
+import { api, fDate, fDuration, fTime, getTz } from "../api";
+import { locale, plural, t } from "../i18n";
 import { ask, Row, Section, toast, useBusy, useLoad } from "../ui";
 
 interface Commit { commit: string; committed_at: number; subject: string }
@@ -9,6 +9,7 @@ interface Result { finished_at: number; status: "ok" | "error"; reason: string; 
 export interface UpdateStatus {
   version: string; agent_installed: boolean; running: boolean; pending: boolean; stage: string; started_at: number | null; checking: boolean;
   available: { checked_at: number | null; behind: number; latest: string; commits: Commit[]; repo: string; error: string; detail: string };
+  build: { commit: string; at: number | null } | null;
   last: Result | null; log: string[]; server_time: number;
 }
 
@@ -24,6 +25,16 @@ const reasonText = (r: string) => ({
   build: t("Building the new version failed."), restart: t("The new version did not start."),
   verify: t("The new version did not answer."),
 }[r] ?? r);
+
+/** "vor 56 Min." bzw. "56 min ago", gemessen an der Uhr des Servers. */
+const ago = (ts: number, now: number) => {
+  const s = Math.max(0, now - ts), rtf = new Intl.RelativeTimeFormat(locale(), { numeric: "auto", style: "short" });
+  if (s < 60) return rtf.format(0, "second");
+  if (s < 3600) return rtf.format(-Math.floor(s / 60), "minute");
+  if (s < 86400) return rtf.format(-Math.floor(s / 3600), "hour");
+  return rtf.format(-Math.floor(s / 86400), "day");
+};
+const buildDay = (ts: number) => new Intl.DateTimeFormat(locale(), { timeZone: getTz(), day: "numeric", month: "short" }).format(ts * 1000);
 
 const CONNECT = "sudo /opt/ophanim/update.sh --connect https://github.com/OWNER/NAME";
 
@@ -49,31 +60,48 @@ export default function UpdatesSection() {
     run(async () => { await api("/system/update", "POST"); setFast(true); await reload(); toast(t("Update started.")); });
   };
 
-  let hint: React.ReactNode;
-  if (!u.agent_installed) hint = t("The update helper is not set up on this server. Run sudo ./install.sh on the server once.");
-  else if (a.error === "not_connected") hint = <>{t("Connect this server to its repository once, on the server:")}<code className="cmd">{CONNECT}</code></>;
-  else if (a.error === "unreachable") hint = <span className="line warn">{t("GitHub could not be reached.")} {a.detail}</span>;
-  else if (a.error === "no_upstream") hint = <span className="line warn">{t("The branch on the server has no remote branch to update from.")}</span>;
-  else if (a.behind) hint = <span className="line warn">{a.latest && a.latest !== u.version ? t("Version {version} is available.", { version: a.latest }) : plural(a.behind, "{n} change is available.", "{n} changes are available.")}</span>;
-  else if (a.checked_at) hint = t("Up to date. Checked {when}.", { when: `${fDate(a.checked_at)} ${fTime(a.checked_at, false)}` });
-  else hint = t("Not checked yet.");
-  if (u.checking) hint = t("Checking for a new version …");
-  if (active) hint = a.latest && a.latest !== u.version ? t("Updating to version {version}.", { version: a.latest }) : t("Update is running.");
+  // Eine Zeile wie bei anderen Programmen: Symbol, Name mit Version und Build, darunter der Stand, rechts die Knöpfe.
+  const checked = a.checked_at ? t("checked {when}", { when: ago(a.checked_at, u.server_time) }) : "";
+  // "vor 1 Std." endet schon mit einem Punkt.
+  const withChecked = (text: string) => { const out = checked ? `${text} · ${checked}` : text; return out.endsWith(".") ? out : `${out}.`; };
+  let sub: React.ReactNode;
+  if (!u.agent_installed) sub = t("The update helper is not set up on this server. Run sudo ./install.sh on the server once.");
+  else if (a.error === "not_connected") sub = t("This server is not connected to its repository yet.");
+  else if (a.error === "unreachable") sub = <span className="warn">{t("GitHub could not be reached.")} {a.detail}</span>;
+  else if (a.error === "no_upstream") sub = <span className="warn">{t("The branch on the server has no remote branch to update from.")}</span>;
+  else if (a.behind) sub = <span className="warn">{withChecked(a.latest && a.latest !== u.version ? t("Version {version} is available", { version: a.latest }) : plural(a.behind, "{n} change is available", "{n} changes are available"))}</span>;
+  else if (a.checked_at) sub = withChecked(t("Up to date"));
+  else sub = t("Not checked yet.");
+  if (u.checking) sub = t("Checking for a new version …");
+  if (active) sub = a.latest && a.latest !== u.version ? t("Updating to version {version}.", { version: a.latest }) : t("Update is running.");
+  const ready = u.agent_installed && a.error !== "not_connected" && !active;
 
   const last = u.last;
   const showLast = last && !active && u.server_time - last.finished_at < 7 * 86400;
   const at = STAGES.indexOf(u.stage as (typeof STAGES)[number]);
 
   return (
-    <Section title={t("Updates")}>
+    <Section>
       <div className="settings">
-        <Row as="div" label={t("Version {version}", { version: u.version })} hint={hint}>
-          <span className="row btnrow">
-            {u.agent_installed && a.error !== "not_connected" && !active && <button type="button" className="btn quiet" disabled={busy || u.checking} onClick={check}>{t("Check now")}</button>}
-            {a.repo && <a className="btn quiet" href={a.repo} target="_blank" rel="noopener noreferrer"><ExternalLink size={16} />GitHub</a>}
-            {u.agent_installed && a.behind > 0 && !active && <button type="button" className="btn primary" disabled={busy} onClick={start}>{t("Update now")}</button>}
-          </span>
-        </Row>
+        <div className="setting wide">
+          <div className="upcard">
+            <span className="upicon" aria-hidden="true"><Download size={20} /></span>
+            <div className="upmain">
+              <div className="uptitle">
+                <b>Ophanim</b> <span className="upver">v{u.version}</span>
+                {u.build && <span className="upbuild">{t("build {commit}", { commit: u.build.commit })}{u.build.at ? ` · ${buildDay(u.build.at)}` : ""}</span>}
+              </div>
+              <div className="upsub" aria-live="polite">{sub}</div>
+            </div>
+            {ready && (
+              <span className="row upactions">
+                <button type="button" className="btn quiet" disabled={busy || u.checking} onClick={check}>{t("Check for updates")}</button>
+                <button type="button" className={`btn ${a.behind > 0 ? "primary" : ""}`} disabled={busy} onClick={start}>{t("Update now")}</button>
+              </span>
+            )}
+          </div>
+          {u.agent_installed && a.error === "not_connected" && <small>{t("Connect this server to its repository once, on the server:")}<code className="cmd">{CONNECT}</code></small>}
+        </div>
 
         {a.behind > 0 && !active && a.commits.length > 0 && (
           <div className="setting wide">

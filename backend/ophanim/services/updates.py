@@ -121,6 +121,21 @@ def request_check(force: bool = False) -> bool:
     return True
 
 
+def _build(avail: dict | None) -> dict | None:
+    """Commit und Datum des Stands auf dem Server, für "build abc1234 · 27. Nov." auf der Seite.
+    Nur wenn update.sh zuletzt dieselbe Version gesehen hat, die läuft."""
+    if not avail or avail.get("current_version") != __version__:
+        return None
+    commit = str(avail.get("current") or "")
+    if not re.fullmatch(r"[0-9a-f]{4,40}", commit):
+        return None
+    try:
+        at = int(avail.get("current_at") or 0)
+    except (TypeError, ValueError):
+        at = 0
+    return {"commit": commit[:7], "at": at or None}
+
+
 def status() -> dict:
     run, pending = _running(), _pending_update()
     avail = _read("update.available")
@@ -146,6 +161,7 @@ def status() -> dict:
             "error": str((avail or {}).get("error") or ""),
             "detail": str((avail or {}).get("detail") or "")[:300],
         },
+        "build": _build(avail),
         "last": result,
         "log": log,
         "server_time": int(time.time()),

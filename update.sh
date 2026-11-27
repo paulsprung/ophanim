@@ -162,7 +162,11 @@ check_updates() { # writes ops/update.available: how many changes are waiting an
       items="${items:+$items, }{\"commit\": \"$sha\", \"committed_at\": ${ts:-0}, \"subject\": \"$(json_escape "$subj")\"}"
     done < <(git_here log --no-merges --format='%h%x09%ct%x09%s' -n 20 'HEAD..@{u}' 2>/dev/null)
   fi
-  write_ops update.available "{\"checked_at\": $(date +%s), \"current\": \"$(head_commit)\", \"current_version\": \"$(json_escape "$(version_here)")\", \"latest_version\": \"$(json_escape "$latest")\", \"behind\": ${behind:-0}, \"commits\": [${items}], \"repo\": \"$(json_escape "$(repo_web)")\", \"error\": \"$err\", \"detail\": \"$(json_escape "$detail")\"}"
+  # When the version that runs was committed, for "build abc1234 · 27 Nov" on the page
+  local built
+  built=$(git_here log -1 --format=%ct 2>/dev/null)
+  [[ $built =~ ^[0-9]+$ ]] || built=0
+  write_ops update.available "{\"checked_at\": $(date +%s), \"current\": \"$(head_commit)\", \"current_at\": $built, \"current_version\": \"$(json_escape "$(version_here)")\", \"latest_version\": \"$(json_escape "$latest")\", \"behind\": ${behind:-0}, \"commits\": [${items}], \"repo\": \"$(json_escape "$(repo_web)")\", \"error\": \"$err\", \"detail\": \"$(json_escape "$detail")\"}"
   [[ -z $err ]]
 }
 

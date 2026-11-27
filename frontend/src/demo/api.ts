@@ -302,6 +302,7 @@ function updateState() {
   return {
     version: done ? "1.2.0" : "1.1.0", agent_installed: true, running: !!stage, pending: false, stage, started_at: upd.start || null, checking: false,
     available: { checked_at: upd.checked || t0 - 3600, behind: done ? 0 : 3, latest: done ? "" : "1.2.0", commits: done ? [] : UPD_COMMITS, repo: "https://github.com/", error: "", detail: "" },
+    build: done ? { commit: "4be21c7", at: t0 - 2 * 86400 } : { commit: "e2821f0", at: t0 - 9 * 86400 },
     last: done ? { finished_at: upd.start + 30, status: "ok", reason: "", stage: "verify", rolled_back: 0, from_version: "1.1.0", version: "1.2.0", backup: "2026-11-27_031204" } : null,
     log: upd.start ? lines : [], server_time: t0,
   };
