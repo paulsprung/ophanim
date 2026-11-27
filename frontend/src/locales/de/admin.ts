@@ -400,5 +400,6 @@ const de: Record<string, string> = {
   "Updating to version {version}.": "Wird auf Version {version} aktualisiert.",
   "Update is running.": "Das Update läuft.",
   "Does Ophanim use its own certificate? Then install the root certificate on the computer that runs the AI, or point the application at the file:": "Nutzt Ophanim ein eigenes Zertifikat? Dann das Stammzertifikat auf dem Rechner mit der KI installieren oder der Anwendung die Datei nennen:",
+  "AI: {name}": "KI: {name}",
 };
 export default de;

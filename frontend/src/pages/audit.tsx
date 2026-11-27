@@ -1,4 +1,4 @@
-import { locale, t } from "../i18n";
+import { locale, t, who } from "../i18n";
 import { Download, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, fDateTime, fromLocalInput } from "../api";
@@ -46,7 +46,7 @@ export default function AuditPage() {
       </div></Section>
       <Section flush>
       {rows && !rows.length ? <Empty title={t("No entries found")} /> : <div className="scroll-x"><table className="list"><thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th className="opt">{t("Details")}</th></tr></thead><tbody>{rows?.map((r) => (
-        <tr key={r.id}><td className="num small" style={{ whiteSpace: "nowrap" }}>{fDateTime(r.ts)}</td><td>{r.user}<div className="muted small">{r.ip}</div></td><td>{A[r.action] ?? r.action}</td><td>{r.target}</td><td className="opt small" style={{ overflowWrap: "anywhere" }}>{r.detail}</td></tr>))}</tbody></table></div>}
+        <tr key={r.id}><td className="num small" style={{ whiteSpace: "nowrap" }}>{fDateTime(r.ts)}</td><td>{who(r.user)}<div className="muted small">{r.ip}</div></td><td>{A[r.action] ?? r.action}</td><td>{r.target}</td><td className="opt small" style={{ overflowWrap: "anywhere" }}>{r.detail}</td></tr>))}</tbody></table></div>}
       </Section>
       {more && rows && <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => load(rows.at(-1)!.id)}>{t("Load older")}</button></div>}
     </div>

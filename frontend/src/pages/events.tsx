@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, evColor, fDate, fDateTime, fDuration, fromLocalInput, fTime, labelName, type Ev } from "../api";
 import { useApp, useMessages } from "../app";
-import { t, plural } from "../i18n";
+import { t, plural, who } from "../i18n";
 import { Crop, Img } from "../media";
 import { Dialog, Empty, Field, toast, toastError, useBusy } from "../ui";
 import { DateTime } from "../fields";
@@ -158,7 +158,7 @@ export function EventDialog({ e, onClose, onChange }: { e: Ev; onClose: () => vo
         <dt>{t("Time")}</dt><dd className="num">{fDateTime(e.start)}{e.end ? `, ${fDuration(e.end - e.start)}` : `, ${t("still in progress")}`}</dd>
         <dt>{t("Detected by")}</dt><dd>{e.sources.map((s) => SRC[s] ?? s).join(` ${t("and")} `)}{e.score > 0 && e.sources.includes("server") && ` ${t("({p}% confidence)", { p: Math.round(e.score * 100) })}`}</dd>
         {e.zone && <><dt>{t("Zone")}</dt><dd>{e.zone}</dd></>}
-        <dt>{t("Acknowledged")}</dt><dd>{e.reviewed_by || t("not yet")}</dd>
+        <dt>{t("Acknowledged")}</dt><dd>{e.reviewed_by ? who(e.reviewed_by) : t("not yet")}</dd>
         <dt>{t("Retention status")}</dt><dd>{e.locked ? t("kept, not deleted automatically") : t("deleted when the retention period ends")}</dd>
       </dl>
       {review && <Field label={t("Note")}><textarea id="ev-note" className="input" value={note} maxLength={2000} onChange={(x) => setNote(x.target.value)} onBlur={() => note !== e.note && patch({ note }, t("Note saved."))} /></Field>}

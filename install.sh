@@ -5,6 +5,7 @@
 #   sudo ./install.sh --update   nur neu bauen und starten, ohne Rückfragen (so läuft auch die monatliche Aktualisierung)
 #   sudo ./install.sh --probe    Probelauf: alle Dialoge, aber nichts wird installiert oder geändert
 #   OPHANIM_PLAIN=1              Textfragen statt Dialogfenstern
+# Neue Versionen holt update.sh (Knopf unter System oder sudo ./update.sh), siehe README.
 # Sprache: Der erste Dialog fragt Englisch oder Deutsch. Die Wahl landet als OPHANIM_LANG in .env.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
