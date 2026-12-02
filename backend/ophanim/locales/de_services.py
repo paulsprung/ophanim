@@ -204,4 +204,11 @@ DE: dict[str, str] = {
     "Version {version} is available.": "Version {version} ist verfügbar.",
     "An update is available.": "Ein Update ist verfügbar.",
     "before an update": "vor einem Update",
+    # Gesichtserkennung
+    "The face could not be saved.": "Das Gesicht ließ sich nicht speichern.",
+    "Face recognition is not available on this server.": "Die Gesichtserkennung ist auf diesem Server nicht verfügbar.",
+    "No face found in this image. Use a photo where the face is clearly visible.": "In diesem Bild ist kein Gesicht zu finden. Nimm ein Foto, auf dem das Gesicht gut zu sehen ist.",
+    "The face is too small ({px} pixels wide). Use a closer photo, at least {min} pixels.": "Das Gesicht ist zu klein ({px} Pixel breit). Nimm ein näheres Foto, mindestens {min} Pixel.",
+    "Unknown person": "Unbekannte Person",
+    "{name}, event {id}, {score} % match": "{name}, Ereignis {id}, {score} % Übereinstimmung",
 }

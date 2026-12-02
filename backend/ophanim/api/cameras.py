@@ -57,6 +57,7 @@ class CameraIn(BaseModel):
     post_seconds: int = Field(20, ge=0, le=300)
     detect_camera: bool = True
     detect_server: bool = True
+    face_recognition: bool = False
     detect_labels: list[str] = ["person", "vehicle", "animal"]
     detect_motion_events: bool = False
     detect_threshold: float = Field(0.5, ge=0.2, le=0.95)
@@ -67,7 +68,8 @@ class CameraIn(BaseModel):
 
 SECRET_FIELDS = {"password", "main_url", "sub_url"}
 # Wer das ändert, kann Aufnahmen verhindern, vorzeitig löschen lassen oder Ton mitschneiden. Das bleibt Administratoren vorbehalten.
-ADMIN_FIELDS = {"enabled", "record_mode", "record_audio", "record_schedule", "retention_hours", "event_retention_hours"}
+# Gesichtserkennung verarbeitet biometrische Daten, auch sie schaltet nur ein Administrator ein.
+ADMIN_FIELDS = {"enabled", "record_mode", "record_audio", "record_schedule", "retention_hours", "event_retention_hours", "face_recognition"}
 LONG_FIELDS = {"zones", "record_schedule", "detect_labels"}
 _import_slots = Slots(1)
 
@@ -173,7 +175,7 @@ async def update_camera(cid: int, body: CameraIn, c: Ctx = Depends(ctx)):
     new = body.model_dump(exclude={"group_ids", *SECRET_FIELDS})
     sensitive = sorted(k for k in ADMIN_FIELDS if getattr(cam, k) != new[k])
     if sensitive and not c.is_admin:
-        raise HTTPException(403, _("Only administrators can turn the camera on or off and change recording mode, schedule, retention and audio."))
+        raise HTTPException(403, _("Only administrators can turn the camera on or off and change recording mode, schedule, retention, audio and face recognition."))
     if connection or sensitive:
         check_fresh(c)
     # Sonst könnte man das gespeicherte Passwort an einen fremden Host schicken lassen.

@@ -34,7 +34,8 @@ DEFAULTS: dict[str, Any] = {
     "backup_status": {},  # letzte nächtliche Sicherung
     "notices": {},  # gemeldete Systemprobleme, damit nach einem Neustart nichts doppelt kommt
     "key_saved": False,  # secret.key liegt getrennt gesichert
-    "metrics_token": "",  # Prüfsumme des Schlüssels für /api/metrics, leer heißt aus
+    "metrics_token": "",
+    "faces_enabled": False,  # Gesichtserkennung bekannter Personen, zusätzlich je Kamera einzuschalten  # Prüfsumme des Schlüssels für /api/metrics, leer heißt aus
 }
 SECRET = {"smtp_password", "vapid_private"}
 

@@ -480,7 +480,8 @@ async def frame(cid: int, t: float, w: int = 320, c: Ctx = Depends(ctx)):
 
 @router.get("/events")
 def events(cameras: str = "", labels: str = "", start: float = 0, end: float = 0, before: int = 0, locked: bool = False,
-           unreviewed: bool = False, zone: str = "", area: str = "", min_score: float = 0, limit: int = 60, c: Ctx = Depends(ctx)):
+           unreviewed: bool = False, zone: str = "", area: str = "", min_score: float = 0, limit: int = 60, person: str = "",
+           c: Ctx = Depends(ctx)):
     acc = permissions.cameras_with(c.db, c.user, "playback")
     ids = {int(x) for x in cameras.split(",") if x.isdigit()}
     ids = (ids & set(acc)) if ids else set(acc)
@@ -501,6 +502,11 @@ def events(cameras: str = "", labels: str = "", start: float = 0, end: float = 0
         q = q.where(Event.zone == zone)
     if min_score:
         q = q.where(Event.score >= min_score)
+    # person: "unknown" für Personen, die niemand erkannt hat, sonst Nummern bekannter Personen mit Komma.
+    if person == "unknown":
+        q = q.where(Event.label == "person", Event.person_id.is_(None))
+    elif person:
+        q = q.where(Event.person_id.in_({int(x) for x in person.split(",") if x.isdigit()}))
     limit = max(1, min(limit, 200))
     rect = None
     if area:

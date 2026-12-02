@@ -21,6 +21,9 @@ class Settings:
     backup_dir: Path = field(default_factory=lambda: Path(_env("BACKUP_DIR", "./backup")).resolve())
     static_dir: Path = field(default_factory=lambda: Path(_env("STATIC_DIR", "../frontend/dist")).resolve())
     model_path: Path = field(default_factory=lambda: Path(_env("MODEL_PATH", "./models/yolox_tiny.onnx")).resolve())
+    # Gesichtserkennung: YuNet findet Gesichter, SFace rechnet sie in vergleichbare Merkmale um (OpenCV Model Zoo).
+    face_detector_path: Path = field(default_factory=lambda: Path(_env("FACE_DETECTOR_PATH", "./models/face_detection_yunet_2023mar.onnx")).resolve())
+    face_recognizer_path: Path = field(default_factory=lambda: Path(_env("FACE_RECOGNIZER_PATH", "./models/face_recognition_sface_2021dec.onnx")).resolve())
     host: str = field(default_factory=lambda: _env("HOST", "127.0.0.1"))
     # Sprache des Servers, bei der Installation gewählt. Unter System lässt sie sich ändern.
     language: str = field(default_factory=lambda: _env("LANG", "en"))

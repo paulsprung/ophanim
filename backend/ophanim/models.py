@@ -120,6 +120,8 @@ class Camera(Base):
     detect_threshold: Mapped[float] = mapped_column(Float, default=0.5)
     motion_sensitivity: Mapped[int] = mapped_column(Integer, default=50)
     zones: Mapped[list] = mapped_column(JSON, default=list)
+    # Bekannte Personen an ihrem Gesicht erkennen. Aus, bis ein Administrator es je Kamera einschaltet.
+    face_recognition: Mapped[bool] = mapped_column(Boolean, default=False)
     info: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[float] = mapped_column(Float, default=now)
 
@@ -181,6 +183,11 @@ class Event(Base):
     reviewed_by: Mapped[str] = mapped_column(String(64), default="")
     locked: Mapped[bool] = mapped_column(Boolean, default=False)
     note: Mapped[str] = mapped_column(Text, default="")
+    # Erkannte bekannte Person. Leer heißt: niemand erkannt oder Gesichtserkennung aus.
+    person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id", ondelete="SET NULL"), nullable=True)
+    person_score: Mapped[float] = mapped_column(Float, default=0)
+
+    person: Mapped["Person | None"] = relationship(lazy="joined")
 
 
 class Export(Base):
@@ -217,6 +224,7 @@ class AlarmRule(Base):
     cooldown: Mapped[int] = mapped_column(Integer, default=60)
     user_ids: Mapped[list] = mapped_column(JSON, default=list)
     actions: Mapped[dict] = mapped_column(JSON, default=dict)  # push, email, webhook, siren, spotlight, preset, lock
+    people: Mapped[str] = mapped_column(String(8), default="")  # leer = alle Personen | known | unknown
 
 
 class PushSubscription(Base):
@@ -255,6 +263,36 @@ class SitePlan(Base):
     image: Mapped[str] = mapped_column(String(80))
     position: Mapped[int] = mapped_column(Integer, default=0)
     markers: Mapped[list] = mapped_column(JSON, default=list)  # {camera_id, x, y, angle, spread, reach}
+
+
+# ---------------------------------------------------------------- Bekannte Personen
+# Gespeichert wird nur, wer ausdrücklich eingewilligt hat. Gesichter Unbekannter werden verglichen und sofort verworfen.
+
+
+class Person(Base):
+    __tablename__ = "people"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    consent_at: Mapped[float] = mapped_column(Float, default=now)  # wann die Einwilligung bestätigt wurde
+    consent_by: Mapped[str] = mapped_column(String(64), default="")  # welcher Administrator sie bestätigt hat
+    consent_note: Mapped[str] = mapped_column(String(300), default="")  # wie sie vorliegt, etwa "schriftlich, Ordner Datenschutz"
+    created_at: Mapped[float] = mapped_column(Float, default=now)
+    last_seen: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_camera: Mapped[str] = mapped_column(String(120), default="")
+
+    samples: Mapped[list["FaceSample"]] = relationship(cascade="all, delete-orphan", lazy="selectin", order_by="FaceSample.id")
+
+
+class FaceSample(Base):
+    """Ein eingelerntes Gesicht: Merkmalsvektor zum Vergleichen und ein kleines Bild, damit man sieht, was gelernt wurde."""
+
+    __tablename__ = "face_samples"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"), index=True)
+    embedding: Mapped[bytes] = mapped_column(LargeBinary)  # float32, normiert
+    thumb: Mapped[bytes] = mapped_column(LargeBinary)  # JPEG, ausgerichtetes Gesicht 112 x 112
+    source: Mapped[str] = mapped_column(String(16), default="upload")  # upload | event
+    created_at: Mapped[float] = mapped_column(Float, default=now)
 
 
 class AuditEntry(Base):

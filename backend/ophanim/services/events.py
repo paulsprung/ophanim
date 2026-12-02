@@ -19,6 +19,9 @@ from .media import decode_image
 
 log = logging.getLogger("ophanim.events")
 COOLDOWN = 8.0  # Sekunden ohne Meldung, bis ein Ereignis endet
+# Gesichtserkennung: so lange nach dem Beginn eines Personen-Ereignisses wird versucht, ein Gesicht zu erkennen.
+# Wer erst später zur Kamera schaut, wird so noch erfasst. Die Abstände in Sekunden zwischen den Versuchen:
+FACE_TRIES = (0.0, 1.5, 2.0, 3.0, 4.0)
 MAX_DURATION = 600.0  # danach beginnt ein neues, sonst gäbe es endlose Ereignisse
 
 
@@ -33,6 +36,7 @@ class Active:
     sources: set[str] = field(default_factory=set)
     held: set[str] = field(default_factory=set)  # Quellen, die „an“ gemeldet haben
     has_snapshot: bool = False
+    box: list[float] | None = None  # letzter Personenrahmen der Server-KI, hilft der Gesichtserkennung
 
 
 def event_dict(e: Event) -> dict:
@@ -40,6 +44,8 @@ def event_dict(e: Event) -> dict:
         "id": e.id, "camera_id": e.camera_id, "label": e.label, "sources": e.sources, "start": e.start, "end": e.end,
         "score": round(e.score, 2), "zone": e.zone, "box": e.box, "has_snapshot": bool(e.snapshot),
         "reviewed_by": e.reviewed_by, "locked": e.locked, "note": e.note,
+        "person": {"id": e.person.id, "name": e.person.name} if e.person else None,
+        "person_score": round(e.person_score, 2) if e.person else None,
     }
 
 
@@ -51,6 +57,10 @@ class EventManager:
         self._jobs: set[asyncio.Task] = set()
         self.on_start = None  # async (event_id)
         self.grab = None  # async (camera_id) -> bytes | None
+        # Gesichtserkennung, vom Manager gesetzt:
+        self.faces_wanted = None  # (camera_id) -> bool, ob an dieser Kamera erkannt wird
+        self.recognize = None  # async (camera_id, box) -> Match | None
+        self.on_recognized = None  # async (event_id), wenn feststeht, ob jemand Bekanntes da war
 
     def start(self) -> None:
         with session() as db:
@@ -97,6 +107,8 @@ class EventManager:
                 self._spawn(self._begin(key, "server", score, box, zone, frame))
             return
         a.last_seen = now()
+        if box is not None:
+            a.box = [float(v) for v in box]
         new_source = "server" not in a.sources
         a.sources.add("server")
         if frame is not None and (score > a.score + 0.08 or new_source):
@@ -125,16 +137,59 @@ class EventManager:
         try:
             eid = await asyncio.to_thread(self._insert, cam_id, label, source, score, box, zone)
             a = Active(eid, cam_id, label, now(), now(), score, {source}, {source} if held else set())
+            a.box = [float(v) for v in box] if box is not None else None
             self.active[key] = a
             if frame is not None:
                 await asyncio.to_thread(self._update, a, score, box, zone, frame)
             else:
                 await self._fetch_snapshot(a)
             self._announce(eid)
+            if label == "person":
+                self._spawn(self._recognize(a))
         except Exception:
             log.exception("Event could not be created")
         finally:
             self._busy.discard(key)
+
+    async def _recognize(self, a: Active) -> None:
+        """Versucht mehrmals, die Person zu erkennen, solange das Ereignis läuft. Meldet danach das Ergebnis den Alarmregeln."""
+        found = None
+        try:
+            if self.faces_wanted and self.recognize and self.faces_wanted(a.camera_id):
+                for pause in FACE_TRIES:
+                    await asyncio.sleep(pause)
+                    if self.active.get((a.camera_id, a.label)) is not a:
+                        break
+                    found = await self.recognize(a.camera_id, a.box)
+                    if found:
+                        break
+            if found:
+                data = await asyncio.to_thread(self._identified, a, found)
+                if data:
+                    bus.publish({"type": "event_update", "camera_id": a.camera_id, "event": data})
+        except Exception:
+            log.exception("Face recognition for event %s", a.event_id)
+        # Auch ohne Treffer: Regeln für "nur unbekannte Personen" warten genau auf diesen Moment.
+        if self.on_recognized:
+            self._spawn(self.on_recognized(a.event_id))
+
+    def _identified(self, a: Active, found) -> dict | None:
+        from .. import audit
+        from ..models import Camera, Person
+
+        with session() as db:
+            e, p = db.get(Event, a.event_id), db.get(Person, found.person_id)
+            if not e or not p:
+                return None
+            cam = db.get(Camera, a.camera_id)
+            e.person_id, e.person_score = p.id, found.score
+            p.last_seen, p.last_camera = now(), cam.name if cam else ""
+            db.flush()
+            data = event_dict(e)
+            name, cam_name = p.name, p.last_camera
+        audit.log("system", "", "face_recognized", cam_name, i18n._("{name}, event {id}, {score} % match", name=name, id=a.event_id,
+                                                                     score=round(found.score * 100)))
+        return data
 
     def _announce(self, eid: int) -> None:
         with session() as db:

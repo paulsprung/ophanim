@@ -24,6 +24,7 @@ from ..models import AlarmRule, AuditEntry, Camera, CameraGroup, Event, Grant, I
 from ..security import Ctx, admin, auditor, check_fresh, ctx, encrypt, fresh_admin, new_token, sha256
 from ..services import health, schedule, updates
 from ..services.events import event_dict
+from ..services.faces import engine as faces
 from ..services.notify import valid_email
 from .auth import new_user, revoke_everything
 
@@ -253,6 +254,7 @@ class RuleIn(BaseModel):
     cooldown: int = Field(60, ge=0, le=86400)
     user_ids: list[int] = []
     actions: dict = {}
+    people: str = Field("", pattern="^(|known|unknown)$")
 
 
 RULE_FIELDS = list(RuleIn.model_fields)
@@ -312,6 +314,8 @@ def preview_rule(body: RuleIn, c: Ctx = Depends(admin)):
     hits = []
     for e in c.db.scalars(q):
         if e.start - last.get(e.camera_id, 0) < body.cooldown or not schedule.active(body.schedule, e.start):
+            continue
+        if body.people and e.label == "person" and (body.people == "known") != (e.person_id is not None):
             continue
         last[e.camera_id] = e.start
         hits.append(e)
@@ -491,6 +495,7 @@ class SettingsIn(BaseModel):
     webhook_url: str | None = None
     mcp_enabled: bool | None = None
     key_saved: bool | None = None
+    faces_enabled: bool | None = None
 
 
 @router.get("/settings")
@@ -655,6 +660,7 @@ def system(c: Ctx = Depends(admin)):
     }
     return {
         "version": __version__, "cpu": psutil.cpu_percent(), "memory": psutil.virtual_memory().percent,
+        "faces": {**faces.status(), "enabled": bool(appsettings.get("faces_enabled"))},
         "disk": {"total": disk.total, "used": disk.used, "percent": disk.percent},
         "recordings_bytes": sum(u["bytes"] for u in usage.values()), "usage": usage,
         "events": c.db.scalar(select(func.count(Event.id))), "go2rtc": manager.go2rtc.running,

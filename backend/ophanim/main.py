@@ -27,7 +27,7 @@ log = logging.getLogger("ophanim")
 
 init_db()
 
-from .api import admin, auth, cameras, media, metrics  # noqa: E402  (braucht die angelegte Datenbank)
+from .api import admin, auth, cameras, media, metrics, people  # noqa: E402  (braucht die angelegte Datenbank)
 from .mcp_server import gate as mcp_gate  # noqa: E402
 from .services.manager import manager  # noqa: E402
 
@@ -106,6 +106,7 @@ app.include_router(admin.router)
 app.include_router(cameras.router)
 app.include_router(media.router)
 app.include_router(metrics.router)
+app.include_router(people.router)
 
 
 @app.get("/api/health")

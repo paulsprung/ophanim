@@ -179,7 +179,9 @@ class AlarmEngine:
         self._last: dict[tuple[int, int], float] = {}
         self.link = None  # Callable[[camera_id], ReolinkLink | None]
 
-    async def handle(self, event_id: int) -> None:
+    async def handle(self, event_id: int, recognized: bool = False) -> None:
+        """Prüft die Regeln für ein neues Ereignis. Regeln mit Personenfilter ("nur bekannte" oder "nur unbekannte")
+        warten bei Personen, bis die Gesichtserkennung fertig ist; dann kommt dieser Aufruf ein zweites Mal mit recognized."""
         with session() as db:
             ev = db.get(Event, event_id)
             cam = db.get(Camera, ev.camera_id) if ev else None
@@ -189,6 +191,11 @@ class AlarmEngine:
         armed = schedule.system_armed(now())
         for r in rules:
             if (r.camera_ids and cam.id not in r.camera_ids) or (r.labels and ev.label not in r.labels):
+                continue
+            waits = ev.label == "person" and r.people in ("known", "unknown")
+            if waits != recognized:
+                continue
+            if waits and (r.people == "known") != (ev.person_id is not None):
                 continue
             # Ausfälle werden immer gemeldet, auch unscharf.
             if r.only_armed and not armed and ev.label not in ("offline", "alarm"):
@@ -204,10 +211,18 @@ class AlarmEngine:
             except Exception:
                 log.exception("Alarm rule %s", r.name)
 
+    async def recognized(self, event_id: int) -> None:
+        await self.handle(event_id, recognized=True)
+
     async def _run(self, r: AlarmRule, ev: Event, cam: Camera) -> None:
         acts = r.actions or {}
         when = datetime.fromtimestamp(ev.start, ZoneInfo(appsettings.get("timezone"))).strftime(_("%d/%m/%Y %H:%M:%S"))
-        title = f"{label_name(ev.label)}: {cam.name}"
+        if ev.label == "person" and ev.person:
+            title = f"{ev.person.name}: {cam.name}"
+        elif ev.label == "person" and r.people == "unknown":
+            title = f"{_('Unknown person')}: {cam.name}"
+        else:
+            title = f"{label_name(ev.label)}: {cam.name}"
         body = _("{time}, zone {zone}", time=when, zone=ev.zone) if ev.zone else when
         url = f"{settings.public_url}/live?k={cam.id}&t={int(ev.start)}"
         with session() as db:
@@ -254,6 +269,7 @@ class AlarmEngine:
             res = await cl.post(appsettings.get("webhook_url"), json={
                 "text": f"{title} ({body})", "title": title, "rule": r.name, "event_id": ev.id, "label": ev.label,
                 "camera_id": cam.id, "camera": cam.name, "zone": ev.zone, "start": ev.start, "url": url,
+                "person": ev.person.name if ev.person else None,
             })
             res.raise_for_status()
 

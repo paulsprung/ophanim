@@ -6,7 +6,7 @@ import time
 
 from sqlalchemy import select
 
-from .. import i18n
+from .. import appsettings, i18n
 from ..config import settings
 from ..db import now, session
 from ..models import Camera
@@ -15,6 +15,7 @@ from .bus import bus
 from .detector import DetectorService
 from .events import EventManager
 from .export import ExportWorker
+from .faces import engine as faces
 from .go2rtc import Go2rtc
 from .media import image_size
 from .notify import AlarmEngine
@@ -53,10 +54,14 @@ class Manager:
         bus.attach(self._loop)
         self.events.on_start = self.alarms.handle
         self.events.grab = self.snapshot
+        self.events.faces_wanted = self._faces_wanted
+        self.events.recognize = self._recognize
+        self.events.on_recognized = self.alarms.recognized
         self.alarms.link = self.links.get
         if settings.no_services:
             return
         await asyncio.to_thread(self.detector.model.load)
+        await asyncio.to_thread(faces.load)
         self.events.start()
         self.exports.start()
         with session() as db:
@@ -151,6 +156,30 @@ class Manager:
 
     def _server_detection(self, cam_id, label, score, box, zone, frame) -> None:
         self._loop.call_soon_threadsafe(self.events.detection, cam_id, label, score, box, zone, frame)
+
+    def _faces_wanted(self, cam_id: int) -> bool:
+        if not faces.available or not appsettings.get("faces_enabled"):
+            return False
+        with session() as db:
+            cam = db.get(Camera, cam_id)
+            return bool(cam and cam.face_recognition)
+
+    async def _recognize(self, cam_id: int, box):
+        """Volles Standbild holen und darin nach bekannten Gesichtern suchen. Der Nebenstream wäre für Gesichter zu klein."""
+        data = None
+        link = self.links.get(cam_id)
+        if link and link.online and (raw := await link.snapshot()) and len(raw) < 15 * 1024 * 1024 and (info := image_size(raw)) and info[0] == "jpeg":
+            data = raw
+        if not data:
+            data = await self.go2rtc.frame(cam_id, "main")
+        if not data:
+            return None
+        from .media import decode_image
+
+        img = await asyncio.to_thread(decode_image, data)
+        if img is None:
+            return None
+        return await asyncio.to_thread(faces.identify, img, box)
 
     def _camera_signal(self, cam_id: int, label: str, on: bool) -> None:
         with session() as db:
