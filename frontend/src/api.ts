@@ -75,6 +75,33 @@ export class ApiError extends Error {
   constructor(public status: number, message: string, public code?: string) { super(message); }
 }
 
+/**
+ * API-Pfad mit eingesetzten Werten: apiPath`/cameras/${id}/sd?start=${a}`. Jeder Wert wird kodiert und bleibt ein Stück,
+ * "../", "/" oder "?" aus Adresse oder Daten führen so nie auf einen anderen Endpunkt.
+ */
+export const apiPath = (s: TemplateStringsArray, ...v: (string | number)[]) => s.reduce((a, x, i) => a + encodeURIComponent(String(v[i - 1])) + x);
+/** Kennung aus der Adresse: nur Ziffern. */
+export const isId = (v: unknown): v is string => typeof v === "string" && /^\d{1,15}$/.test(v);
+/** Link-Token aus der Adresse (Einladung, Handy-Link). */
+export const isToken = (v: unknown): v is string => typeof v === "string" && /^[\w-]{1,200}$/.test(v);
+
+/** SHA-256 des Stammzertifikats, wie es dieser Server ausliefert, als AA:BB:…; leer, wenn es sich nicht sicher ermitteln lässt. */
+let certFp: Promise<string> | null = null;
+export function rootCertFingerprint(): Promise<string> {
+  // Nur über https: sonst könnte, wer die Verbindung abhört, Datei und Fingerabdruck gemeinsam fälschen. crypto.subtle gibt es dort ohnehin nicht.
+  if (DEMO || typeof crypto === "undefined" || !crypto.subtle || location.protocol !== "https:") return Promise.resolve("");
+  return certFp ??= (async () => {
+    try {
+      const r = await fetch("/ophanim-root.crt", { credentials: "omit", cache: "no-store" });
+      const pem = r.ok ? (await r.text()).match(/-----BEGIN CERTIFICATE-----([A-Za-z0-9+/=\s]+)-----END CERTIFICATE-----/) : null;
+      if (!pem) return "";
+      const der = Uint8Array.from(atob(pem[1].replace(/\s+/g, "")), (c) => c.charCodeAt(0));
+      const sum = new Uint8Array(await crypto.subtle.digest("SHA-256", der));
+      return Array.from(sum, (b) => b.toString(16).padStart(2, "0").toUpperCase()).join(":");
+    } catch { return ""; }
+  })();
+}
+
 // Wird von der Oberfläche gesetzt: öffnet den Dialog „Identität bestätigen“.
 export const hooks: { reauth: null | (() => Promise<boolean>); unauthorized: null | (() => void) } = { reauth: null, unauthorized: null };
 

@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { Copy, Download, Trash2 } from "lucide-react";
 import { useState } from "react";
-import { api, fBytes, fDateTime, fDuration, fromLocalInput, toLocalInput, type Camera, type ExportRow } from "../api";
+import { api, apiPath, fBytes, fDateTime, fDuration, fromLocalInput, toLocalInput, type Camera, type ExportRow } from "../api";
 import { useApp, useMessages } from "../app";
 import { t } from "../i18n";
 import { Download as DownloadLink } from "../media";
@@ -45,7 +45,7 @@ export default function ExportsPage() {
   const { data, reload } = useLoad<ExportRow[]>("/exports", 5000);
   const [busy, run] = useBusy();
   useMessages((m) => { if (m.type === "export") reload(); });
-  const decide = (id: number, approve: boolean) => run(async () => { await api(`/exports/${id}/decide`, "POST", { approve }); toast(approve ? t("Export approved.") : t("Export rejected.")); reload(); });
+  const decide = (id: number, approve: boolean) => run(async () => { await api(apiPath`/exports/${id}/decide`, "POST", { approve }); toast(approve ? t("Export approved.") : t("Export rejected.")); reload(); });
   return (
     <div className="page-in">
       <div className="page-head"><h1>{t("Exports")}</h1></div>
@@ -62,8 +62,8 @@ export default function ExportsPage() {
               <td><span className={`tag ${STATUS[e.status]?.[1]}`}>{STATUS[e.status]?.[0]}</span>{e.approved_by && <div className="small muted">{t("by {name}", { name: e.approved_by })}</div>}{e.error && <div className="small danger-text">{e.error}</div>}{e.sha256 && <div className="small muted sha" title={`${t("File checksum")}: SHA-256 ${e.sha256}`}><span>SHA-256 {e.sha256.slice(0, 12)}…</span><button type="button" className="btn quiet icon" aria-label={t("Copy checksum")} title={t("Copy checksum")} onClick={() => copySum(e.sha256!)}><Copy size={14} /></button></div>}</td>
               <td className="acts"><div className="row" style={{ justifyContent: "flex-end" }}>
                 {e.can_approve && <><button className="btn primary" disabled={busy} onClick={() => decide(e.id, true)}>{t("Approve")}</button><button className="btn" disabled={busy} onClick={() => decide(e.id, false)}>{t("Reject")}</button></>}
-                {e.status === "done" && (e.mine || me.role === "admin") && <DownloadLink className="btn" path={`/exports/${e.id}/file`}><Download size={17} />{t("Download ({size})", { size: fBytes(e.size) })}</DownloadLink>}
-                {(e.mine || me.role === "admin") && e.status !== "running" && <button className="btn quiet icon" aria-label={t("Delete export")} title={t("Delete export")} onClick={async () => (await ask(t("Delete export?"), t("This deletes the file from the server. The recording itself is kept until its retention period ends."), t("Delete export"))) && run(async () => { await api(`/exports/${e.id}`, "DELETE"); reload(); })}><Trash2 size={17} /></button>}
+                {e.status === "done" && (e.mine || me.role === "admin") && <DownloadLink className="btn" path={apiPath`/exports/${e.id}/file`}><Download size={17} />{t("Download ({size})", { size: fBytes(e.size) })}</DownloadLink>}
+                {(e.mine || me.role === "admin") && e.status !== "running" && <button className="btn quiet icon" aria-label={t("Delete export")} title={t("Delete export")} onClick={async () => (await ask(t("Delete export?"), t("This deletes the file from the server. The recording itself is kept until its retention period ends."), t("Delete export"))) && run(async () => { await api(apiPath`/exports/${e.id}`, "DELETE"); reload(); })}><Trash2 size={17} /></button>}
               </div></td>
             </tr>))}</tbody>
         </table></div>

@@ -1,6 +1,6 @@
 import { ImagePlus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, DEMO, upload, type Camera, type Ev } from "../api";
+import { api, apiPath, DEMO, upload, type Camera, type Ev } from "../api";
 import { useApp } from "../app";
 import { Img } from "../media";
 import { ask, Dialog, Empty, Field, Range, SaveBar, toast, toastError, useBusy, useDraft, useLoad } from "../ui";
@@ -34,7 +34,7 @@ export function PlanView({ plan, cams, hot = [], onPick, onMove, selected }: { p
   }, [plan.id]);
   return (
     <div className="plan" ref={box}>
-      <Img path={`/plans/${plan.id}/image?v=${plan.v}`} alt={plan.name} draggable={false} />
+      <Img path={apiPath`/plans/${plan.id}/image?v=${plan.v}`} alt={plan.name} draggable={false} />
       <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none"
         onPointerMove={(e) => { if (drag === null || !onMove) return; const r = e.currentTarget.getBoundingClientRect(); onMove(drag, Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))); }}
         onPointerUp={() => setDrag(null)} onPointerLeave={() => setDrag(null)}>
@@ -74,11 +74,11 @@ export default function PlansPage() {
     if (i === cur || (dirty && !(await ask(t("Discard changes?"), t("Your changes to “{name}” are not saved yet.", { name: p?.name ?? "" }), t("Discard"))))) return;
     setCur(i); setSel(undefined);
   };
-  const save = (e: React.FormEvent) => { e.preventDefault(); if (p && dirty) run(async () => { await api(`/plans/${p.id}`, "PUT", { name: p.name, markers: p.markers }); await reload(); toast(t("Plan saved.")); }); };
+  const save = (e: React.FormEvent) => { e.preventDefault(); if (p && dirty) run(async () => { await api(apiPath`/plans/${p.id}`, "PUT", { name: p.name, markers: p.markers }); await reload(); toast(t("Plan saved.")); }); };
   const patch = (cam: number, v: Partial<Marker>) => setP((x) => x && { ...x, markers: x.markers.map((m) => (m.camera_id === cam ? { ...m, ...v } : m)) });
   const m = p?.markers.find((x) => x.camera_id === sel);
   const free = cams.filter((c) => !p?.markers.some((x) => x.camera_id === c.id));
-  const create = (f: File) => run(async () => { await upload(`/plans?name=${encodeURIComponent(name || f.name.replace(/\.\w+$/, ""))}`, f); await reload(); setAdd(false); setName(""); setCur(data?.length ?? 0); toast(t("Plan added. Now place the cameras.")); });
+  const create = (f: File) => run(async () => { await upload(apiPath`/plans?name=${name || f.name.replace(/\.\w+$/, "")}`, f); await reload(); setAdd(false); setName(""); setCur(data?.length ?? 0); toast(t("Plan added. Now place the cameras.")); });
   return (
     <div className="page-in">
       <div className="page-head"><h1>{t("Site plans")}</h1><button className="btn primary" onClick={() => setAdd(true)}><ImagePlus size={18} />{t("Add plan")}</button></div>
@@ -95,7 +95,7 @@ export default function PlansPage() {
         {m && <div className="subbox"><div className="row between"><b>{cams.find((c) => c.id === sel)?.name}</b><button type="button" className="btn quiet" onClick={() => { setP({ ...p, markers: p.markers.filter((x) => x !== m) }); setSel(undefined); }}>{t("Remove from plan")}</button></div>
           <div className="cols"><Field label={t("Direction")}><Range value={m.angle} min={-180} max={180} unit="°" live onCommit={(v) => patch(m.camera_id, { angle: v })} /></Field><Field label={t("Field of view")}><Range value={m.spread} min={10} max={360} unit="°" live onCommit={(v) => patch(m.camera_id, { spread: v })} /></Field><Field label={t("Range")} hint={t("Share of the plan width.")}><Range value={Math.round(m.reach * 100)} min={3} max={80} unit=" %" live onCommit={(v) => patch(m.camera_id, { reach: v / 100 })} /></Field></div></div>}
         <div>
-          <button type="button" className="btn danger" onClick={async () => (await ask(t("Delete plan?"), t("“{name}” will be deleted. The cameras are not affected.", { name: p.name }), t("Delete plan"))) && run(async () => { await api(`/plans/${p.id}`, "DELETE"); setCur(0); setSel(undefined); await reload(); })}><Trash2 size={17} />{t("Delete plan")}</button>
+          <button type="button" className="btn danger" onClick={async () => (await ask(t("Delete plan?"), t("“{name}” will be deleted. The cameras are not affected.", { name: p.name }), t("Delete plan"))) && run(async () => { await api(apiPath`/plans/${p.id}`, "DELETE"); setCur(0); setSel(undefined); await reload(); })}><Trash2 size={17} />{t("Delete plan")}</button>
         </div>
         <SaveBar dirty={dirty} busy={busy} onReset={reset} label={t("Save plan")} />
       </form>}

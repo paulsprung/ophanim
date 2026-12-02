@@ -1,8 +1,8 @@
 import { plural, t } from "../i18n";
 import { Copy, Plus } from "lucide-react";
 import { useState } from "react";
-import { api, fDateTime, fDay } from "../api";
-import { ask, Check, Dialog, Empty, Field, toast, useBusy, useLoad, Section } from "../ui";
+import { api, apiPath, fDateTime, fDay } from "../api";
+import { ask, CertFingerprint, Check, Dialog, Empty, Field, toast, useBusy, useLoad, Section } from "../ui";
 import { Select } from "../fields";
 
 interface Token { id: number; name: string; hint: string; owner: string; scopes: string[]; allowed_nets: string[]; expires_at: number | null; last_used: number | null; last_ip: string; calls: number }
@@ -17,7 +17,10 @@ export default function AiPage() {
   const [busy, run] = useBusy();
   if (!data) return null;
   const config = JSON.stringify({ mcpServers: { ophanim: { type: "http", url: data.url, headers: { Authorization: `Bearer ${token || "oph_…"}` } } } }, null, 2);
-  const rootCert = (() => { try { return `http://${new URL(data.url).hostname}/ophanim-root.crt`; } catch { return "/ophanim-root.crt"; } })();
+  // Über https, sobald diese Seite schon darüber läuft.
+  const rootCert = (() => {
+    try { const u = new URL(data.url); return location.protocol === "https:" ? `https://${u.protocol === "https:" ? u.host : u.hostname}/ophanim-root.crt` : `http://${u.hostname}/ophanim-root.crt`; } catch { return "/ophanim-root.crt"; }
+  })();
   const copy = (text: string, msg: string) => navigator.clipboard.writeText(text).then(() => toast(msg)).catch(() => toast(t("Copying is not allowed here. Select the text by hand.")));
   return (
     <div className="page-in narrow">
@@ -32,12 +35,13 @@ export default function AiPage() {
           <tr key={tok.id}><td><b>{tok.name}</b><div className="muted small nowrap"><code className="hint">{tok.hint}…</code> {t("by {owner}", { owner: tok.owner })}</div></td><td><div className="chips">{tok.scopes.map((s) => <span key={s} className={`tag ${s === "control" ? "yellow" : ""}`}>{NAMES[s] ?? s}</span>)}</div></td>
             <td className="opt">{tok.allowed_nets.join(", ") || t("All")}</td><td className="opt num">{tok.last_used ? <><span className="nowrap">{fDateTime(tok.last_used, { seconds: false })}</span><div className="muted small" title={tok.last_ip ? t("Last from {ip}", { ip: tok.last_ip }) : undefined}>{plural(tok.calls, "{n} call", "{n} calls")}</div></> : t("Never")}</td>
             <td className="num nowrap">{!tok.expires_at ? t("Unlimited") : tok.expires_at < Date.now() / 1000 ? <span className="tag red">{t("Expired")}</span> : fDay(tok.expires_at)}</td>
-            <td><div className="row end"><button className="btn quiet danger" onClick={async () => (await ask(t("Delete key?"), t("“{name}” loses access immediately.", { name: tok.name }), t("Delete key"))) && run(async () => { await api(`/mcp/tokens/${tok.id}`, "DELETE"); await reload(); })}>{t("Delete")}</button></div></td></tr>))}</tbody></table></div>)}
+            <td><div className="row end"><button className="btn quiet danger" onClick={async () => (await ask(t("Delete key?"), t("“{name}” loses access immediately.", { name: tok.name }), t("Delete key"))) && run(async () => { await api(apiPath`/mcp/tokens/${tok.id}`, "DELETE"); await reload(); })}>{t("Delete")}</button></div></td></tr>))}</tbody></table></div>)}
       </Section>
       <Section title={t("Connect")} about={t("Streamable HTTP with the key as a bearer token.")} action={<button className="btn" onClick={() => copy(config, t("Configuration copied."))}><Copy size={16} />{t("Copy")}</button>}>
         <pre className="code">{config}</pre>
         <div className="certnote">
           <p>{t("If Ophanim uses its own certificate, install the root certificate on the computer running the AI, or point the application at the file:")} <a href={rootCert} download>ophanim-root.crt</a></p>
+          <CertFingerprint />
           <pre className="code">{`# Python
 SSL_CERT_FILE=/path/to/ophanim-root.crt
 # Node.js

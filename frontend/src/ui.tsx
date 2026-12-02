@@ -1,6 +1,6 @@
 import { Eye, EyeOff, Plus, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, type Sched } from "./api";
+import { api, ApiError, rootCertFingerprint, type Sched } from "./api";
 import { NumInput, TimeInput } from "./fields";
 import { t } from "./i18n";
 
@@ -230,4 +230,11 @@ export function useBusy() {
 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="empty"><strong>{title}</strong>{children}</div>;
+}
+
+/** Fingerabdruck des Stammzertifikats neben dem Link zum Herunterladen. Ohne https oder bei einem Fehler: nichts. */
+export function CertFingerprint() {
+  const [fp, setFp] = useState("");
+  useEffect(() => { let off = false; rootCertFingerprint().then((f) => !off && setFp(f)); return () => { off = true; }; }, []);
+  return fp ? <p className="muted small certfp">SHA-256 <code className="hint">{fp}</code> {t("Compare with the fingerprint shown at installation.")}</p> : null;
 }

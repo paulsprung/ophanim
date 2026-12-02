@@ -1,7 +1,7 @@
 import { Check as Tick, Copy, EyeOff, ImagePlus, Plus, Power, ShieldCheck, Smartphone, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, fDateTime, fDay, upload, type EnrollLink, type PeopleData, type Person, type Pose } from "../api";
+import { api, ApiError, apiPath, fDateTime, fDay, upload, type EnrollLink, type PeopleData, type Person, type Pose } from "../api";
 import { useApp } from "../app";
 import { plural, t } from "../i18n";
 import { Img } from "../media";
@@ -14,9 +14,9 @@ const LINK_SECONDS = 15 * 60;
 // Wer selbst am Handy unterschrieben hat, ohne dass ein Administrator die Einwilligung erfasst hat, hat kein consent_by.
 const consentLine = (p: Person) => !p.consent_by ? t("Signed on the phone {date}", { date: fDay(p.consent_at) })
   : t(p.signed ? "Consent {date} by {user}, signed by the person" : p.self_consent_at ? "Consent {date} by {user}, confirmed by the person" : "Consent {date} by {user}", { date: fDay(p.consent_at), user: p.consent_by });
-const facePath = (p: Person, sid: number) => `/people/${p.id}/samples/${sid}.jpg`;
+const facePath = (p: Person, sid: number) => apiPath`/people/${p.id}/samples/${sid}.jpg`;
 // Der Zeitpunkt im Pfad lädt das Bild neu, wenn die Person erneut unterschreibt. Der Server beachtet ihn nicht.
-const sigPath = (p: Person) => `/people/${p.id}/signature.png?v=${Math.round(p.self_consent_at ?? 0)}`;
+const sigPath = (p: Person) => apiPath`/people/${p.id}/signature.png?v=${Math.round(p.self_consent_at ?? 0)}`;
 const Pending = () => <span className="state"><i className="lamp warn" aria-hidden />{t("Waiting for signature")}</span>;
 
 export default function PeoplePage() {
@@ -33,7 +33,7 @@ export default function PeoplePage() {
   const toggle = (v: boolean) => run(async () => { await api("/settings", "PUT", { faces_enabled: v }); await reload(); toast(v ? t("Face recognition is on.") : t("Face recognition is off.")); });
   const remove = async (p: Person) => {
     if (!(await ask(t("Delete {name}?", { name: p.name }), t("Deletes all face photos and removes the name from every event. Use this when consent is withdrawn."), t("Delete person")))) return false;
-    return run(async () => { await api(`/people/${p.id}`, "DELETE"); await reload(); toast(t("{name} deleted.", { name: p.name })); });
+    return run(async () => { await api(apiPath`/people/${p.id}`, "DELETE"); await reload(); toast(t("{name} deleted.", { name: p.name })); });
   };
   const addButton = <button className="btn primary" onClick={() => setAdding(true)}><Plus size={18} />{t("Add person")}</button>;
   return (
@@ -111,7 +111,7 @@ function AddDialog({ phone, onClose, onDone }: { phone: boolean; onClose: () => 
     const p = await api<Person>("/people", "POST", { name: f.name.trim(), sign_on_phone: true });
     // Die Person gibt es jetzt. Scheitert der Link, öffnet sich der Dialog trotzdem, mit "Neuer Link" darin.
     let l: EnrollLink | null = null;
-    try { l = await api<EnrollLink>(`/people/${p.id}/enroll-link`, "POST"); } catch (e) { toastError(e); }
+    try { l = await api<EnrollLink>(apiPath`/people/${p.id}/enroll-link`, "POST"); } catch (e) { toastError(e); }
     await onDone(p, l);
   });
   const opt = (value: string, label: string, hint?: string, disabled?: boolean) => (
@@ -160,7 +160,7 @@ function PersonDialog({ p, first, phone, onClose, onChanged, onDelete }: { p: Pe
   const [wasPending, setWasPending] = useState(pending);
   if (wasPending && !pending) { setWasPending(false); set({ ...f, consent_note: p.consent_note }); }
   const newLink = () => run(async () => {
-    const l = await api<EnrollLink>(`/people/${p.id}/enroll-link`, "POST");
+    const l = await api<EnrollLink>(apiPath`/people/${p.id}/enroll-link`, "POST");
     await onChanged();
     setLink(l); setSince(l.expires_at - LINK_SECONDS); setLinkOpen(true);
   });
@@ -168,7 +168,7 @@ function PersonDialog({ p, first, phone, onClose, onChanged, onDelete }: { p: Pe
   const dirty = f.name.trim() !== p.name || f.consent_note.trim() !== p.consent_note;
 
   const save = () => run(async () => {
-    await api(`/people/${p.id}`, "PUT", { name: f.name.trim(), consent_note: f.consent_note.trim() });
+    await api(apiPath`/people/${p.id}`, "PUT", { name: f.name.trim(), consent_note: f.consent_note.trim() });
     await onChanged();
     toast(t("Person saved."));
   });
@@ -178,7 +178,7 @@ function PersonDialog({ p, first, phone, onClose, onChanged, onDelete }: { p: Pe
     for (const [i, x] of files.entries()) {
       setUp([i + 1, files.length]);
       if (!["image/jpeg", "image/png"].includes(x.type) || x.size > MAX_BYTES) { toastError(new Error(t("{file}: Only JPEG or PNG up to 12 MB.", { file: x.name }))); continue; }
-      try { await upload(`/people/${p.id}/samples`, x); ok++; await onChanged(); } catch (e) {
+      try { await upload(apiPath`/people/${p.id}/samples`, x); ok++; await onChanged(); } catch (e) {
         if (e instanceof ApiError && e.code === "cancelled") break;
         toastError(new Error(t("{file}: {error}", { file: x.name, error: (e as Error).message })));
       }
@@ -186,7 +186,7 @@ function PersonDialog({ p, first, phone, onClose, onChanged, onDelete }: { p: Pe
     setUp(null);
     if (ok) toast(plural(ok, "{n} photo added.", "{n} photos added."));
   };
-  const drop = (sid: number) => run(async () => { await api(`/people/${p.id}/samples/${sid}`, "DELETE"); await onChanged(); toast(t("Photo removed.")); });
+  const drop = (sid: number) => run(async () => { await api(apiPath`/people/${p.id}/samples/${sid}`, "DELETE"); await onChanged(); toast(t("Photo removed.")); });
 
   return (
     <Dialog wide title={p.name} onClose={onClose}>
@@ -204,7 +204,7 @@ function PersonDialog({ p, first, phone, onClose, onChanged, onDelete }: { p: Pe
         </div>
         {showLink && <PhoneLink p={p} link={link} since={since} busy={busy} onNew={newLink} onChanged={onChanged}
           onClose={() => { setLinkOpen(false); setLink(null); }}
-          onRevoke={() => run(async () => { await api(`/people/${p.id}/enroll-link`, "DELETE"); await onChanged(); setLinkOpen(false); setLink(null); toast(t("Link revoked.")); })} />}
+          onRevoke={() => run(async () => { await api(apiPath`/people/${p.id}/enroll-link`, "DELETE"); await onChanged(); setLinkOpen(false); setLink(null); toast(t("Link revoked.")); })} />}
         {!pending && <>
         <div className="face-grid">
           {p.samples.map((s, i) => (

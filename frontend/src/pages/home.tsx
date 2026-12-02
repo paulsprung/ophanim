@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight, MonitorPlay } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, fDate, fTime, type TimelineData } from "../api";
+import { api, apiPath, fDate, fTime, type TimelineData } from "../api";
 import { useApp, useMessages } from "../app";
 import { t, plural } from "../i18n";
 import { Img } from "../media";
@@ -30,7 +30,7 @@ export function HomePage() {
   const start = dayStartOf(now - day * 86400);
   const rows = useMemo(() => cams.filter((c) => c.enabled && c.permissions.includes("playback")), [cams]);
   const key = rows.map((c) => c.id).join(",");
-  const load = () => key && api<TimelineData>(`/timeline?start=${start}&end=${start + 86400}&cameras=${key}`).then(setTl).catch(() => {});
+  const load = () => key && api<TimelineData>(apiPath`/timeline?start=${start}&end=${start + 86400}&cameras=${key}`).then(setTl).catch(() => {});
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [key, start]);
   useMessages((m) => { if (m.type === "event_start" || m.type === "event_end") setTimeout(load, 400); if (m.type === "camera") reload(); });
 
@@ -80,7 +80,7 @@ export function HomePage() {
           {rows.length > 1 && <p className="muted small" style={{ textAlign: "center" }}>{t("From the outer ring inward: {names}.", { names: rows.slice(0, 8).map((c) => c.name).join(", ") })}{rows.length > 8 && ` ${t("You can find {n} more in Search.", { n: rows.length - 8 })}`}</p>}
         </div>}
       </div>}
-      {!rows.length && <div className="cards">{cams.map((c) => <Link key={c.id} className="card" to={`/live?k=${c.id}`}><div className="pic"><Img path={`/cameras/${c.id}/snapshot.jpg`} alt="" /></div><b>{c.name}</b></Link>)}</div>}
+      {!rows.length && <div className="cards">{cams.map((c) => <Link key={c.id} className="card" to={`/live?k=${c.id}`}><div className="pic"><Img path={apiPath`/cameras/${c.id}/snapshot.jpg`} alt="" /></div><b>{c.name}</b></Link>)}</div>}
     </div>
   );
 }

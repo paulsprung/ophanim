@@ -78,6 +78,59 @@ def init_size(path: Path) -> int:
 
 
 MAX_PIXELS = 40_000_000
+# Handybilder und Unterschriften: Kein Handy schickt mehr, und je kleiner die Grenze, desto weniger Rechenzeit pro Bild.
+PHONE_PIXELS = 16_000_000
+# Ein progressives JPEG kommt mit etwa zehn Durchgängen (Scans) aus. Jeder weitere lässt den Decoder das ganze Bild noch
+# einmal bearbeiten: Ein Bild mit Tausenden wiederholter Scans kostet bei wenigen MB über 20 s Rechenzeit. Statt
+# progressive JPEGs ganz abzulehnen (manche Handys und Kameras schicken sie), zählt hier jeder Scan.
+MAX_SCANS = 64
+# Fremde Bilder (Kamera, Handy-Link, KI-Zugang) werden nur hier ausgepackt. Zwei Threads reichen dafür, und ein Angreifer
+# mit vielen teuren Bildern belegt höchstens diese zwei, nie den allgemeinen Vorrat für Datenbank, Protokoll und Ereignisse.
+decode_pool = concurrent.futures.ThreadPoolExecutor(max_workers=2, thread_name_prefix="decode")
+
+
+def jpeg_scans(data: bytes) -> int | None:
+    """Zählt die Scans (SOS-Marker) eines JPEG, ohne es auszupacken. None, wenn der Aufbau nicht stimmt."""
+    if data[:2] != b"\xff\xd8":
+        return None
+    pos, n, size = 2, 0, len(data)
+    while pos + 1 < size:
+        if data[pos] != 0xFF:
+            return None
+        marker = data[pos + 1]
+        if marker == 0xFF:  # Füllbytes
+            pos += 1
+            continue
+        if marker == 0xD9:  # Ende des Bildes
+            return n
+        if marker in (0xD8, 0x01) or 0xD0 <= marker <= 0xD7:
+            pos += 2
+            continue
+        if pos + 4 > size:
+            return None
+        length = struct.unpack(">H", data[pos + 2:pos + 4])[0]
+        if length < 2:
+            return None
+        pos += 2 + length
+        if marker != 0xDA:
+            continue
+        n += 1
+        if n > MAX_SCANS:
+            return n
+        # Nach dem SOS folgen die komprimierten Daten bis zum nächsten echten Marker (nicht FF00, nicht RSTn).
+        while True:
+            pos = data.find(b"\xff", pos)
+            if pos < 0 or pos + 1 >= size:
+                return n
+            nxt = data[pos + 1]
+            if nxt == 0x00 or 0xD0 <= nxt <= 0xD7:
+                pos += 2
+                continue
+            if nxt == 0xFF:
+                pos += 1
+                continue
+            break
+    return n
 
 
 def image_size(data: bytes) -> tuple[str, int, int] | None:

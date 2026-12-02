@@ -1,7 +1,7 @@
 import { ChevronLeft, Plus, VideoOff } from "lucide-react";
 import { useEffect, useState } from "react";
-import { Link, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { api, fBytes, fDuration, fTime, fromLocalInput, labelName, toLocalInput, type CameraFull, type Group, type PeopleData, type Zone } from "../api";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+import { api, apiPath, fBytes, isId, fDuration, fTime, fromLocalInput, labelName, toLocalInput, type CameraFull, type Group, type PeopleData, type Zone } from "../api";
 import { useApp } from "../app";
 import { t } from "../i18n";
 import { Img } from "../media";
@@ -31,7 +31,7 @@ function List() {
       <div className="cards">
         {mine.map((c) => (
           <Link key={c.id} className="card" to={`${c.id}`}>
-            <div className="pic">{c.status.online ? <Img path={`/cameras/${c.id}/snapshot.jpg`} alt="" /> : <span className="noimg"><VideoOff size={28} strokeWidth={1.7} aria-hidden />{t("No image")}</span>}</div>
+            <div className="pic">{c.status.online ? <Img path={apiPath`/cameras/${c.id}/snapshot.jpg`} alt="" /> : <span className="noimg"><VideoOff size={28} strokeWidth={1.7} aria-hidden />{t("No image")}</span>}</div>
             <div className="txt">
               {/* Der Normalfall braucht keinen Text, die Lampe reicht. Nur eine Abweichung wird ausgeschrieben, damit sie auffällt. */}
               <b className="card-name"><span className={`lamp ${lamp(c)}`} role="img" aria-label={stateText(c)} />{c.name}</b>
@@ -60,12 +60,12 @@ function GroupDialog({ g, onClose }: { g: Group; onClose: () => void }) {
   const [busy, run] = useBusy();
   return (
     <Dialog title={g.id ? t("Edit group") : t("Create group")} onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api(g.id ? `/groups/${g.id}` : "/groups", g.id ? "PUT" : "POST", f); await reloadCams(); toast(t("Group saved.")); onClose(); }); }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api(g.id ? apiPath`/groups/${g.id}` : "/groups", g.id ? "PUT" : "POST", f); await reloadCams(); toast(t("Group saved.")); onClose(); }); }}>
         <Field label={t("Name")}><input className="input" required maxLength={120} value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Field>
         <Field label={t("Description")}><input className="input" maxLength={300} value={f.description} onChange={(e) => set({ ...f, description: e.target.value })} /></Field>
         <div className="field"><span>{t("Cameras")}</span><Chips label={t("Cameras")} value={f.camera_ids} options={cams.map((c) => ({ value: c.id, label: c.name }))} onChange={(v) => set({ ...f, camera_ids: v })} /></div>
         <div className="dlg-foot">
-          {!!g.id && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={async () => (await ask(t("Delete group?"), t("All access to “{name}” is removed. The cameras are not affected.", { name: g.name }), t("Delete group"))) && run(async () => { await api(`/groups/${g.id}`, "DELETE"); await reloadCams(); onClose(); })}>{t("Delete")}</button>}
+          {!!g.id && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={async () => (await ask(t("Delete group?"), t("All access to “{name}” is removed. The cameras are not affected.", { name: g.name }), t("Delete group"))) && run(async () => { await api(apiPath`/groups/${g.id}`, "DELETE"); await reloadCams(); onClose(); })}>{t("Delete")}</button>}
           <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
           <button className="btn primary" disabled={busy}>{t("Save group")}</button>
         </div>
@@ -162,9 +162,12 @@ const TAB_PATH: Record<string, string> = { general: "", record: "recording", det
 function Detail() {
   const { id, tab: part } = useParams();
   const nav = useNavigate();
-  const { data: cam, error, reload } = useLoad<CameraFull>(`/cameras/${id}`);
+  // Die Kennung kommt aus der Adresse und landet im API-Pfad: nur Ziffern, sonst zurück zur Liste.
+  const ok = isId(id);
+  const { data: cam, error, reload } = useLoad<CameraFull>(ok ? apiPath`/cameras/${id}` : null);
   const tab = Object.keys(TAB_PATH).find((k) => TAB_PATH[k] === (part ?? "")) ?? "general";
   const setTab = (k: string) => nav(`/admin/cameras/${id}${TAB_PATH[k] ? `/${TAB_PATH[k]}` : ""}`, { replace: true });
+  if (!ok) return <Navigate to="/admin/cameras" replace />;
   if (error) return <div className="page-in narrow"><Empty title={error}><Link className="btn" to="/admin/cameras">{t("Go to cameras")}</Link></Empty></div>;
   if (!cam) return null;
   const tabs = TABS.filter(([k]) => cam.kind === "reolink" || (k !== "device" && k !== "sd"));
@@ -193,7 +196,7 @@ function payload(cam: CameraFull, patch: Partial<CameraFull> & Record<string, un
 function useSave(cam: CameraFull, reload: () => Promise<void>) {
   const { reloadCams } = useApp();
   const [busy, run] = useBusy();
-  return [busy, (patch: Record<string, unknown>) => run(async () => { await api(`/cameras/${cam.id}`, "PUT", payload(cam, patch)); await Promise.all([reload(), reloadCams()]); toast(t("Camera saved.")); }), run] as const;
+  return [busy, (patch: Record<string, unknown>) => run(async () => { await api(apiPath`/cameras/${cam.id}`, "PUT", payload(cam, patch)); await Promise.all([reload(), reloadCams()]); toast(t("Camera saved.")); }), run] as const;
 }
 
 function General({ cam, reload }: { cam: CameraFull; reload: () => Promise<void> }) {
@@ -227,8 +230,8 @@ function General({ cam, reload }: { cam: CameraFull; reload: () => Promise<void>
       {(cam.kind === "reolink" || admin) && (
         <Section title={t("Maintenance")} tone={admin ? "danger" : undefined}>
           <div className="settings">
-            {cam.kind === "reolink" && <Row as="div" label={t("Restart camera")} hint={t("No image or recording for about a minute.")}><button type="button" className="btn" onClick={async () => (await ask(t("Restart camera?"), t("No image or recording for about a minute."), t("Restart"), "primary")) && run(async () => { await api(`/cameras/${cam.id}/action`, "POST", { action: "reboot" }); toast(t("The camera is restarting.")); })}>{t("Restart")}</button></Row>}
-            {admin && <Row as="div" label={t("Remove camera")} hint={t("Also deletes all recordings and events from this camera.")}><button type="button" className="btn danger" onClick={async () => (await ask(t("Remove camera?"), t("“{name}” and all its recordings and events will be permanently deleted, including kept events.", { name: cam.name }), t("Delete camera and recordings"))) && run(async () => { await api(`/cameras/${cam.id}`, "DELETE"); await reloadCams(); nav("/admin/cameras"); })}>{t("Delete…")}</button></Row>}
+            {cam.kind === "reolink" && <Row as="div" label={t("Restart camera")} hint={t("No image or recording for about a minute.")}><button type="button" className="btn" onClick={async () => (await ask(t("Restart camera?"), t("No image or recording for about a minute."), t("Restart"), "primary")) && run(async () => { await api(apiPath`/cameras/${cam.id}/action`, "POST", { action: "reboot" }); toast(t("The camera is restarting.")); })}>{t("Restart")}</button></Row>}
+            {admin && <Row as="div" label={t("Remove camera")} hint={t("Also deletes all recordings and events from this camera.")}><button type="button" className="btn danger" onClick={async () => (await ask(t("Remove camera?"), t("“{name}” and all its recordings and events will be permanently deleted, including kept events.", { name: cam.name }), t("Delete camera and recordings"))) && run(async () => { await api(apiPath`/cameras/${cam.id}`, "DELETE"); await reloadCams(); nav("/admin/cameras"); })}>{t("Delete…")}</button></Row>}
           </div>
         </Section>
       )}
@@ -337,7 +340,7 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
   return (
     <div className="stack">
       <div className="zone-edit">
-        <Img path={`/cameras/${cam.id}/snapshot.jpg`} alt={t("Current camera image")} draggable={false} />
+        <Img path={apiPath`/cameras/${cam.id}/snapshot.jpg`} alt={t("Current camera image")} draggable={false} />
         <svg viewBox="0 0 1600 900" preserveAspectRatio="none"
           onPointerDown={(e) => { if (draft) setDraft([...draft, pos(e)]); }}
           onPointerMove={(e) => { if (drag) { const [i, k] = drag, p = pos(e); patch(i, { points: zones[i].points.map((q, j) => (j === k ? p : q)) }); } }}
@@ -368,7 +371,7 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
 interface Ctl { key: string; section: string; group?: string; label: string; kind: "switch" | "range" | "select"; value: any; hint: string; min?: number; max?: number; unit?: string; options?: { value: any; label: string }[] }
 
 function Device({ cam }: { cam: CameraFull }) {
-  const { data, error, set, reload } = useLoad<Ctl[]>(`/cameras/${cam.id}/controls`);
+  const { data, error, set, reload } = useLoad<Ctl[]>(apiPath`/cameras/${cam.id}/controls`);
   const [busy, setBusy] = useState("");
   const loc = useLocation();
   // Mit #privacy-and-storage in der Adresse springt die Seite gleich zum Abschnitt.
@@ -376,7 +379,7 @@ function Device({ cam }: { cam: CameraFull }) {
     const target = data && loc.hash.length > 1 ? document.getElementById(decodeURIComponent(loc.hash.slice(1))) : null;
     target?.scrollIntoView({ block: "start" });
   }, [!!data, loc.hash]);
-  const change = async (key: string, value: any) => { setBusy(key); try { set(await api<Ctl[]>(`/cameras/${cam.id}/controls`, "PUT", { key, value })); } catch (e) { toastError(e); } finally { setBusy(""); } };
+  const change = async (key: string, value: any) => { setBusy(key); try { set(await api<Ctl[]>(apiPath`/cameras/${cam.id}/controls`, "PUT", { key, value })); } catch (e) { toastError(e); } finally { setBusy(""); } };
   if (error) return <Empty title={error}><button className="btn" onClick={reload}>{t("Try again")}</button></Empty>;
   if (!data) return <p className="muted">{t("Loading settings.")}</p>;
   const sections = [...new Set(data.map((c) => c.section))];
@@ -412,7 +415,7 @@ function SdCard({ cam }: { cam: CameraFull }) {
     let off = false;
     setList(null); setErr("");
     const a = fromLocalInput(`${day}T00:00`);
-    api(`/cameras/${cam.id}/sd?start=${a}&end=${a + 86399}`).then((r) => !off && setList(r)).catch((e) => !off && setErr(e.message));
+    api(apiPath`/cameras/${cam.id}/sd?start=${a}&end=${a + 86399}`).then((r) => !off && setList(r)).catch((e) => !off && setErr(e.message));
     return () => { off = true; };
   }, [day, cam.id]);
   const trig = (x: string) => ({ person: t("Person"), vehicle: t("Vehicle"), animal: t("Animal"), motion: t("Motion"), visitor: t("Doorbell"), package: t("Package"), face: t("Face") } as Record<string, string>)[x] ?? x;
@@ -423,7 +426,7 @@ function SdCard({ cam }: { cam: CameraFull }) {
       {list && !list.length && <Empty title={t("No recordings on this day")}><p>{t("No card inserted or SD recording is off.")}</p></Empty>}
       {!!list?.length && <div className="scroll-x"><table className="list"><thead><tr><th>{t("Start")}</th><th>{t("Length")}</th><th className="opt">{t("Triggers")}</th><th className="opt">{t("Size")}</th><th /></tr></thead><tbody>{list.map((f) => (
         <tr key={f.start}><td className="num">{fTime(f.start)}</td><td className="num">{fDuration(f.end - f.start)}</td><td className="opt">{f.triggers.map(trig).join(", ") || t("Schedule")}</td><td className="opt num">{fBytes(f.size)}</td>
-          <td><div className="row" style={{ justifyContent: "flex-end" }}><button className="btn quiet" onClick={() => setPlay(`/api/cameras/${cam.id}/sd/stream?start=${f.start}&end=${f.end}`)}>{t("View")}</button><button className="btn" disabled={busy} onClick={() => run(async () => { await api(`/cameras/${cam.id}/sd/import`, "POST", { start: f.start, end: f.end }); toast(t("Recording imported.")); })}>{t("Import")}</button></div></td></tr>))}</tbody></table></div>}
+          <td><div className="row" style={{ justifyContent: "flex-end" }}><button className="btn quiet" onClick={() => setPlay(`/api${apiPath`/cameras/${cam.id}/sd/stream?start=${f.start}&end=${f.end}`}`)}>{t("View")}</button><button className="btn" disabled={busy} onClick={() => run(async () => { await api(apiPath`/cameras/${cam.id}/sd/import`, "POST", { start: f.start, end: f.end }); toast(t("Recording imported.")); })}>{t("Import")}</button></div></td></tr>))}</tbody></table></div>}
       {play && <Dialog wide title={t("Recording from the SD card")} onClose={() => setPlay(null)}><video src={play} controls autoPlay style={{ width: "100%", background: "var(--well)", aspectRatio: "16/9" }} /></Dialog>}
     </Section>
   );

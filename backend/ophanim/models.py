@@ -234,6 +234,8 @@ class PushSubscription(Base):
     endpoint: Mapped[str] = mapped_column(Text, unique=True)
     data: Mapped[dict] = mapped_column(JSON)
     created_at: Mapped[float] = mapped_column(Float, default=now)
+    # Sitzung, in der das Gerät angemeldet wurde. Abmelden oder Beenden dieser Sitzung entfernt es.
+    session_id: Mapped[int | None] = mapped_column(Integer, nullable=True, default=None)
 
 
 class McpToken(Base):

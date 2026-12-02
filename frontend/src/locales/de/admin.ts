@@ -138,6 +138,7 @@ const de: Record<string, string> = {
   "Shown only once. Enter it in Prometheus.": "Wird nur jetzt angezeigt. Trag ihn in Prometheus ein.",
   "For prometheus.yml": "Für prometheus.yml",
   "Get ophanim-root.crt from {url}.": "ophanim-root.crt bekommst du unter {url}.",
+  "Compare with the fingerprint shown at installation.": "Vergleiche mit dem Fingerabdruck aus der Installation.",
   "Done": "Fertig",
   "Unsaved changes": "Ungespeicherte Änderungen",
   "Discard": "Verwerfen",

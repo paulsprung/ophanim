@@ -33,9 +33,9 @@ from ..i18n import _
 from ..models import AuthSession, Invite, McpToken, Passkey, PushSubscription, User
 from ..services.notify import valid_email
 from ..security import (
-    Ctx, auth_challenges, challenges, check_password_policy, client_ip, consume_second_factor, create_session, ctx, ctx_enrolling, decrypt, encrypt, fresh,
-    generate_recovery_codes, hash_password, login_limiter, lookup_session, mfa_daily, mfa_limiter, mfa_user_daily, needs_enrollment,
-    net_key, pair_failures, sha256, tickets, user_active, user_failures, verify_password, verify_totp,
+    Ctx, auth_challenges, challenges, check_password_policy, client_ip, consume_second_factor, create_session, ctx, ctx_enrolling, decrypt, encrypt,
+    end_session, fresh, generate_recovery_codes, hash_password, known_device, login_limiter, lookup_session, mfa_daily, mfa_limiter, mfa_user_daily,
+    needs_enrollment, net_key, pair_failures, reauth_failures, sha256, tickets, user_active, user_failures, verify_password, verify_totp,
 )
 
 router = APIRouter(prefix="/api/auth")
@@ -140,7 +140,10 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     name = body.username.strip().lower()
     user = db.scalar(select(User).where(User.username == name))
     pair = f"{name}|{net_key(ip)}"
-    locked = pair_failures.full(pair) or user_failures.full(name)
+    # Die Sperre des ganzen Kontos gilt nicht für Browser, in denen sich der Benutzer schon angemeldet hat.
+    # Je Adresse bleibt es bei fünf Versuchen.
+    known = bool(user) and known_device(request, user.id)
+    locked = pair_failures.full(pair) or (user_failures.full(name) and not known)
     ok = verify_password(user.password_hash if user else None, body.password)
     if not user or locked or not ok or not user_active(user):
         if not ok:
@@ -393,18 +396,40 @@ class ReauthIn(BaseModel):
     credential: dict | None = None
 
 
+def _limit_reauth(c: Ctx) -> None:
+    mfa_limiter.check(f"reauth:{c.user.id}")
+    mfa_user_daily.check(f"reauth:{c.user.id}")
+
+
+def _wrong_secret(c: Ctx, password: bool) -> None:
+    """Fehlversuch in einer offenen Sitzung. Ein falsches Passwort zählt zur Kontosperre wie bei der Anmeldung.
+    Nach zehn Fehlversuchen endet die Sitzung: Wer am fremden Rechner rät, fliegt hinaus."""
+    if password:
+        user_failures.add(c.user.username)
+    key = f"session:{c.session.id}"
+    reauth_failures.add(key)
+    if reauth_failures.full(key):
+        reauth_failures.clear(key)
+        end_session(c.db, c.session)
+        c.db.commit()
+        audit.by(c, "session_revoked", c.user.username, _("Too many wrong attempts"))
+        raise HTTPException(401, _("Too many wrong attempts. You have been signed out."))
+
+
 @router.post("/reauth")
 def reauth(body: ReauthIn, c: Ctx = Depends(ctx_enrolling)):
-    mfa_limiter.check(f"reauth:{c.user.id}")
+    _limit_reauth(c)
     try:
         if body.credential:
             if _verify_assertion(c.db, PasskeyVerifyIn(state=body.state, credential=body.credential)).id != c.user.id:
                 raise HTTPException(401, _("This passkey belongs to a different account."))
         else:
             if not verify_password(c.user.password_hash, body.password):
+                _wrong_secret(c, password=True)
                 raise HTTPException(401, _("The password is wrong."))
             # Wer TOTP hat, muss ihn auch hier angeben, sonst wäre das Passwort allein wieder genug.
             if c.user.totp_secret and not consume_second_factor(c.db, c.user, body.code, recovery=False):
+                _wrong_secret(c, password=False)
                 raise HTTPException(401, _("The code is wrong or has already been used."))
             if c.user.passkeys and not c.user.totp_secret:
                 raise HTTPException(401, _("Confirm with your passkey."))
@@ -434,7 +459,7 @@ def me(c: Ctx = Depends(ctx_enrolling)):
 def logout(request: Request, response: Response, db: Session = Depends(get_db, scope="function")):
     found = lookup_session(db, request.cookies.get(settings.cookie_name))
     if found:
-        db.delete(found[0])
+        end_session(db, found[0])
         db.commit()
         audit.log(found[1].username, client_ip(request), "logout")
     response.delete_cookie(settings.cookie_name, path="/", secure=settings.secure, httponly=True, samesite="strict")
@@ -449,14 +474,20 @@ class PasswordIn(BaseModel):
 
 
 @router.post("/password")
-def change_password(body: PasswordIn, c: Ctx = Depends(ctx_enrolling)):
-    mfa_limiter.check(f"reauth:{c.user.id}")
+def change_password(body: PasswordIn, c: Ctx = Depends(fresh)):
+    """Verlangt eine frische Anmeldung, also auch den zweiten Faktor. Das Passwort allein reicht nicht."""
+    _limit_reauth(c)
     if not verify_password(c.user.password_hash, body.current):
         audit.by(c, "reauth_failed", c.user.username, _("Password change"))
+        _wrong_secret(c, password=True)
         raise HTTPException(401, _("The current password is wrong."))
     check_password_policy(body.new, c.user.username)
     c.user.password_hash = hash_password(body.new)
+    # Wer das alte Passwort kannte, verliert alles, was er damit eingerichtet haben könnte. Nur diese Sitzung bleibt.
     c.db.execute(delete(AuthSession).where(AuthSession.user_id == c.user.id, AuthSession.id != c.session.id))
+    c.db.execute(delete(McpToken).where(McpToken.user_id == c.user.id))
+    c.db.execute(delete(PushSubscription).where(
+        PushSubscription.user_id == c.user.id, (PushSubscription.session_id != c.session.id) | PushSubscription.session_id.is_(None)))
     c.db.commit()
     audit.by(c, "password_changed", c.user.username)
     return {"ok": True}

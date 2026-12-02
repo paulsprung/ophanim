@@ -22,7 +22,7 @@ from . import appsettings
 from .config import settings
 from .db import get_db, now
 from .i18n import _
-from .models import AuthSession, User
+from .models import AuthSession, PushSubscription, User
 
 # ---------------------------------------------------------------- Geheimnisse
 
@@ -188,6 +188,8 @@ mfa_user_daily = RateLimiter(200, 86400)
 # Fehlversuche zählen je Benutzer und Adresse. So kann niemand von außen ein fremdes Konto gesperrt halten.
 pair_failures = RateLimiter(5, 900)
 user_failures = RateLimiter(100, 900)
+# Falsche Passwörter in einer offenen Sitzung (Rückfrage, Passwort ändern). Nach zehn endet die Sitzung.
+reauth_failures = RateLimiter(10, 900)
 talk_limiter = RateLimiter(6, 300)
 alarm_limiter = RateLimiter(6, 60)
 command_limiter = RateLimiter(120, 60)
@@ -288,8 +290,46 @@ def needs_enrollment(user: User) -> bool:
     return required and not user.has_2fa
 
 
+DEVICE_DAYS = 180
+
+
+def device_cookie_name() -> str:
+    return "__Host-ophanim_dev" if settings.secure else "ophanim_dev"
+
+
+def device_token(user_id: int, expires: int | None = None) -> str:
+    body = f"{user_id}.{expires or int(now() + DEVICE_DAYS * 86400)}"
+    return f"{body}.{mac('device:' + body)}"
+
+
+def known_device(request: Request, user_id: int) -> bool:
+    """Ein Browser, in dem sich dieser Benutzer schon einmal angemeldet hat. Für ihn gilt die Sperre des ganzen Kontos
+    nicht, sonst könnte jeder im Netz mit ein paar falschen Passwörtern den echten Besitzer aussperren."""
+    try:
+        uid, exp, sig = request.cookies.get(device_cookie_name(), "").split(".")
+        return int(uid) == user_id and int(exp) > now() and hmac.compare_digest(sig, mac(f"device:{uid}.{exp}"))
+    except ValueError:
+        return False
+
+
+def detach_ended_push(db: Session) -> None:
+    """Push-Geräte, deren Sitzung abgelaufen ist, bleiben, gehören aber zu keiner Sitzung mehr.
+    Sonst träfe ein später wiederverwendeter Sitzungsschlüssel ein fremdes Gerät."""
+    db.execute(PushSubscription.__table__.update().where(
+        PushSubscription.session_id.is_not(None), PushSubscription.session_id.not_in(select(AuthSession.id))
+    ).values(session_id=None))
+
+
+def end_session(db: Session, sess: AuthSession) -> None:
+    """Abmelden oder Sitzung beenden: Push an dieses Gerät endet mit."""
+    db.execute(PushSubscription.__table__.delete().where(
+        PushSubscription.session_id == sess.id, PushSubscription.user_id == sess.user_id))
+    db.delete(sess)
+
+
 def create_session(db: Session, request: Request, response: Response, user: User, method: str) -> AuthSession:
     token = new_token()
+    detach_ended_push(db)
     sess = AuthSession(
         token_hash=sha256(token), user_id=user.id, method=method, ip=client_ip(request),
         user_agent=request.headers.get("user-agent", "")[:300],
@@ -301,6 +341,10 @@ def create_session(db: Session, request: Request, response: Response, user: User
     response.set_cookie(
         settings.cookie_name, token, httponly=True, secure=settings.secure, samesite="strict", path="/",
         max_age=int(appsettings.get("session_max_hours") * 3600),
+    )
+    response.set_cookie(
+        device_cookie_name(), device_token(user.id), httponly=True, secure=settings.secure, samesite="strict", path="/",
+        max_age=DEVICE_DAYS * 86400,
     )
     return sess
 

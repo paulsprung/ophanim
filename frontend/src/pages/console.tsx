@@ -2,7 +2,7 @@ import { locale, t } from "../i18n";
 import { ArrowDown, ArrowDownLeft, ArrowDownRight, ArrowLeft, ArrowRight, ArrowUp, ArrowUpLeft, ArrowUpRight, Crosshair, Minus, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, type Camera } from "../api";
+import { api, apiPath, type Camera } from "../api";
 import { useApp } from "../app";
 import { ask, Range, toast, toastError, useLoad } from "../ui";
 
@@ -19,7 +19,7 @@ const PAD: [string, typeof ArrowUp, string][] = [
 /** Bedienpult einer einzelnen Kamera. Zeigt nur, was Kamera und Rechte hergeben. */
 export function Console({ cam }: { cam: Camera }) {
   const { can } = useApp();
-  const { data: st, reload } = useLoad<State>(`/cameras/${cam.id}/state`, 5000);
+  const { data: st, reload } = useLoad<State>(apiPath`/cameras/${cam.id}/state`, 5000);
   const [speed, setSpeed] = useState(25);
   const moving = useRef(false);
   const [name, setName] = useState("");
@@ -27,7 +27,7 @@ export function Console({ cam }: { cam: Camera }) {
   const [want, setWant] = useState<{ track?: boolean; light?: boolean }>({});
   useEffect(() => setWant({}), [st]);
   const i = cam.info;
-  const post = async (path: string, body: object, done?: string) => { try { await api(`/cameras/${cam.id}${path}`, "POST", body); if (done) toast(done); setTimeout(reload, 900); } catch (e) { toastError(e); } };
+  const post = async (path: string, body: object, done?: string) => { try { await api(apiPath`/cameras/${cam.id}` + path, "POST", body); if (done) toast(done); setTimeout(reload, 900); } catch (e) { toastError(e); } };
   const move = (m: string) => { moving.current = true; post("/ptz", { move: m, speed }); };
   const stop = () => { if (!moving.current) return; moving.current = false; post("/ptz", { move: "stop" }); };
   useEffect(() => { addEventListener("pointerup", stop); addEventListener("blur", stop); return () => { stop(); removeEventListener("pointerup", stop); removeEventListener("blur", stop); }; }, [cam.id]);

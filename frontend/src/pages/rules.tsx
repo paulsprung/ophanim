@@ -1,6 +1,6 @@
 import { Plus } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, fWeekday, labelName, LABELS, type Ev, type Sched, type UserRow } from "../api";
+import { api, apiPath, fWeekday, labelName, LABELS, type Ev, type Sched, type UserRow } from "../api";
 import { useApp } from "../app";
 import { Hit } from "./events";
 import { ask, Chips, Dialog, Empty, NumberUnit, Row, ScheduleEdit, Section, toast, useBusy, useLoad } from "../ui";
@@ -60,7 +60,7 @@ function RuleDialog({ r, users, onClose, onSaved }: { r: Rule; users: UserRow[];
   const ACT_LABEL: Record<string, string> = { push: t("Push"), email: t("Email with image"), webhook: t("Webhook"), lock: t("Keep event"), siren: t("Siren"), spotlight: t("Spotlight") };
   return (
     <Dialog wide title={r.id ? t("Edit rule") : t("Add rule")} onClose={onClose}>
-      <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api(f.id ? `/rules/${f.id}` : "/rules", f.id ? "PUT" : "POST", body()); toast(t("Rule saved.")); onSaved(); }); }}>
+      <form className="stack" onSubmit={(e) => { e.preventDefault(); run(async () => { await api(f.id ? apiPath`/rules/${f.id}` : "/rules", f.id ? "PUT" : "POST", body()); toast(t("Rule saved.")); onSaved(); }); }}>
         <div className="settings">
           <Row label={t("Name")}><input className="input" required maxLength={120} value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Row>
           <Row label={t("Active")}><input type="checkbox" className="switch" role="switch" checked={f.enabled} onChange={(e) => set({ ...f, enabled: e.target.checked })} /></Row>
@@ -93,7 +93,7 @@ function RuleDialog({ r, users, onClose, onSaved }: { r: Rule; users: UserRow[];
           {people && <Row as="div" wide label={t("Recipients")} hint={t("Only users who can view the camera live receive the message.")}><Chips label={t("Recipients")} value={f.user_ids} options={users.map((u) => ({ value: u.id, label: u.display_name || u.username }))} onChange={(v) => set({ ...f, user_ids: v })} /></Row>}
         </div>
         <div className="dlg-foot">
-          {!!r.id && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={async () => (await ask(t("Delete rule?"), t("“{name}” will no longer trigger.", { name: r.name }), t("Delete rule"))) && run(async () => { await api(`/rules/${r.id}`, "DELETE"); onSaved(); })}>{t("Delete")}</button>}
+          {!!r.id && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={async () => (await ask(t("Delete rule?"), t("“{name}” will no longer trigger.", { name: r.name }), t("Delete rule"))) && run(async () => { await api(apiPath`/rules/${r.id}`, "DELETE"); onSaved(); })}>{t("Delete")}</button>}
           <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
           <button className="btn primary" disabled={busy}>{t("Save rule")}</button>
         </div>
