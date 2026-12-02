@@ -20,6 +20,12 @@ const EXPIRED = () => t("The link has expired or has already been used. Ask an a
 type Phase = "load" | "fail" | "expired" | "consent" | "capture" | "done";
 type Cam = "off" | "starting" | "on" | "fallback";
 
+// Unterschrift: Strichstärke in CSS-Pixeln, fast schwarz, damit der Server genug dunkle Punkte zählt. Höchstens 900 px breit.
+const PAD_H = 160;
+const PEN = 2.75;
+const INK = "#15191c";
+const SIG_W = 900;
+
 /** Bild als JPEG, höchstens 1280 px breit. Ungespiegelt: Die Blickrichtung schätzt der Server am Rohbild. */
 function toJpeg(src: CanvasImageSource, w: number, h: number): Promise<Blob | null> {
   const s = Math.min(1, MAX_W / w), c = document.createElement("canvas");
@@ -33,6 +39,8 @@ export default function EnrollPage({ token }: { token: string }) {
   const [st, setSt] = useState<EnrollState | null>(null);
   const [msg, setMsg] = useState("");
   const [agree, setAgree] = useState(false);
+  const [ink, setInk] = useState(false);
+  const pad = useRef<(() => string) | null>(null);
   const [busy, setBusy] = useState(false);
   const [cam, setCam] = useState<Cam>("off");
   const [why, setWhy] = useState<{ text: string; retry: boolean } | null>(null);
@@ -150,9 +158,11 @@ export default function EnrollPage({ token }: { token: string }) {
   };
 
   const consent = async () => {
-    setBusy(true);
+    const signature = pad.current?.();
+    if (!signature) return;
+    setBusy(true); setMsg("");
     try {
-      setSt(await api<EnrollState>(`/enroll/${token}/consent`, "POST", { consent: true }));
+      setSt(await api<EnrollState>(`/enroll/${token}/consent`, "POST", { consent: true, signature }));
       setHint("");
       setPhase("capture");
     } catch (e) { if (!fail(e)) setMsg((e as Error).message); } finally { setBusy(false); }
@@ -182,7 +192,7 @@ export default function EnrollPage({ token }: { token: string }) {
     </div>
   );
   else if (phase === "consent" && st) body = (
-    <form className="enroll-copy" onSubmit={(e) => { e.preventDefault(); if (agree) consent(); }}>
+    <form className="enroll-copy" onSubmit={(e) => { e.preventDefault(); if (agree && ink) consent(); }}>
       <div className="enroll-title">
         <h1>{st.name}</h1>
         <p>{t("{org} wants to recognise you on its cameras by your face.", { org })}</p>
@@ -192,9 +202,10 @@ export default function EnrollPage({ token }: { token: string }) {
         <div><dt>{t("Who sees it")}</dt><dd>{t("Administrators only.")}</dd></div>
         <div><dt>{t("How to withdraw")}</dt><dd>{t("Ask an administrator. Everything is deleted.")}</dd></div>
       </dl>
-      {msg && <div className="note bad" role="alert">{msg}</div>}
       <div className="consent-box"><Check checked={agree} onChange={setAgree} label={t("I agree that my face is stored and recognised.")} /></div>
-      <button className="btn primary wide" disabled={!agree || busy}><Camera size={19} aria-hidden />{t("Start camera")}</button>
+      <SignPad name={st.name} pad={pad} onInk={(v) => { setInk(v); setMsg(""); }} />
+      {msg && <div className="note bad sign-error" role="alert">{msg}</div>}
+      <button className="btn primary wide" disabled={!agree || !ink || busy}><Camera size={19} aria-hidden />{t("Start camera")}</button>
     </form>
   );
   else if (phase === "capture" && st) body = (
@@ -232,6 +243,113 @@ export default function EnrollPage({ token }: { token: string }) {
       <header className="enroll-head"><Mark size={26} /><span>{st?.org || "Ophanim"}</span></header>
       <main className={`enroll-main ${phase}`}>{body}</main>
       <footer className="enroll-foot">{DEMO ? t("Demo with made-up data") : location.host}</footer>
+    </div>
+  );
+}
+
+// Unterschriftenfeld. Weiß in beiden Themen, weil der Server dunkle Tinte auf weißem Grund erwartet. Linie und Name liegen
+// unter der Zeichenfläche und gehen nicht ins Bild: Nur die Striche sind die Unterschrift.
+type Pt = { x: number; y: number };
+const mid = (a: Pt, b: Pt) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+/** Stück i eines Strichs: quadratische Kurve von Mitte zu Mitte, der Punkt dazwischen zieht. */
+function piece(c: CanvasRenderingContext2D, s: Pt[], i: number) {
+  const a = i === 1 ? s[0] : mid(s[i - 2], s[i - 1]), b = mid(s[i - 1], s[i]);
+  c.beginPath(); c.moveTo(a.x, a.y); c.quadraticCurveTo(s[i - 1].x, s[i - 1].y, b.x, b.y); c.stroke();
+}
+/** Ende eines Strichs: das letzte halbe Stück, bei einem Tippen ein Punkt. */
+function tail(c: CanvasRenderingContext2D, s: Pt[]) {
+  const n = s.length, z = s[n - 1];
+  c.beginPath();
+  if (n === 1) { c.arc(z.x, z.y, PEN / 2, 0, Math.PI * 2); c.fill(); return; }
+  const a = mid(s[n - 2], z);
+  c.moveTo(a.x, a.y); c.lineTo(z.x, z.y); c.stroke();
+}
+
+function SignPad({ name, pad, onInk }: { name: string; pad: React.MutableRefObject<(() => string) | null>; onInk: (v: boolean) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const cv = useRef<HTMLCanvasElement>(null);
+  const strokes = useRef<Pt[][]>([]);
+  const cur = useRef<Pt[] | null>(null);
+  const [ink, setInk] = useState(false);
+
+  const pen = (el: HTMLCanvasElement) => {
+    const c = el.getContext("2d")!;
+    c.lineWidth = PEN; c.lineCap = "round"; c.lineJoin = "round"; c.strokeStyle = INK; c.fillStyle = INK;
+    return c;
+  };
+  // Größe folgt der Breite, scharf auf jedem Bildschirm. Nach dem Drehen des Handys werden die Striche neu gezeichnet.
+  useEffect(() => {
+    const el = box.current!, c = cv.current!;
+    const fit = () => {
+      const r = window.devicePixelRatio || 1, w = Math.round(el.clientWidth * r), h = Math.round(PAD_H * r);
+      if (c.width === w && c.height === h) return;
+      c.width = w; c.height = h;
+      const x = pen(c);
+      x.setTransform(r, 0, 0, r, 0, 0);
+      for (const s of strokes.current) { for (let i = 1; i < s.length; i++) piece(x, s, i); tail(x, s); }
+    };
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // Ausgeschnitten auf die Striche mit etwas Rand, auf Weiß, höchstens 900 px breit.
+  pad.current = () => {
+    const all = strokes.current.flat(), c = cv.current;
+    if (!all.length || !c) return "";
+    const r = c.width / box.current!.clientWidth, m = PEN + 10;
+    const x0 = Math.max(0, Math.min(...all.map((p) => p.x)) - m), y0 = Math.max(0, Math.min(...all.map((p) => p.y)) - m);
+    const x1 = Math.min(c.width / r, Math.max(...all.map((p) => p.x)) + m), y1 = Math.min(PAD_H, Math.max(...all.map((p) => p.y)) + m);
+    const sw = (x1 - x0) * r, sh = (y1 - y0) * r, k = Math.min(1, SIG_W / sw), o = document.createElement("canvas");
+    o.width = Math.max(1, Math.round(sw * k)); o.height = Math.max(1, Math.round(sh * k));
+    const x = o.getContext("2d")!;
+    x.fillStyle = "#fff"; x.fillRect(0, 0, o.width, o.height);
+    x.drawImage(c, x0 * r, y0 * r, sw, sh, 0, 0, o.width, o.height);
+    return o.toDataURL("image/png");
+  };
+
+  const at = (e: { clientX: number; clientY: number }): Pt => { const b = cv.current!.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  const down = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    e.preventDefault();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    cur.current = [at(e)];
+    strokes.current.push(cur.current);
+    setInk(true); onInk(true);
+  };
+  const move = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const s = cur.current;
+    if (!s) return;
+    const x = pen(e.currentTarget);
+    // Alle Zwischenpunkte, die der Browser zwischen zwei Bildern gesammelt hat: Sonst wird eine schnelle Schleife eckig.
+    for (const ev of e.nativeEvent.getCoalescedEvents?.() ?? [e.nativeEvent]) {
+      const p = at(ev), l = s[s.length - 1];
+      if (Math.hypot(p.x - l.x, p.y - l.y) < 1.2) continue;
+      s.push(p);
+      piece(x, s, s.length - 1);
+    }
+  };
+  const up = (e: React.PointerEvent<HTMLCanvasElement>) => { if (cur.current) { tail(pen(e.currentTarget), cur.current); cur.current = null; } };
+  const clear = () => {
+    strokes.current = []; cur.current = null;
+    const c = cv.current!;
+    c.getContext("2d")!.clearRect(0, 0, c.width, c.height);
+    setInk(false); onInk(false);
+  };
+
+  return (
+    <div className="sign">
+      <div className="sign-head">
+        <span className="legend">{t("Signature")}</span>
+        <button type="button" className="link" disabled={!ink} onClick={clear}>{t("Clear")}</button>
+      </div>
+      <div ref={box} className="sign-pad">
+        <i className="sign-line" aria-hidden />
+        <span className="sign-name" aria-hidden>{name}</span>
+        <canvas ref={cv} role="img" aria-label={ink ? t("Signature field, signed") : t("Signature field, empty. Sign with your finger.")}
+          onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onLostPointerCapture={up} />
+      </div>
     </div>
   );
 }

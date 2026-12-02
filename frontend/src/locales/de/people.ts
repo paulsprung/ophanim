@@ -212,9 +212,7 @@ const de: Record<string, string> = {
   "Revoke link": "Link widerrufen",
   "Link revoked.": "Der Link gilt nicht mehr.",
   "Finished": "Abgeschlossen",
-  "Waiting for the phone": "Wartet auf das Handy",
-  "Consent confirmed": "Einwilligung bestätigt",
-  "Open on the person's phone. They confirm consent themselves.": "Auf dem Handy der Person öffnen. Sie bestätigt die Einwilligung selbst.",
+  "Open on the person's phone. They sign the consent there.": "Auf dem Handy der Person öffnen. Sie unterschreibt dort die Einwilligung.",
   "The code is only shown when the link is created.": "Der Code erscheint nur beim Erstellen des Links.",
   "QR code of the phone link": "QR-Code des Handy-Links",
   "Link": "Link",
@@ -225,6 +223,21 @@ const de: Record<string, string> = {
   "{n} photo from the phone added.": "{n} Foto vom Handy hinzugefügt.",
   "{n} photos from the phone added.": "{n} Fotos vom Handy hinzugefügt.",
   "No photos came from the phone.": "Vom Handy kam kein Foto.",
+
+  // Unterschrift am Handy: Verwaltung
+  "Consent": "Einwilligung",
+  "The person signs on their phone": "Die Person unterschreibt am Handy",
+  "Consent is already on record": "Die Einwilligung liegt schon vor",
+  "No photos and no recognition until they sign.": "Bis zur Unterschrift keine Fotos und keine Erkennung.",
+  "Create and show QR code": "Anlegen und QR-Code zeigen",
+  "Waiting for signature": "Warten auf Unterschrift",
+  "Signed": "Unterschrieben",
+  "Signed on the phone {date}": "Unterschrieben am Handy {date}",
+  "Consent {date} by {user}, signed by the person": "Einwilligung {date}, erfasst von {user}, von der Person unterschrieben",
+  "Signature": "Unterschrift",
+  "Signature of {name}": "Unterschrift von {name}",
+  "No open link": "Kein offener Link",
+  "Not signed yet.": "Noch nicht unterschrieben.",
 
   // Mit dem Handy einlernen: Seite auf dem Handy
   "{org} wants to recognise you on its cameras by your face.": "{org} möchte dich auf den eigenen Kameras an deinem Gesicht erkennen.",
@@ -258,7 +271,14 @@ const de: Record<string, string> = {
   "Confirm your consent first.": "Bestätige zuerst deine Einwilligung.",
   "Look straight ahead and turn your head to both sides first.": "Schau zuerst geradeaus und dreh den Kopf zu beiden Seiten.",
   "Valid for {n} minutes": "Gültig für {n} Minuten",
-  "Confirmed on their own device": "Auf dem eigenen Gerät bestätigt",
+  "Signature field, empty. Sign with your finger.": "Unterschriftsfeld, leer. Unterschreib mit dem Finger.",
+  "Signature field, signed": "Unterschriftsfeld, unterschrieben",
+  "Sign in the field with your finger.": "Unterschreib mit dem Finger im Feld.",
+  "The signature is too short. Sign in the field with your finger.": "Die Unterschrift ist zu kurz. Unterschreib mit dem Finger im Feld.",
+  "This person has not signed the consent yet.": "Diese Person hat die Einwilligung noch nicht unterschrieben.",
+  "Consent pending, the person signs on their phone": "Einwilligung ausstehend, die Person unterschreibt auf ihrem Handy",
+  "Signed on their own device": "Auf dem eigenen Gerät unterschrieben",
+  "Signed on their own phone": "Auf dem eigenen Handy unterschrieben",
   "Phone, {n} directions": "Handy, {n} Blickrichtungen",
 
   // Alarmregeln: Filter nach Personen

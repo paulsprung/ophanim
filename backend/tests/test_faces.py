@@ -436,6 +436,13 @@ def test_person_signs_consent_on_the_phone(boss, monkeypatch):  # noqa: F811
     assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True}).status_code == 400
     assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True, "signature": sig(ink=False)}).status_code == 400
     assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True, "signature": "data:image/png;base64,AAAA"}).status_code == 400
+    # Ein Antippen: ein dicker Punkt, auch auf einem Bild in hoher Auflösung.
+    import base64
+
+    dot = np.full((60, 60, 3), 255, np.uint8)
+    cv2.circle(dot, (30, 30), 12, (20, 20, 20), -1)
+    tap = "data:image/png;base64," + base64.b64encode(cv2.imencode(".png", dot)[1].tobytes()).decode()
+    assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True, "signature": tap}).status_code == 400
     assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True, "signature": sig()}).json()["consented"] is True
     p = next(x for x in boss.get("/api/people").json()["people"] if x["id"] == pid)
     assert p["consent_pending"] is False and p["signed"] is True and p["consent_at"] and p["self_consent_at"]

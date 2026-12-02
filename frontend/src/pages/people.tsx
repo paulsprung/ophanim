@@ -11,14 +11,21 @@ import { ask, Check, Dialog, Empty, Field, Row, Section, toast, toastError, useB
 
 const MAX_BYTES = 12 * 1024 * 1024;
 const LINK_SECONDS = 15 * 60;
-const consentLine = (p: Person) => t(p.self_consent_at ? "Consent {date} by {user}, confirmed by the person" : "Consent {date} by {user}", { date: fDay(p.consent_at), user: p.consent_by });
+// Wer selbst am Handy unterschrieben hat, ohne dass ein Administrator die Einwilligung erfasst hat, hat kein consent_by.
+const consentLine = (p: Person) => !p.consent_by ? t("Signed on the phone {date}", { date: fDay(p.consent_at) })
+  : t(p.signed ? "Consent {date} by {user}, signed by the person" : p.self_consent_at ? "Consent {date} by {user}, confirmed by the person" : "Consent {date} by {user}", { date: fDay(p.consent_at), user: p.consent_by });
 const facePath = (p: Person, sid: number) => `/people/${p.id}/samples/${sid}.jpg`;
+// Der Zeitpunkt im Pfad lädt das Bild neu, wenn die Person erneut unterschreibt. Der Server beachtet ihn nicht.
+const sigPath = (p: Person) => `/people/${p.id}/signature.png?v=${Math.round(p.self_consent_at ?? 0)}`;
+const Pending = () => <span className="state"><i className="lamp warn" aria-hidden />{t("Waiting for signature")}</span>;
 
 export default function PeoplePage() {
   const { cams } = useApp();
   const { data, reload } = useLoad<PeopleData>("/people");
   const [adding, setAdding] = useState(false);
   const [openId, setOpenId] = useState<number | null>(null);
+  // Link, den das Anlegen mit Unterschrift am Handy gleich erzeugt hat: Der Dialog zeigt dann sofort den QR-Code.
+  const [first, setFirst] = useState<EnrollLink | null>(null);
   const [busy, run] = useBusy();
   if (!data) return null;
   const open = data.people.find((p) => p.id === openId);
@@ -68,8 +75,8 @@ export default function PeoplePage() {
             <thead><tr><th>{t("Name")}</th><th>{t("Photos")}</th><th className="opt">{t("Last recognised")}</th><th /></tr></thead>
             <tbody>{data.people.map((p) => (
               <tr key={p.id} className="click" tabIndex={0} onClick={() => setOpenId(p.id)} onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setOpenId(p.id)}>
-                <td><b>{p.name}</b><div className="muted small">{consentLine(p)}</div></td>
-                <td>{p.samples.length ? (
+                <td><b>{p.name}</b><div className="muted small">{p.consent_pending ? <Pending /> : consentLine(p)}</div></td>
+                <td>{p.consent_pending ? <span className="muted small">{t("No photos yet")}</span> : p.samples.length ? (
                   <span className="thumbs">
                     {p.samples.slice(0, 5).map((s) => <Img key={s.id} path={facePath(p, s.id)} alt="" />)}
                     <span className="muted small num">{plural(p.samples.length, "{n} photo", "{n} photos")}</span>
@@ -83,45 +90,75 @@ export default function PeoplePage() {
         )}
       </Section>
 
-      {adding && <AddDialog onClose={() => setAdding(false)} onDone={async (p) => { setAdding(false); await reload(); setOpenId(p.id); }} />}
-      {open && <PersonDialog key={open.id} p={open} phone={data.engine.available} onClose={() => setOpenId(null)} onChanged={reload} onDelete={async () => { if (await remove(open)) setOpenId(null); }} />}
+      {adding && <AddDialog phone={data.engine.available} onClose={() => setAdding(false)} onDone={async (p, l) => { setAdding(false); await reload(); setFirst(l); setOpenId(p.id); }} />}
+      {open && <PersonDialog key={open.id} p={open} first={first} phone={data.engine.available}
+        onClose={() => { setOpenId(null); setFirst(null); }} onChanged={reload} onDelete={async () => { if (await remove(open)) { setOpenId(null); setFirst(null); } }} />}
     </div>
   );
 }
 
-function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: (p: Person) => Promise<void> }) {
-  const [f, set] = useState({ name: "", consent: false, consent_note: "" });
+/** Neue Person. Entweder unterschreibt sie selbst am Handy (dann gleich mit QR-Code), oder die Einwilligung liegt schon vor. */
+function AddDialog({ phone, onClose, onDone }: { phone: boolean; onClose: () => void; onDone: (p: Person, l: EnrollLink | null) => Promise<void> }) {
+  const [f, set] = useState({ name: "", how: phone ? "phone" : "record", consent: false, consent_note: "" });
   const [busy, run] = useBusy();
+  const sign = f.how === "phone";
   const save = () => run(async () => {
-    const p = await api<Person>("/people", "POST", { name: f.name.trim(), consent: true, consent_note: f.consent_note.trim() });
-    toast(t("{name} added. Now add photos.", { name: p.name }));
-    await onDone(p);
+    if (!sign) {
+      const p = await api<Person>("/people", "POST", { name: f.name.trim(), consent: true, consent_note: f.consent_note.trim() });
+      toast(t("{name} added. Now add photos.", { name: p.name }));
+      return onDone(p, null);
+    }
+    const p = await api<Person>("/people", "POST", { name: f.name.trim(), sign_on_phone: true });
+    // Die Person gibt es jetzt. Scheitert der Link, öffnet sich der Dialog trotzdem, mit "Neuer Link" darin.
+    let l: EnrollLink | null = null;
+    try { l = await api<EnrollLink>(`/people/${p.id}/enroll-link`, "POST"); } catch (e) { toastError(e); }
+    await onDone(p, l);
   });
+  const opt = (value: string, label: string, hint?: string, disabled?: boolean) => (
+    <label className="check">
+      <input type="radio" name="consent-how" value={value} checked={f.how === value} disabled={disabled} onChange={() => set({ ...f, how: value })} />
+      <span>{label}{hint && <small>{hint}</small>}</span>
+    </label>
+  );
   return (
     <Dialog title={t("Add person")} onClose={onClose}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
+        <div className="field consent-how" role="radiogroup" aria-labelledby="consent-how-label">
+          <span id="consent-how-label">{t("Consent")}</span>
+          {opt("phone", t("The person signs on their phone"), phone ? t("No photos and no recognition until they sign.") : t("Face recognition is not available on this server."), !phone)}
+          {opt("record", t("Consent is already on record"))}
+        </div>
         <Field label={t("Name")}><input id="person-name" className="input" required autoFocus maxLength={120} autoComplete="off" value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Field>
-        <div className="consent-box"><Check checked={f.consent} onChange={(v) => set({ ...f, consent: v })} label={t("This person has explicitly agreed that their face is stored and recognised.")} /></div>
-        <Field label={t("How is the consent on record?")} hint={t("Kept with the person and in the audit log.")}>
-          <input id="person-consent" className="input" maxLength={300} placeholder={t("e.g. signed form, privacy folder")} value={f.consent_note} onChange={(e) => set({ ...f, consent_note: e.target.value })} />
-        </Field>
+        {!sign && <>
+          <div className="consent-box"><Check checked={f.consent} onChange={(v) => set({ ...f, consent: v })} label={t("This person has explicitly agreed that their face is stored and recognised.")} /></div>
+          <Field label={t("How is the consent on record?")} hint={t("Kept with the person and in the audit log.")}>
+            <input id="person-consent" className="input" maxLength={300} placeholder={t("e.g. signed form, privacy folder")} value={f.consent_note} onChange={(e) => set({ ...f, consent_note: e.target.value })} />
+          </Field>
+        </>}
         <div className="dlg-foot">
           <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
-          <button className="btn primary" disabled={busy || !f.name.trim() || !f.consent}>{t("Add person")}</button>
+          {sign ? <button className="btn primary" disabled={busy || !f.name.trim()}>{t("Create and show QR code")}</button>
+            : <button className="btn primary" disabled={busy || !f.name.trim() || !f.consent}>{t("Add person")}</button>}
         </div>
       </form>
     </Dialog>
   );
 }
 
-function PersonDialog({ p, phone, onClose, onChanged, onDelete }: { p: Person; phone: boolean; onClose: () => void; onChanged: () => Promise<void>; onDelete: () => void }) {
+function PersonDialog({ p, first, phone, onClose, onChanged, onDelete }: { p: Person; first: EnrollLink | null; phone: boolean; onClose: () => void; onChanged: () => Promise<void>; onDelete: () => void }) {
   const [f, set] = useState({ name: p.name, consent_note: p.consent_note });
   const [busy, run] = useBusy();
   const [up, setUp] = useState<[number, number] | null>(null);
-  // Ein offener Link zeigt sich beim Öffnen des Dialogs gleich mit seinem Fortschritt.
-  const [link, setLink] = useState<EnrollLink | null>(null);
-  const [linkOpen, setLinkOpen] = useState(!!p.enroll);
-  const [since, setSince] = useState(() => (p.enroll ? p.enroll.expires_at - LINK_SECONDS : Infinity));
+  // Ein offener Link zeigt sich beim Öffnen des Dialogs gleich mit seinem Fortschritt, ein eben erzeugter mit QR-Code.
+  const [link, setLink] = useState<EnrollLink | null>(first);
+  const [linkOpen, setLinkOpen] = useState(!!p.enroll || !!first);
+  const [since, setSince] = useState(() => (first ? first.expires_at - LINK_SECONDS : p.enroll ? p.enroll.expires_at - LINK_SECONDS : Infinity));
+  // Ohne Unterschrift nimmt der Server keine Fotos an. Statt der Fotos steht dann immer der Handy-Link da.
+  const pending = p.consent_pending;
+  const showLink = linkOpen || pending;
+  // Unterschreibt die Person, während der Dialog offen ist, kommt ihr Vermerk vom Server ins Feld.
+  const [wasPending, setWasPending] = useState(pending);
+  if (wasPending && !pending) { setWasPending(false); set({ ...f, consent_note: p.consent_note }); }
   const newLink = () => run(async () => {
     const l = await api<EnrollLink>(`/people/${p.id}/enroll-link`, "POST");
     await onChanged();
@@ -156,16 +193,19 @@ function PersonDialog({ p, phone, onClose, onChanged, onDelete }: { p: Person; p
       <form className="stack" onSubmit={(e) => { e.preventDefault(); save(); }}>
         <div className="settings">
           <Row label={t("Name")}><input id="person-edit-name" className="input" required maxLength={120} autoComplete="off" value={f.name} onChange={(e) => set({ ...f, name: e.target.value })} /></Row>
-          <Row label={t("How is the consent on record?")} hint={consentLine(p)}><input id="person-edit-consent" className="input" maxLength={300} placeholder={t("e.g. signed form, privacy folder")} value={f.consent_note} onChange={(e) => set({ ...f, consent_note: e.target.value })} /></Row>
+          {pending ? <Row as="div" label={t("Consent")} hint={t("No photos and no recognition until they sign.")}><Pending /></Row>
+            : <Row label={t("How is the consent on record?")} hint={consentLine(p)}><input id="person-edit-consent" className="input" maxLength={300} placeholder={t("e.g. signed form, privacy folder")} value={f.consent_note} onChange={(e) => set({ ...f, consent_note: e.target.value })} /></Row>}
+          {p.signed && <Row as="div" label={t("Signature")}><span className="sig-box"><Img path={sigPath(p)} alt={t("Signature of {name}", { name: p.name })} /></span></Row>}
         </div>
 
         <div className="dlg-group photos-head">
           <h3>{t("Photos")}{!!p.samples.length && <span className="muted num"> {p.samples.length}</span>}</h3>
-          {phone && !linkOpen && <button type="button" className="btn" disabled={busy} onClick={newLink}><Smartphone size={18} aria-hidden />{t("Teach with phone")}</button>}
+          {phone && !showLink && <button type="button" className="btn" disabled={busy} onClick={newLink}><Smartphone size={18} aria-hidden />{t("Teach with phone")}</button>}
         </div>
-        {linkOpen && <PhoneLink p={p} link={link} since={since} busy={busy} onNew={newLink} onChanged={onChanged}
+        {showLink && <PhoneLink p={p} link={link} since={since} busy={busy} onNew={newLink} onChanged={onChanged}
           onClose={() => { setLinkOpen(false); setLink(null); }}
           onRevoke={() => run(async () => { await api(`/people/${p.id}/enroll-link`, "DELETE"); await onChanged(); setLinkOpen(false); setLink(null); toast(t("Link revoked.")); })} />}
+        {!pending && <>
         <div className="face-grid">
           {p.samples.map((s, i) => (
             <figure key={s.id} className={`face ${s.source === "phone" && s.created_at >= since ? "fresh" : ""}`}>
@@ -180,6 +220,7 @@ function PersonDialog({ p, phone, onClose, onChanged, onDelete }: { p: Person; p
           <input ref={file} id="person-photos" type="file" hidden multiple accept="image/jpeg,image/png" onChange={(e) => { const l = [...(e.target.files ?? [])]; e.target.value = ""; if (l.length) add(l); }} />
         </div>
         <p className="muted small face-hint">{t("3–5 photos from different angles work best. At least 64 pixels face width.")}</p>
+        </>}
 
         <h3 className="dlg-group">{t("Danger zone")}</h3>
         <div className="settings">
@@ -224,7 +265,8 @@ function PhoneLink({ p, link, since, busy, onNew, onChanged, onClose, onRevoke }
     try { await navigator.clipboard.writeText(qr!.url); } catch { url.current?.select(); document.execCommand("copy"); }
     toast(t("Link copied."));
   };
-  const status = state === "open" ? (consented ? t("Consent confirmed") : t("Waiting for the phone")) : state === "done" ? t("Finished") : left > 0 ? t("Link no longer valid") : t("Link expired");
+  const status = state === "open" ? (consented ? t("Signed") : t("Waiting for signature")) : state === "done" ? t("Finished")
+    : !isFinite(since) ? t("No open link") : left > 0 ? t("Link no longer valid") : t("Link expired");
 
   return (
     <section className={`phone-link ${state}`} aria-label={t("Phone link")}>
@@ -239,14 +281,17 @@ function PhoneLink({ p, link, since, busy, onNew, onChanged, onClose, onRevoke }
               : <><p>{t("The code is only shown when the link is created.")}</p><button type="button" className="btn" disabled={busy} onClick={onNew}>{t("New link")}</button></>}
           </div>
           <div className="phone-info">
-            <p className="muted small">{t("Open on the person's phone. They confirm consent themselves.")}</p>
+            <p className="muted small">{t("Open on the person's phone. They sign the consent there.")}</p>
             {qr && (
               <div className="copy-row">
                 <input ref={url} className="input" readOnly value={qr.url} aria-label={t("Link")} onFocus={(e) => e.target.select()} />
                 <button type="button" className="btn icon" onClick={copy} aria-label={t("Copy link")} title={t("Copy link")}><Copy size={17} /></button>
               </div>
             )}
-            <span className="state"><i className={`lamp ${consented ? "ok" : ""}`} aria-hidden />{status}</span>
+            <div className="sign-state">
+              <span className="state"><i className={`lamp ${consented ? "ok" : "warn"}`} aria-hidden />{status}</span>
+              {consented && p.signed && <span className="sig-thumb"><Img path={sigPath(p)} alt={t("Signature of {name}", { name: p.name })} /></span>}
+            </div>
             <ul className="dirs" aria-label={t("Directions")}>
               {DIRS.map(([k, l]) => <li key={k} className={poses.includes(k) ? "on" : ""} aria-label={`${l}: ${poses.includes(k) ? t("captured") : t("missing")}`}><i aria-hidden />{l}</li>)}
             </ul>
@@ -257,8 +302,8 @@ function PhoneLink({ p, link, since, busy, onNew, onChanged, onClose, onRevoke }
         // Abgeschlossen oder abgelaufen: eine Zeile mit dem Ergebnis, kein leerer Platz für den Code.
         <div className="phone-link-end">
           {state === "done" && <Tick size={20} aria-hidden />}
-          <span className="grow">{added ? plural(added, "{n} photo from the phone added.", "{n} photos from the phone added.") : t("No photos came from the phone.")}</span>
-          <button type="button" className="btn quiet" onClick={onClose}>{t("Close")}</button>
+          <span className="grow">{p.consent_pending ? t("Not signed yet.") : added ? plural(added, "{n} photo from the phone added.", "{n} photos from the phone added.") : t("No photos came from the phone.")}</span>
+          {!p.consent_pending && <button type="button" className="btn quiet" onClick={onClose}>{t("Close")}</button>}
           <button type="button" className="btn" disabled={busy} onClick={onNew}>{t("New link")}</button>
         </div>
       )}

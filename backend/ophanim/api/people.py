@@ -247,6 +247,7 @@ class ConsentIn(BaseModel):
 def _signature(data_url: str) -> bytes:
     """Prüft die Unterschrift: ein echtes PNG mit genug Strich. Gespeichert wird es neu kodiert, nie die Datei des Handys."""
     import cv2
+    import numpy as np
 
     prefix = "data:image/png;base64,"
     try:
@@ -256,8 +257,12 @@ def _signature(data_url: str) -> bytes:
     img = decode_image(raw, ("png",)) if raw else None
     if img is None:
         raise HTTPException(400, _("Sign in the field with your finger."))
-    ink = int((cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 128).sum())
-    if ink < 120:
+    # Ein Antippen ist keine Unterschrift: genug Strich und eine gewisse Breite, unabhängig von der Pixeldichte des Handys.
+    dark = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 128
+    ink = int(dark.sum())
+    cols = np.flatnonzero(dark.any(axis=0))
+    width = int(cols[-1] - cols[0] + 1) if len(cols) else 0
+    if ink < 120 or width < 60 or width < img.shape[1] * 0.25:
         raise HTTPException(400, _("The signature is too short. Sign in the field with your finger."))
     if img.shape[1] > 900:
         img = cv2.resize(img, (900, int(img.shape[0] * 900 / img.shape[1])), interpolation=cv2.INTER_AREA)

@@ -45,6 +45,10 @@ export interface Person {
   last_seen: number | null; last_camera: string; samples: { id: number; source: "upload" | "event" | "phone"; created_at: number }[];
   /** Die Person hat auf ihrem eigenen Handy selbst eingewilligt. */
   self_consent_at: number | null;
+  /** Angelegt mit "unterschreibt am Handy", noch nicht unterschrieben: keine Fotos, keine Erkennung. */
+  consent_pending: boolean;
+  /** Es gibt eine Unterschrift vom Handy (/people/{id}/signature.png). */
+  signed: boolean;
   /** Offener Link zum Einlernen mit dem Handy und die Blickrichtungen, die schon erfasst sind. */
   enroll: { expires_at: number; poses: Pose[] } | null;
 }

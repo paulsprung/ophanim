@@ -87,15 +87,57 @@ let exportsList: ExportRow[] = SITE ? [
   { id: 1, camera_id: 1, camera_name: "Tor Nord", requested_by: "admin", approved_by: "leitung", reason: t("Accident at the barrier"), start: now() - 92000, end: now() - 91760, status: "done", error: "", size: 148_300_000, sha256: "9f2c41d07be9a1c3558e0c7be7d3b1aa20f46e1d07c9be85f7a1dd64bb0913ce", created_at: now() - 88000, mine: true, can_approve: false },
 ];
 // ---------------------------------------------------------------- Bekannte Personen
-// Zwei erfundene Personen mit Einwilligung. Ihre "Fotos" sind gezeichnete Umrisse, keine Gesichter echter Menschen.
+// Erfundene Personen. Ihre "Fotos" sind gezeichnete Umrisse, keine Gesichter echter Menschen, die Unterschriften Kritzeleien.
 const FACE_CAMS = SITE ? [6] : [1, 5];
 let sampleId = 100;
 const sample = (source: Person["samples"][number]["source"], ago = 0) => ({ id: ++sampleId, source, created_at: now() - ago });
 let people: Person[] = [
-  { id: 1, name: "Paul Kramer", consent_at: now() - 41 * 86400, consent_by: "admin", consent_note: t("Signed form, privacy folder 2026"), created_at: now() - 41 * 86400, last_seen: null, last_camera: "", self_consent_at: null, enroll: null, samples: [sample("upload", 41 * 86400), sample("upload", 41 * 86400), sample("event", 9 * 86400)] },
-  // Lena Ott hat ihr Gesicht selbst mit dem Handy eingelernt.
-  { id: 2, name: "Lena Ott", consent_at: now() - 12 * 86400, consent_by: "admin", consent_note: t("Employment contract, annex 3"), created_at: now() - 12 * 86400, last_seen: null, last_camera: "", self_consent_at: now() - 12 * 86400 + 240, enroll: null, samples: ["center", "left", "right", "up", "down"].map(() => sample("phone", 12 * 86400 - 300)) },
+  { id: 1, name: "Paul Kramer", consent_at: now() - 41 * 86400, consent_by: "admin", consent_note: t("Signed form, privacy folder 2026"), created_at: now() - 41 * 86400, last_seen: null, last_camera: "", self_consent_at: null, consent_pending: false, signed: false, enroll: null, samples: [sample("upload", 41 * 86400), sample("upload", 41 * 86400), sample("event", 9 * 86400)] },
+  // Lena Ott hat ihr Gesicht selbst mit dem Handy eingelernt und dort unterschrieben.
+  { id: 2, name: "Lena Ott", consent_at: now() - 12 * 86400, consent_by: "admin", consent_note: t("Employment contract, annex 3"), created_at: now() - 12 * 86400, last_seen: null, last_camera: "", self_consent_at: now() - 12 * 86400 + 240, consent_pending: false, signed: true, enroll: null, samples: ["center", "left", "right", "up", "down"].map(() => sample("phone", 12 * 86400 - 300)) },
+  // Jonas Becker soll am Handy unterschreiben und hat es noch nicht getan. Die Handy-Seite der Vorführung (#enroll) gehört ihm.
+  { id: 3, name: "Jonas Becker", consent_at: now() - 7200, consent_by: "", consent_note: "", created_at: now() - 7200, last_seen: null, last_camera: "", self_consent_at: null, consent_pending: true, signed: false, enroll: null, samples: [] },
 ];
+/** Unterschriften als Bild-URL: vom Handy der Vorführung ein echtes PNG, sonst eine gezeichnete Kritzelei. */
+const sigs: Record<number, string> = { 2: scribble("Lena Ott") };
+/** Unterschrift am Handy, wie beim Server: Wer noch ausstand, gilt ab jetzt als eingewilligt. */
+function signed(p: Person, png: string) {
+  sigs[p.id] = png; p.signed = true; p.self_consent_at = now();
+  if (p.consent_pending) Object.assign(p, { consent_pending: false, consent_at: p.self_consent_at, consent_note: t("Signed on their own phone") });
+  log("face_consent", p.name, t("Signed on their own device"), p.name, now(), "10.0.30.57");
+}
+/** Schreibschrift aus Schleifen (Trochoide) mit wechselnder Höhe, leicht schräg, mit einem Schwung darunter. */
+function scribble(name: string) {
+  let h = 7;
+  for (const ch of name) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  const rnd = () => (h = (h * 1103515245 + 12345) >>> 0) / 2 ** 32;
+  const slant = (x: number, y: number) => `${(x + (70 - y) * 0.32).toFixed(1)} ${y.toFixed(1)}`;
+  const loops = 6 + (name.length % 3), heights = Array.from({ length: loops }, () => 10 + rnd() * 26);
+  const pts: string[] = [];
+  for (let s = 0; s <= loops * Math.PI * 2; s += 0.18) {
+    const k = Math.min(loops - 1, Math.floor(s / (Math.PI * 2))), hh = heights[k];
+    pts.push(slant(40 + s * 5.4 - 7.2 * Math.sin(s), 70 - (hh * (1 - Math.cos(s + Math.PI))) / 2));
+  }
+  const end = 40 + loops * Math.PI * 2 * 5.4;
+  const path = `M14 72 C16 40 30 18 38 22 C46 27 36 58 30 70 C27 76 34 72 40 70 L${pts.join(" L")} M${end - 30} 84 C${end - 90} 92 60 90 22 84`;
+  const w = Math.ceil(end + 24);
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${w * 2}" height="200" viewBox="0 0 ${w} 100"><rect width="100%" height="100%" fill="#fff"/><path d="${path}" fill="none" stroke="#15191c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+/** Dunkle Punkte einer Unterschrift, gezählt wie beim Server: Grauwert unter 128. */
+async function inkOf(url: string) {
+  const img = new Image();
+  img.src = url;
+  try { await img.decode(); } catch { return 0; }
+  const c = document.createElement("canvas");
+  c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const x = c.getContext("2d", { willReadFrequently: true })!;
+  x.drawImage(img, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 128) n++;
+  return n;
+}
 const NONE = { person: null, person_score: null };
 // Wer bei einem Personen-Ereignis erkannt wird, hängt nur vom Ereignis ab. Der Name kommt wie beim Server erst nach einigen Sekunden.
 faces.of = (a: Actor) => {
@@ -126,7 +168,7 @@ type Visit = { pid: number; consented: boolean; poses: Pose[]; expires_at: numbe
 const visits: Record<string, Visit> = {};
 const EXPIRED = () => new ApiError(404, t("The link has expired or has already been used. Ask an administrator for a new one."));
 function visit(token: string): Visit {
-  if (token === "demo") visits.demo ??= { pid: 2, consented: false, poses: [], expires_at: now() + LINK_SECONDS, last: 0, used: false };
+  if (token === "demo") visits.demo ??= { pid: 3, consented: false, poses: [], expires_at: now() + LINK_SECONDS, last: 0, used: false };
   const v = visits[token];
   if (!v || v.used || v.expires_at < now() || !people.some((p) => p.id === v.pid)) throw EXPIRED();
   return v;
@@ -145,12 +187,15 @@ function learn(p: Person, poses: Pose[], ip: string) {
 function simulatePhone(p: Person) {
   clearInterval(phoneSim[p.id]);
   const start = now(), poses: Pose[] = [];
+  let last = 0;
   phoneSim[p.id] = window.setInterval(() => {
     if (!p.enroll || !people.includes(p)) { clearInterval(phoneSim[p.id]); return; }
-    if (!p.self_consent_at || p.self_consent_at < start) { if (now() - start > 5) { p.self_consent_at = now(); log("face_consent", p.name, t("Confirmed on their own device"), p.name, now(), "10.0.30.57"); } return; }
-    if (now() - p.self_consent_at < 2) return;
+    // Nach etwa 5 s unterschreibt das gedachte Handy, danach kommt alle 3 s eine Blickrichtung.
+    if (!p.self_consent_at || p.self_consent_at < start) { if (now() - start >= 5) signed(p, scribble(p.name)); return; }
+    if (now() - Math.max(p.self_consent_at, last) < 3) return;
+    last = now();
     if (learn(p, poses, "10.0.30.57").done) clearInterval(phoneSim[p.id]);
-  }, 3000);
+  }, 1000);
 }
 const faceEngine = () => ({ available: true, error: "", samples: people.reduce((n, p) => n + p.samples.length, 0), people: people.filter((p) => p.samples.length).length, compare_ms: 0.4 });
 /** Neutraler Umriss als Bild: Kopf und Schultern, je Person ein Farbton, je Foto leicht gedreht. */
@@ -167,7 +212,7 @@ const reasonOf = (id: number, reason: string) => t("Export {id}. Reason: {reason
 const SITE_LOG: any[] = [["login", "", "Passkey", "admin", 5200], ["live_view", "Serverraum", "", "technik", 6100], ["alarm", "Serverraum", t("Rule “{name}”", { name: t("Person outside working hours") }), "system", 8990], ["playback", "Serverraum", "", "bereitschaft", 8700], ["export_requested", "Serverraum", reasonOf(1, t("Unclear entry in the evening, ticket 4711")), "admin", 1400], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 6"), `KI:${AI_KEY}`, 900], ["user_created", "klima", t("Role user. Access ends in 2 days"), "admin", 90000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000], ["face_recognized", "Serverraum", t("{name}, event {id}, {score} % match", { name: "Lena Ott", id: 9120, score: 68 }), "system", 3100]];
 (SITE ? SITE_LOG : [["login", "", "Passkey", "admin", 5200], ["live_view", "Hof", "", "wache", 6100], ["mcp_call", "ophanim_security_check", keyOf("admin", ""), `KI:${AI_KEY}`, 940], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 4"), `KI:${AI_KEY}`, 900], ["export_requested", "Hof", reasonOf(2, t("Damage at ramp 3, case 2291")), "leitung", 2400], ["playback", "Hof", "", "leitung", 2700], ["login_failed", "", t("Second factor"), "praktikum", 7300], ["export_approved", "Tor Nord", t("Export {id} by {user}", { id: 1, user: "admin" }), "leitung", 87000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000],
   ["face_recognized", "Empfang", t("{name}, event {id}, {score} % match", { name: "Paul Kramer", id: 48213, score: 71 }), "system", 1900], ["face_recognized", "Tor Nord", t("{name}, event {id}, {score} % match", { name: "Lena Ott", id: 48190, score: 64 }), "system", 6900],
-  ["face_added", "Lena Ott", t("Phone, {n} directions", { n: 5 }), "Lena Ott", 12 * 86400 - 300], ["face_consent", "Lena Ott", t("Confirmed on their own device"), "Lena Ott", 12 * 86400 - 240], ["enroll_link_created", "Lena Ott", t("Valid for {n} minutes", { n: 15 }), "admin", 12 * 86400 - 120], ["person_created", "Lena Ott", t("Consent: {note}", { note: t("Employment contract, annex 3") }), "admin", 12 * 86400], ["settings_changed", "", "faces_enabled=True", "admin", 41 * 86400 + 600]]).sort((a, b) => (b[4] as number) - (a[4] as number)).forEach(([a, t, d, u, s]) => log(a as string, t as string, d as string, u as string, now() - (s as number)));
+  ["face_added", "Lena Ott", t("Phone, {n} directions", { n: 5 }), "Lena Ott", 12 * 86400 - 300], ["face_consent", "Lena Ott", t("Signed on their own device"), "Lena Ott", 12 * 86400 - 240], ["person_created", "Jonas Becker", t("Consent pending, the person signs on their phone"), "admin", 7200], ["enroll_link_created", "Jonas Becker", t("Valid for {n} minutes", { n: 15 }), "admin", 7195], ["enroll_link_created", "Lena Ott", t("Valid for {n} minutes", { n: 15 }), "admin", 12 * 86400 - 120], ["person_created", "Lena Ott", t("Consent: {note}", { note: t("Employment contract, annex 3") }), "admin", 12 * 86400], ["settings_changed", "", "faces_enabled=True", "admin", 41 * 86400 + 600]]).sort((a, b) => (b[4] as number) - (a[4] as number)).forEach(([a, t, d, u, s]) => log(a as string, t as string, d as string, u as string, now() - (s as number)));
 
 // ---------------------------------------------------------------- Rechte
 
@@ -213,6 +258,8 @@ export async function demoImage(path: string): Promise<string> {
   if (p.startsWith("/plans/")) return planImage();
   const f = p.match(/^\/people\/(\d+)\/samples\/(\d+)\.jpg$/);
   if (f) return silhouette(+f[1], +f[2]);
+  const sg = p.match(/^\/people\/(\d+)\/signature\.png$/);
+  if (sg) return sigs[+sg[1]] ?? "";
   const c = p.match(/^\/(?:cameras|playback)\/(\d+)\//);
   if (c) return still(+c[1], q.get("t") ? +q.get("t")! : Math.floor(now() / 5) * 5, p.includes("frame") ? 240 : 640);
   return "";
@@ -347,11 +394,12 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       adminOnly();
       if (!seg[1]) {
         if (method === "GET") return { enabled: !!conf.faces_enabled, engine: faceEngine(), cameras: SCENES.filter((s) => full[s.id]?.face_recognition).map((s) => ({ id: s.id, name: full[s.id].name })), people: people.map(personView) };
-        // Ohne Einwilligung kein Eintrag, wie beim Server.
-        if (!body.consent) throw new ApiError(400, t("Confirm that this person has explicitly consented."));
-        const p: Person = { id: Math.max(0, ...people.map((x) => x.id)) + 1, name: String(body.name).trim().slice(0, 120), consent_at: now(), consent_by: current, consent_note: String(body.consent_note ?? "").trim(), created_at: now(), last_seen: null, last_camera: "", self_consent_at: null, enroll: null, samples: [] };
+        // Ohne Einwilligung kein Eintrag, wie beim Server. Oder die Person unterschreibt selbst am Handy, bis dahin steht sie aus.
+        const sign = !!body.sign_on_phone;
+        if (!body.consent && !sign) throw new ApiError(400, t("Confirm that this person has explicitly consented."));
+        const p: Person = { id: Math.max(0, ...people.map((x) => x.id)) + 1, name: String(body.name).trim().slice(0, 120), consent_at: now(), consent_by: sign ? "" : current, consent_note: sign ? "" : String(body.consent_note ?? "").trim(), created_at: now(), last_seen: null, last_camera: "", self_consent_at: null, consent_pending: sign, signed: false, enroll: null, samples: [] };
         people = [...people, p].sort((a, b) => a.name.localeCompare(b.name));
-        log("person_created", p.name, t("Consent: {note}", { note: p.consent_note || "-" }));
+        log("person_created", p.name, sign ? t("Consent pending, the person signs on their phone") : t("Consent: {note}", { note: p.consent_note || "-" }));
         return personView(p);
       }
       const p = people.find((x) => x.id === id);
@@ -366,6 +414,7 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       }
       if (seg[2] === "samples") {
         if (method === "DELETE") { p.samples = p.samples.filter((s) => s.id !== parseInt(seg[3])); log("face_removed", p.name); return personView(p); }
+        if (p.consent_pending) throw new ApiError(409, t("This person has not signed the consent yet."));
         if (p.samples.length >= 20) throw new ApiError(400, t("A person can have at most {n} photos. Remove one first.", { n: 20 }));
         await wait(420);
         if (seg[3] === "from-event") { p.samples.push(sample("event")); log("face_added", p.name, t("Event {id}", { id: seg[4] })); return personView(p); }
@@ -385,8 +434,13 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       const v = visit(seg[1]), p = people.find((x) => x.id === v.pid)!;
       if (seg[2] === "consent") {
         if (!body?.consent) throw new ApiError(400, t("Without your consent nothing is stored."));
-        v.consented = true; p.self_consent_at = now();
-        log("face_consent", p.name, t("Confirmed on their own device"), p.name, now(), "10.0.30.57");
+        // Wie beim Server: ein PNG mit genug dunklem Strich, sonst keine Einwilligung.
+        const png = typeof body.signature === "string" && body.signature.startsWith("data:image/png;base64,") ? body.signature : "";
+        if (!png) throw new ApiError(400, t("Sign in the field with your finger."));
+        await wait(300);
+        if ((await inkOf(png)) < 120) throw new ApiError(400, t("The signature is too short. Sign in the field with your finger."));
+        v.consented = true;
+        signed(p, png);
       } else if (seg[2] === "frame") {
         if (!v.consented) throw new ApiError(403, t("Confirm your consent first."));
         await wait(380);
