@@ -265,3 +265,10 @@ def test_identify_shrinks_the_person_crop(engine, monkeypatch):  # noqa: F811
     m = engine.identify(big, [0.0, 0.0, 1.0, 1.0])
     assert m and m.person_id == 1
     assert sizes and max(max(s) for s in sizes) <= faces_mod.MAX_SIDE
+
+
+def test_system_usernames_are_reserved(boss):  # noqa: F811
+    """"system" und "enroll-link" schreibt Ophanim selbst ins Protokoll. Kein Konto darf so heißen."""
+    for name in ("system", "System", "enroll-link"):
+        assert boss.post("/api/users", json={"username": name}).status_code == 422, name
+    assert boss.post("/api/users", json={"username": "systemadmin"}).status_code == 200

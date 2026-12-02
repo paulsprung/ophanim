@@ -214,4 +214,5 @@ DE: dict[str, str] = {
     "There is not enough free space for this import.": "Für diese Übernahme ist nicht genug Platz frei.",
     "The camera sends more data than this period can contain. The import was stopped.": "Die Kamera schickt mehr Daten, als dieser Zeitraum enthalten kann. Die Übernahme wurde abgebrochen.",
     "The camera did not deliver the recording in time.": "Die Kamera hat die Aufnahme nicht rechtzeitig geliefert.",
+    "This username is reserved.": "Dieser Benutzername ist reserviert.",
 }

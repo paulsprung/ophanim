@@ -55,6 +55,10 @@ def decrypt(value: str | None) -> str:
     return _fernet.decrypt(value.encode()).decode() if value else ""
 
 
+# Namen, die das System selbst als "Benutzer" ins Protokoll schreibt. Kein Konto darf so heißen.
+RESERVED_USERNAMES = {"system", "enroll-link"}
+
+
 def sha256(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 

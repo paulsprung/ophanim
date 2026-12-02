@@ -14,7 +14,7 @@ import pyotp
 import qrcode
 import qrcode.image.svg
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 from webauthn import (
@@ -34,6 +34,7 @@ from ..i18n import _
 from ..models import AuthSession, Invite, McpToken, Passkey, PushSubscription, User
 from ..services.notify import valid_email
 from ..security import (
+    RESERVED_USERNAMES,
     Ctx, auth_challenges, challenges, check_password_policy, client_ip, consume_second_factor, create_session, ctx, ctx_enrolling, decrypt, encrypt,
     end_session, fresh, generate_recovery_codes, hash_password, known_device, login_limiter, lookup_session, mfa_daily, mfa_limiter, mfa_user_daily,
     needs_enrollment, net_key, pair_failures, reauth_failures, sha256, tickets, user_active, user_failures, verify_password, verify_totp,
@@ -89,6 +90,15 @@ class SetupIn(BaseModel):
     username: str = Field(min_length=2, max_length=64, pattern=r"^[A-Za-z0-9._@-]+$")
     display_name: str = Field("", max_length=120)
     password: str
+
+    @field_validator("username")
+    @classmethod
+    def _not_reserved(cls, v: str) -> str:
+        # Diese Namen schreibt das System selbst ins Protokoll. Ein Konto mit gleichem Namen wäre dort nicht unterscheidbar.
+        if v.strip().lower() in RESERVED_USERNAMES:
+            raise ValueError(_("This username is reserved."))
+        return v
+
     timezone: str = Field("", max_length=64)
 
 

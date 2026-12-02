@@ -257,7 +257,10 @@ def test_account_named_system_cannot_release_rule_locks(boss):  # noqa: F811
     old = _kept_event(cid, locked_by="system")  # vor diesem Update von einer Regel gesichert
     new = _kept_event(cid)
     notify.AlarmEngine()._lock(new)
-    u = add_user(boss, "system", [{"group_id": gid, "permissions": ["live", "playback", "review", "approve"]}])
+    # Neu anlegen lässt sich "system" nicht mehr. Ein Konto von vor dieser Sperre heißt aber vielleicht noch so.
+    u = add_user(boss, "altsystem", [{"group_id": gid, "permissions": ["live", "playback", "review", "approve"]}])
+    with session() as db:
+        db.query(User).filter_by(username="altsystem").one().username = "system"
     for eid in (old, new):
         assert u.patch(f"/api/events/{eid}", json={"locked": False}).status_code == 403
         with session() as db:

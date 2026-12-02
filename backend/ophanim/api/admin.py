@@ -12,7 +12,7 @@ from pathlib import Path
 import psutil
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import delete, func, select
 from starlette.background import BackgroundTask
 
@@ -21,7 +21,7 @@ from ..config import settings
 from ..db import now
 from ..i18n import _
 from ..models import AlarmRule, AuditEntry, Camera, CameraGroup, Event, Grant, Invite, McpToken, Segment, SitePlan, User
-from ..security import Ctx, admin, auditor, check_fresh, ctx, encrypt, fresh_admin, new_token, pair_failures, sha256, user_failures
+from ..security import RESERVED_USERNAMES, Ctx, admin, auditor, check_fresh, ctx, encrypt, fresh_admin, new_token, pair_failures, sha256, user_failures
 from ..services import health, schedule, updates
 from ..services.events import event_dict
 from ..services.faces import engine as faces
@@ -47,6 +47,14 @@ class UserIn(BaseModel):
     enabled: bool = True
     expires_at: float | None = None
     grants: list[GrantIn] = []
+
+    @field_validator("username")
+    @classmethod
+    def _not_reserved(cls, v: str) -> str:
+        # Diese Namen schreibt das System selbst ins Protokoll. Ein Konto mit gleichem Namen wäre dort nicht unterscheidbar.
+        if v.strip().lower() in RESERVED_USERNAMES:
+            raise ValueError(_("This username is reserved."))
+        return v
 
 
 def user_out(u: User) -> dict:
