@@ -69,6 +69,37 @@ Connections needed from the server to the camera: TCP 9000 (Baichuan), 554 (RTSP
 Web push is always delivered through the browser vendor (Google, Mozilla, Apple). The content is end-to-end encrypted.
 If you do not want that, use email or a webhook.
 
+## Known people (face recognition)
+
+Ophanim can recognise enrolled people by their face and report their name instead of "Person". Alarm rules can then fire only for
+known or only for unknown people, for example "tell me about strangers in the yard at night, but not about the family".
+
+**How it works:** When the camera AI or the server AI sees a person, Ophanim fetches a full-resolution frame (the sub stream is too
+small for faces). YuNet looks for faces in it, first in the upper part of the person box. SFace turns each face into 128 numbers that
+are compared with the enrolled ones (cosine similarity, threshold 0.42). Someone who looks at the camera later is still caught:
+Ophanim tries up to five times within about ten seconds. Both run on the CPU, no graphics card needed. The result is stored with the
+event, and search can filter by person.
+
+**Privacy is built in:**
+
+- **Consent only.** A person can only be added when an administrator confirms their explicit consent. Who confirmed it, when, and
+  how the consent is on record is kept with the person and in the audit log.
+- **Unknown people are not stored.** For every other face the feature vector exists only in memory, is compared and discarded
+  right away. There is no database of strangers' faces.
+- **Switched on twice.** Off until an administrator turns it on under Admin → Known people **and** on the individual camera. Other
+  users cannot turn it on.
+- **Traceable and revocable.** Every match is in the audit log. Deleting a person (withdrawal of consent) removes their photos and
+  their name from every event. Recognised events are deleted after the same retention as all others.
+
+**Legally**, facial features are biometric data (Art. 9 GDPR). Comparing unknown people is processing too. Use it at choke points on
+your own ground (front door, gate), not where the pavement, street or neighbours are in view, and not to monitor employees.
+
+**Photos for enrolling:** 3 to 5 photos from slightly different angles, face at least 64 pixels wide. Or straight from an event:
+open the event, "Teach face".
+
+**Models:** YuNet and SFace from the [OpenCV Model Zoo](https://github.com/opencv/opencv_zoo) are downloaded with a checksum at build
+time. Without a checksum face recognition stays off and everything else works as usual.
+
 ## AI access (MCP)
 
 A local AI can query Ophanim over the Model Context Protocol at `https://<name>/mcp` (Streamable HTTP, bearer key).
@@ -265,4 +296,5 @@ python -m ophanim.main           # http://localhost:8080
 ```
 
 Uses: [go2rtc](https://github.com/AlexxIT/go2rtc) (MIT), [reolink_aio](https://github.com/starkillerOG/reolink_aio) (MIT),
-[YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache 2.0), FFmpeg, FastAPI, React, hls.js.
+[YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache 2.0), [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT),
+[SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0), FFmpeg, FastAPI, React, hls.js.

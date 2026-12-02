@@ -24,6 +24,15 @@ RUN set -eu; \
     chmod 755 /go2rtc
 RUN curl -fsSL -o /yolox_tiny.onnx https://github.com/Megvii-BaseDetection/YOLOX/releases/download/0.1.1rc0/yolox_tiny.onnx \
     && echo "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7  /yolox_tiny.onnx" | sha256sum -c -
+# Gesichtserkennung: YuNet (MIT) findet Gesichter, SFace (Apache 2.0) vergleicht sie. Beide aus dem OpenCV Model Zoo.
+# Geladen wird nur mit Prüfsumme. Fehlt sie, bleibt die Gesichtserkennung aus und alles andere läuft wie gewohnt.
+ARG FACE_DETECTOR_SHA256=
+ARG FACE_RECOGNIZER_SHA256=
+RUN set -eu; mkdir -p /models; zoo=https://github.com/opencv/opencv_zoo/raw/main/models; \
+    get() { if [ -z "$2" ]; then echo "Keine Prüfsumme für $3, Gesichtserkennung bleibt aus." >&2; return 0; fi; \
+            curl -fsSL -o "/models/$3" "$1"; echo "$2  /models/$3" | sha256sum -c -; }; \
+    get "$zoo/face_detection_yunet/face_detection_yunet_2023mar.onnx" "$FACE_DETECTOR_SHA256" face_detection_yunet_2023mar.onnx; \
+    get "$zoo/face_recognition_sface/face_recognition_sface_2021dec.onnx" "$FACE_RECOGNIZER_SHA256" face_recognition_sface_2021dec.onnx
 
 # ---------- Laufzeit
 FROM python:3.12-slim-trixie
@@ -38,12 +47,15 @@ COPY backend/requirements.txt backend/constraints.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 COPY --from=fetch /go2rtc /usr/local/bin/go2rtc
 COPY --from=fetch /yolox_tiny.onnx /app/models/yolox_tiny.onnx
+COPY --from=fetch /models/ /app/models/
 COPY backend/ophanim ./ophanim
 COPY --from=ui /ui/dist ./static
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     OPHANIM_HOST=0.0.0.0 OPHANIM_PORT=8080 \
     OPHANIM_DATA_DIR=/data OPHANIM_MEDIA_DIR=/media OPHANIM_RUN_DIR=/run/ophanim \
     OPHANIM_STATIC_DIR=/app/static OPHANIM_MODEL_PATH=/app/models/yolox_tiny.onnx \
+    OPHANIM_FACE_DETECTOR_PATH=/app/models/face_detection_yunet_2023mar.onnx \
+    OPHANIM_FACE_RECOGNIZER_PATH=/app/models/face_recognition_sface_2021dec.onnx \
     OPHANIM_GO2RTC_BIN=/usr/local/bin/go2rtc OPHANIM_FFMPEG_BIN=/usr/bin/ffmpeg
 USER ophanim
 EXPOSE 8080 8555/tcp 8555/udp

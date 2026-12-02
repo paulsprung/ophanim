@@ -69,6 +69,38 @@ Nötige Verbindungen vom Server zur Kamera: TCP 9000 (Baichuan), 554 (RTSP), 80 
 Der Transport von Web-Push läuft technisch immer über den Browser-Hersteller (Google, Mozilla, Apple). Der Inhalt ist Ende-zu-Ende verschlüsselt.
 Wer das nicht will, nutzt E-Mail oder Webhook.
 
+## Bekannte Personen (Gesichtserkennung)
+
+Ophanim kann eingelernte Personen an ihrem Gesicht erkennen und statt „Person“ ihren Namen melden. Alarmregeln können dann nur bei
+bekannten oder nur bei unbekannten Personen auslösen, etwa „Melde mir Fremde nachts im Hof, aber nicht die Familie“.
+
+**So funktioniert es:** Erkennt die Kamera- oder Server-KI eine Person, holt Ophanim ein Standbild in voller Auflösung (der Nebenstream
+wäre für Gesichter zu klein). YuNet sucht darin Gesichter, zuerst im oberen Teil des Personenrahmens. SFace rechnet jedes Gesicht in
+128 Zahlen um, die mit den eingelernten verglichen werden (Kosinus-Ähnlichkeit, Schwelle 0,42). Wer erst später zur Kamera schaut,
+wird noch erfasst: Ophanim versucht es bis zu fünfmal in rund zehn Sekunden. Beides läuft auf der CPU, eine Grafikkarte ist nicht
+nötig. Das Ergebnis steht am Ereignis, in der Suche lässt sich nach Personen filtern.
+
+**Datenschutz ist eingebaut:**
+
+- **Nur mit Einwilligung.** Eine Person lässt sich nur anlegen, wenn ein Administrator ihre ausdrückliche Einwilligung bestätigt.
+  Wer bestätigt hat, wann und wie die Einwilligung vorliegt, steht an der Person und im Protokoll.
+- **Unbekannte werden nicht gespeichert.** Von allen anderen Gesichtern entsteht der Merkmalsvektor nur im Arbeitsspeicher, wird
+  verglichen und sofort verworfen. Es gibt keine Datenbank fremder Gesichter.
+- **Zweimal eingeschaltet.** Aus, bis ein Administrator die Funktion unter Verwaltung → Bekannte Personen **und** an der einzelnen
+  Kamera einschaltet. Andere Benutzer können sie nicht einschalten.
+- **Nachvollziehbar und widerrufbar.** Jeder Treffer steht im Protokoll. Wird eine Person gelöscht (Widerruf), verschwinden ihre Fotos
+  und ihr Name aus allen Ereignissen. Erkannte Ereignisse werden nach derselben Frist gelöscht wie alle anderen.
+
+**Rechtlich** sind Gesichtsmerkmale biometrische Daten (Art. 9 DSGVO). Auch der Abgleich Unbekannter ist eine Verarbeitung. Am besten
+nur an Engstellen auf eigenem Grund einsetzen (Haustür, Tor), nicht dort, wo Gehweg, Straße oder Nachbarn im Bild sind, und nicht zur
+Kontrolle von Mitarbeitenden.
+
+**Bilder zum Einlernen:** 3 bis 5 Fotos aus leicht verschiedenen Blickwinkeln, das Gesicht mindestens 64 Pixel breit. Oder direkt aus
+einem Ereignis: Ereignis öffnen, „Gesicht einlernen“.
+
+**Modelle:** YuNet und SFace aus dem [OpenCV Model Zoo](https://github.com/opencv/opencv_zoo) werden beim Bauen mit Prüfsumme geladen.
+Ohne Prüfsumme bleibt die Gesichtserkennung aus, alles andere läuft wie gewohnt.
+
 ## KI-Zugang (MCP)
 
 Eine lokale KI kann Ophanim über das Model Context Protocol abfragen, Adresse `https://<name>/mcp` (Streamable HTTP, Bearer-Schlüssel).
@@ -263,4 +295,5 @@ python -m ophanim.main           # http://localhost:8080
 ```
 
 Verwendet: [go2rtc](https://github.com/AlexxIT/go2rtc) (MIT), [reolink_aio](https://github.com/starkillerOG/reolink_aio) (MIT),
-[YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache 2.0), FFmpeg, FastAPI, React, hls.js.
+[YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) (Apache 2.0), [YuNet](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) (MIT),
+[SFace](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) (Apache 2.0), FFmpeg, FastAPI, React, hls.js.
