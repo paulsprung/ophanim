@@ -222,5 +222,24 @@ const de: Record<string, string> = {
   "Jump to time": "Zu Zeitpunkt springen",
   "More tools": "Weitere Werkzeuge",
   "on": "an",
+
+  // Erkannte Personen in Suche und Ereignis
+  "{name}, {p} % match": "{name}, {p} % Übereinstimmung",
+  "Recognised": "Erkannt",
+  "Recognised: {match}": "Erkannt: {match}",
+  "Who": "Wer",
+  "everyone": "alle",
+  "unknown people": "unbekannte Personen",
+  "Unknown people": "Unbekannte Personen",
+  "Add known people": "Bekannte Personen hinzufügen",
+  "Teach face…": "Gesicht anlernen…",
+  "Teach face": "Gesicht anlernen",
+  "The face in this event image is added to the person's photos. Only use it if it is really them.": "Das Gesicht aus diesem Ereignisbild kommt zu den Fotos der Person. Nutze das nur, wenn sie es wirklich ist.",
+  "Choose person": "Person wählen",
+  "Add face": "Gesicht hinzufügen",
+  "Face added to {name}.": "Gesicht zu {name} hinzugefügt.",
+  "No known people yet": "Noch keine bekannten Personen",
+  "Add the person with their consent first.": "Lege die Person zuerst mit ihrer Einwilligung an.",
+  "Go to Known people": "Zu „Bekannte Personen“",
 };
 export default de;

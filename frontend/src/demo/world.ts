@@ -68,12 +68,14 @@ const boxOf = (a: Actor, t: number): [number, number, number, number] => { const
 
 export const edits = new Map<number, Partial<Ev>>();
 export const extra: Ev[] = [];
+/** Gesichtserkennung der Vorführung, von demo/api.ts gesetzt: wer bei diesem Ereignis erkannt wurde. */
+export const faces: { of: (a: Actor) => Pick<Ev, "person" | "person_score"> } = { of: () => ({ person: null, person_score: null }) };
 export function toEvent(a: Actor): Ev {
   const now = Date.now() / 1000, mid = a.start + (a.end - a.start) * 0.5;
   return {
     id: a.id, camera_id: a.cam, label: a.label, sources: a.seed > 0.4 ? ["camera", "server"] : ["server"], start: a.start, end: a.end < now ? a.end : null, score: a.score,
     zone: a.cam === 2 && a.lane === 1 ? "Ladezone" : a.cam === 6 && SITE ? (a.lane === 2 ? "USV" : "Racks") : "", box: boxOf(a, Math.min(mid, now)), has_snapshot: true,
-    reviewed_by: now - a.start > 5400 && a.seed > 0.25 ? "wache" : "", locked: a.seed > 0.985, note: "", ...edits.get(a.id),
+    reviewed_by: now - a.start > 5400 && a.seed > 0.25 ? "wache" : "", locked: a.seed > 0.985, note: "", ...faces.of(a), ...edits.get(a.id),
   };
 }
 

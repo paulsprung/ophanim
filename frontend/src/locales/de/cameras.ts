@@ -196,5 +196,13 @@ const de: Record<string, string> = {
   "starting": "startet",
   "{n} fps": "{n} Bilder/s",
   "Open settings": "Einstellungen öffnen",
+
+  // Gesichtserkennung im Reiter Erkennung
+  "Face recognition is off for the whole system.": "Die Gesichtserkennung ist für das ganze System aus.",
+  "Turn it on under Known people": "Unter „Bekannte Personen“ einschalten",
+  "No known people yet.": "Noch keine bekannten Personen.",
+  "Add people": "Personen hinzufügen",
+  "Uses a full-resolution frame when a person is detected.": "Nutzt ein Bild in voller Auflösung, sobald eine Person erkannt wird.",
+  "People do not trigger an event here, so nobody is recognised.": "Personen lösen hier kein Ereignis aus, also wird niemand erkannt.",
 };
 export default de;

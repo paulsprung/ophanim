@@ -1,12 +1,12 @@
-import { Lock, LockOpen, Play, SquareDashedMousePointer, X } from "lucide-react";
+import { Lock, LockOpen, Play, ScanFace, SquareDashedMousePointer, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
-import { api, evColor, fDate, fDateTime, fDuration, fromLocalInput, fShortDate, fTime, labelName, type Ev } from "../api";
+import { Link, useNavigate } from "react-router-dom";
+import { api, evColor, evTitle, fDate, fDateTime, fDuration, fromLocalInput, fShortDate, fTime, labelName, matchText, type Ev, type PeopleData, type Person } from "../api";
 import { useApp, useMessages } from "../app";
 import { t, plural, who } from "../i18n";
 import { Crop, Img } from "../media";
-import { Dialog, Empty, Field, toast, toastError, useBusy } from "../ui";
-import { DateTime } from "../fields";
+import { Dialog, Empty, Field, toast, toastError, useBusy, useLoad } from "../ui";
+import { DateTime, Select } from "../fields";
 import { dayStartOf } from "../wheels";
 import { ExportDialog } from "./exports";
 
@@ -50,16 +50,18 @@ export function Hit({ e, onClick, children, date }: { e: Ev; onClick: () => void
   const { cams } = useApp();
   return (
     <div className="hit" role="button" tabIndex={0} style={css(evColor(e.label))} onClick={onClick} onKeyDown={(k) => k.key === "Enter" && onClick()}>
-      <div className="pic"><Crop e={e} /><span className={`kind ${kindInk(e.label)}`}>{labelName(e.label)}</span>{e.end === null && <span className="live" title={t("Happening now")} />}{children}</div>
+      <div className="pic"><Crop e={e} /><span className={`kind ${kindInk(e.label)}`} title={e.person ? t("Recognised: {match}", { match: matchText(e) }) : undefined}>{evTitle(e)}</span>{e.end === null && <span className="live" title={t("Happening now")} />}{children}</div>
       <div className="txt"><b className="ell">{cams.find((c) => c.id === e.camera_id)?.name}</b><span className="muted num">{date ? `${fShortDate(e.start)} ${fTime(e.start, false)}` : fTime(e.start)}{e.zone && `, ${e.zone}`}</span></div>
     </div>
   );
 }
 
 export default function SearchPage() {
-  const { cams, can, canAny } = useApp();
+  const { cams, can, canAny, me } = useApp();
   const views = cams.filter((c) => c.permissions.includes("playback"));
-  const [f, setF] = useState({ kinds: [] as string[], cams: [] as number[], when: "today", from: "", to: "", locked: false, open: false, area: null as number[] | null });
+  // Bekannte Personen kann nur ein Administrator lesen, also gibt es nur für ihn den Filter "Wer".
+  const { data: known } = useLoad<PeopleData>(me.role === "admin" ? "/people" : null);
+  const [f, setF] = useState({ kinds: [] as string[], cams: [] as number[], when: "today", from: "", to: "", locked: false, open: false, area: null as number[] | null, who: [] as string[] });
   const [list, setList] = useState<Ev[] | null>(null);
   const [more, setMore] = useState(false);
   const [sel, setSel] = useState<Ev | null>(null);
@@ -77,6 +79,7 @@ export default function SearchPage() {
     if (f.locked) q.set("locked", "true");
     if (f.open) q.set("unreviewed", "true");
     if (f.area) q.set("area", f.area.map((v) => v.toFixed(3)).join(","));
+    if (f.who.length) q.set("person", f.who.join(","));
     if (before) q.set("before", String(before));
     return `/events?${q}`;
   }, [f]);
@@ -101,6 +104,12 @@ export default function SearchPage() {
       <aside className="filters" aria-label={t("Filters")}>
         <h1>{t("Search")}</h1>
         <details className="fgroup" open={true}><summary><span>{t("What")}</span><small>{f.kinds.length ? f.kinds.map(labelName).join(", ") : t("everything")}</small></summary><div className="fbody"><div className="picks">{KINDS.map((k) => <button key={k} className="pickrow" aria-pressed={f.kinds.includes(k)} onClick={() => setF({ ...f, kinds: flip(f.kinds, k) })}><i className="dot" style={css(evColor(k))} />{labelName(k)}</button>)}</div></div></details>
+        {known && <details className="fgroup" open={known.people.length > 0 || f.who.length > 0}><summary><span>{t("Who")}</span><small>{!f.who.length ? t("everyone") : f.who[0] === "unknown" ? t("unknown people") : known.people.filter((p) => f.who.includes(String(p.id))).map((p) => p.name).join(", ")}</small></summary><div className="fbody"><div className="picks">
+          {/* Der Server kennt entweder "unbekannt" oder eine Liste von Personen, deshalb schließen sich beide aus. */}
+          <button className="pickrow" aria-pressed={f.who[0] === "unknown"} onClick={() => setF({ ...f, who: f.who[0] === "unknown" ? [] : ["unknown"] })}><i className="dot" style={css(evColor("person"))} />{t("Unknown people")}</button>
+          {known.people.map((p) => <button key={p.id} className="pickrow" aria-pressed={f.who.includes(String(p.id))} onClick={() => setF({ ...f, who: flip(f.who.filter((x) => x !== "unknown"), String(p.id)) })}><ScanFace size={15} className="pick-icon" aria-hidden />{p.name}</button>)}
+          {!known.people.length && <Link className="small pick-note" to="/admin/people">{t("Add known people")}</Link>}
+        </div></div></details>}
         <details className="fgroup" open={true}><summary><span>{t("When")}</span><small>{{ today: t("today"), yesterday: t("yesterday"), week: t("7 days"), all: t("everything"), own: t("date range") }[f.when]}</small></summary><div className="fbody"><div className="chips">{([["today", t("Today")], ["yesterday", t("Yesterday")], ["week", t("7 days")], ["all", t("All time")], ["own", t("Date range")]] as const).map(([v, l]) => <button key={v} className="chip" aria-pressed={f.when === v} onClick={() => setF({ ...f, when: v })}>{l}</button>)}</div>
           {f.when === "own" && <><Field label={t("From")}><DateTime id="s-from" label={t("From")} clearable placeholder={t("Any time")} value={f.from} onChange={(v) => setF({ ...f, from: v })} /></Field><Field label={t("To")}><DateTime id="s-to" label={t("To")} clearable placeholder={t("Open end")} emptyTime="23:59:59" value={f.to} onChange={(v) => setF({ ...f, to: v })} /></Field></>}</div></details>
         <details className="fgroup" open={f.cams.length > 0 || !!f.area}><summary><span>{t("Where")}</span><small>{[f.cams.length ? views.filter((c) => f.cams.includes(c.id)).map((c) => c.name).join(", ") : t("all cameras"), f.area && t("image area")].filter(Boolean).join(", ")}</small></summary><div className="fbody">{views.length > 1 && <div className="picks">{views.map((c) => <button key={c.id} className="pickrow" aria-pressed={f.cams.includes(c.id)} onClick={() => setF({ ...f, cams: flip(f.cams, c.id), area: null })}><i className="dot blank" aria-hidden />{c.name}</button>)}</div>}
@@ -149,21 +158,43 @@ function AreaDialog({ cam, onClose, onDone }: { cam: number; onClose: () => void
 
 const SRC: Record<string, string> = { camera: t("camera AI"), server: t("server AI"), manual: t("manually") };
 
+/** Gesicht aus dem Standbild eines Ereignisses einer bekannten Person beibringen. */
+function TeachDialog({ e, onClose }: { e: Ev; onClose: () => void }) {
+  const { data } = useLoad<PeopleData>("/people");
+  const [pid, setPid] = useState<number | null>(e.person?.id ?? null);
+  const [busy, run] = useBusy();
+  const people = data?.people ?? [];
+  const chosen = people.find((p) => p.id === (pid ?? people[0]?.id));
+  const save = (p: Person) => run(async () => { await api(`/people/${p.id}/samples/from-event/${e.id}`, "POST"); toast(t("Face added to {name}.", { name: p.name })); onClose(); });
+  return (
+    <Dialog title={t("Teach face")} onClose={onClose}>
+      {data && !people.length ? <Empty title={t("No known people yet")}><p>{t("Add the person with their consent first.")}</p><Link className="btn" to="/admin/people">{t("Go to Known people")}</Link></Empty> : <>
+        <p className="muted">{t("The face in this event image is added to the person's photos. Only use it if it is really them.")}</p>
+        <Field label={t("Person")}><Select id="teach-person" label={t("Person")} value={chosen?.id ?? null} placeholder={t("Choose person")} onChange={setPid} options={people.map((p) => ({ value: p.id, label: p.name }))} /></Field>
+        <div className="dlg-foot"><button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button><button className="btn primary" disabled={busy || !chosen} onClick={() => chosen && save(chosen)}>{t("Add face")}</button></div>
+      </>}
+    </Dialog>
+  );
+}
+
 export function EventDialog({ e, onClose, onChange }: { e: Ev; onClose: () => void; onChange: (e: Ev) => void }) {
-  const { cams, can } = useApp();
+  const { cams, can, me } = useApp();
   const nav = useNavigate();
   const cam = cams.find((c) => c.id === e.camera_id);
   const [note, setNote] = useState(e.note);
   const [range, setRange] = useState<[number, number] | null>(null);
+  const [teach, setTeach] = useState(false);
   const [busy, run] = useBusy();
   const patch = (b: object, msg: string) => run(async () => { onChange(await api<Ev>(`/events/${e.id}`, "PATCH", b)); toast(msg); });
   const review = can(e.camera_id, "review");
   if (range && cam) return <ExportDialog cam={cam} range={range} onRange={setRange} onClose={() => setRange(null)} />;
+  if (teach) return <TeachDialog e={e} onClose={() => setTeach(false)} />;
   return (
-    <Dialog wide title={`${labelName(e.label)}, ${cam?.name ?? ""}`} onClose={onClose}>
+    <Dialog wide title={`${evTitle(e)}, ${cam?.name ?? ""}`} onClose={onClose}>
       {e.has_snapshot && <div className="still" style={css(evColor(e.label))}><Img path={`/events/${e.id}/snapshot.jpg`} alt={t("Event snapshot")} />{e.box && <div className="bbox" style={{ left: `${e.box[0] * 100}%`, top: `${e.box[1] * 100}%`, width: `${(e.box[2] - e.box[0]) * 100}%`, height: `${(e.box[3] - e.box[1]) * 100}%` }} />}</div>}
       <dl className="kv">
         <dt>{t("Time")}</dt><dd className="num">{fDateTime(e.start)}{e.end ? `, ${fDuration(e.end - e.start)}` : `, ${t("still in progress")}`}</dd>
+        {e.person && <><dt>{t("Recognised")}</dt><dd><span className="who"><i className="dot" style={css(evColor("person"))} />{matchText(e)}</span></dd></>}
         <dt>{t("Detected by")}</dt><dd>{e.sources.map((s) => SRC[s] ?? s).join(` ${t("and")} `)}{e.score > 0 && e.sources.includes("server") && ` ${t("({p}% confidence)", { p: Math.round(e.score * 100) })}`}</dd>
         {e.zone && <><dt>{t("Zone")}</dt><dd>{e.zone}</dd></>}
         <dt>{t("Acknowledged")}</dt><dd>{e.reviewed_by ? who(e.reviewed_by) : t("not yet")}</dd>
@@ -171,6 +202,7 @@ export function EventDialog({ e, onClose, onChange }: { e: Ev; onClose: () => vo
       </dl>
       {review && <Field label={t("Note")}><textarea id="ev-note" className="input" value={note} maxLength={2000} onChange={(x) => setNote(x.target.value)} onBlur={() => note !== e.note && patch({ note }, t("Note saved."))} /></Field>}
       <div className="dlg-foot">
+        {me.role === "admin" && e.label === "person" && e.has_snapshot && <button className="btn" style={{ marginRight: "auto" }} onClick={() => setTeach(true)}><ScanFace size={17} />{t("Teach face…")}</button>}
         {review && <button className="btn" disabled={busy} onClick={() => patch({ locked: !e.locked }, e.locked ? t("Event no longer kept.") : t("Event kept."))}>{e.locked ? <LockOpen size={17} /> : <Lock size={17} />}{e.locked ? t("Stop keeping") : t("Keep event")}</button>}
         {review && <button className="btn" disabled={busy} onClick={() => patch({ reviewed: !e.reviewed_by }, e.reviewed_by ? t("Event reopened.") : t("Event acknowledged."))}>{e.reviewed_by ? t("Reopen") : t("Acknowledge")}</button>}
         {can(e.camera_id, "export") && <button className="btn" onClick={() => setRange([e.start - 10, (e.end ?? e.start + 30) + 10])}>{t("Export")}</button>}

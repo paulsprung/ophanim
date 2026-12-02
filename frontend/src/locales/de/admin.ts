@@ -423,5 +423,15 @@ const de: Record<string, string> = {
   "Update is running.": "Das Update läuft.",
   "If Ophanim uses its own certificate, install the root certificate on the computer running the AI, or point the application at the file:": "Wenn Ophanim ein eigenes Zertifikat nutzt, installiere das Stammzertifikat auf dem Rechner mit der KI oder nenne der Anwendung die Datei:",
   "AI: {name}": "KI: {name}",
+
+  // Gesichtserkennung in Protokoll und System
+  "Known person added": "Bekannte Person angelegt",
+  "Known person changed": "Bekannte Person geändert",
+  "Known person deleted": "Bekannte Person gelöscht",
+  "Face photo added": "Gesichtsfoto hinzugefügt",
+  "Face photo removed": "Gesichtsfoto entfernt",
+  "Person recognised": "Person erkannt",
+  "model missing": "Modell fehlt",
+  "ready ({people}, {photos})": "bereit ({people}, {photos})",
 };
 export default de;

@@ -948,3 +948,41 @@ table.list.tokens .chips .tag { white-space: normal; }
 .bar-days { display: flex; gap: 2px; }
 .bar-days span { flex: 1; text-align: center; font-size: 13px; line-height: 1.2; color: var(--ink-3); }
 .changes-label { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+
+/* ---- Bekannte Personen (Gesichtserkennung) ---- */
+/* Das Versprechen zum Datenschutz steht als drei kurze Zeilen unter dem Titel, nicht als Absatz. */
+.page-head > .head-main { flex: 1 1 0; min-width: 0; }
+.privacy-facts { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 14px; color: var(--ink-2); }
+.privacy-facts li { display: inline-flex; align-items: center; gap: 6px; }
+.privacy-facts svg { color: var(--beryl); flex: none; }
+/* Kameras mit Gesichtserkennung: leise Verweise, rechtsbündig in der Reglerspalte. */
+.cam-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 14px; font-size: 14px; font-weight: 600; }
+.cam-links a { display: inline-flex; align-items: center; gap: 7px; text-decoration: none; }
+.cam-links a:hover { text-decoration: underline; }
+/* Fotos in der Liste: bis zu fünf kleine Gesichter, dann die Zahl. */
+.thumbs { display: inline-flex; align-items: center; gap: 4px; }
+.thumbs img { width: 36px; height: 36px; border-radius: var(--r2); object-fit: cover; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); }
+.thumbs .muted { margin-left: 6px; white-space: nowrap; }
+table.list.people td { padding-top: 9px; padding-bottom: 9px; }
+/* Einwilligung beim Anlegen: abgesetzt, weil ohne sie nichts geht. */
+.consent-box { border: 1px solid var(--line); border-radius: var(--r2); padding: 8px 12px; background: var(--raise); }
+.consent-box .check { font-weight: 600; }
+/* Fotos einer Person: Raster mit Entfernen oben rechts, am Ende die Kachel zum Hinzufügen. */
+.face-grid { display: grid; grid-template-columns: repeat(auto-fill, 96px); gap: 10px; }
+.face { position: relative; width: 96px; height: 96px; margin: 0; border-radius: var(--r2); overflow: hidden; background: var(--raise); box-shadow: inset 0 0 0 1px var(--line); }
+.face img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.face .src { position: absolute; left: 0; bottom: 0; padding: 0 6px; font-size: 12px; font-weight: 650; color: #fff; background: var(--on-video); border-radius: 0 var(--r1) 0 0; }
+.face-x { position: absolute; top: 4px; right: 4px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--r2); background: var(--on-video); color: #fff; cursor: pointer; opacity: 0; transition: opacity 0.11s, background-color 0.11s; }
+.face:hover .face-x, .face-x:focus-visible { opacity: 1; }
+.face-x:hover { background: var(--ev-alarm); }
+@media (hover: none) { .face-x { opacity: 1; } }
+.face.add { display: grid; place-content: center; justify-items: center; gap: 6px; padding: 6px; border: 1px dashed var(--edge); box-shadow: none; background: transparent; color: var(--ink-2); font-size: 13px; font-weight: 600; text-align: center; cursor: pointer; transition: color 0.11s, border-color 0.11s, background-color 0.11s; }
+.face.add:hover:not(:disabled) { color: var(--ink); border-color: var(--ink-2); background: var(--raise); }
+.face.add:disabled { cursor: progress; }
+.face-hint { margin-top: -8px; }
+/* Ereignis: Name statt Art auf dem Etikett, lange Namen werden gekürzt. */
+.hit .kind { max-width: calc(100% - 22px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who { display: inline-flex; align-items: center; gap: 8px; font-weight: 600; }
+/* Suche, Filter "Wer": Zeichen an Stelle des Farbpunkts. */
+.pickrow .pick-icon { color: var(--ev-person); flex: none; margin: 0 -3px; }
+.pick-note { padding: 4px 10px; }

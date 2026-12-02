@@ -31,12 +31,21 @@ export interface CameraFull extends Camera {
   host: string; channel: number; username: string; transport: "rtsp" | "flv"; record_sub: boolean; record_audio: boolean;
   record_schedule: Sched[]; retention_hours: number; event_retention_hours: number; pre_seconds: number; post_seconds: number;
   detect_camera: boolean; detect_server: boolean; detect_labels: string[]; detect_motion_events: boolean; detect_threshold: number;
-  motion_sensitivity: number; zones: Zone[]; has_password: boolean; has_main_url: boolean; has_sub_url: boolean;
+  motion_sensitivity: number; zones: Zone[]; has_password: boolean; has_main_url: boolean; has_sub_url: boolean; face_recognition: boolean;
 }
 export interface Ev {
   id: number; camera_id: number; label: string; sources: string[]; start: number; end: number | null; score: number; zone: string;
   box: [number, number, number, number] | null; has_snapshot: boolean; reviewed_by: string; locked: boolean; note: string;
+  /** Erkannte bekannte Person. Kommt oft erst einige Sekunden nach dem Beginn mit event_update. */
+  person?: { id: number; name: string } | null; person_score?: number | null;
 }
+/** Bekannte Person für die Gesichtserkennung. Nur Administratoren sehen sie. */
+export interface Person {
+  id: number; name: string; consent_at: number; consent_by: string; consent_note: string; created_at: number;
+  last_seen: number | null; last_camera: string; samples: { id: number; source: "upload" | "event"; created_at: number }[];
+}
+export interface FaceEngine { available: boolean; error: string; samples: number; people: number; compare_ms: number | null }
+export interface PeopleData { enabled: boolean; engine: FaceEngine; cameras: { id: number; name: string }[]; people: Person[] }
 export interface Group { id: number; name: string; description: string; camera_ids: number[] }
 export interface Grant { group_id: number; permissions: Perm[]; history_hours: number }
 export interface UserRow {
@@ -82,13 +91,24 @@ export async function api<T = any>(path: string, method = "GET", body?: unknown)
   throw new ApiError(r.status, msg, detail?.code);
 }
 
-/** Datei hochladen (Lageplan). */
-export async function upload(path: string, file: File) {
+/** Datei hochladen (Lageplan, Foto einer Person). Fragt wie api() nach der Identität, wenn der Server sie verlangt. */
+export async function upload<T = any>(path: string, file: File): Promise<T> {
+  if (import.meta.env.VITE_DEMO === "1") return (await import("./demo/api")).demoApi(path, "POST", file) as Promise<T>;
   const form = new FormData();
   form.append("file", file);
-  const r = await fetch(`/api${path}`, { method: "POST", body: form, credentials: "same-origin", headers: { "x-ophanim": "1", "x-ophanim-lang": getLang() } });
-  if (!r.ok) throw new ApiError(r.status, (await r.json().catch(() => ({}))).detail ?? t("The upload failed."));
-  return r.json();
+  let r: Response;
+  try {
+    r = await fetch(`/api${path}`, { method: "POST", body: form, credentials: "same-origin", headers: { "x-ophanim": "1", "x-ophanim-lang": getLang() } });
+  } catch {
+    throw new ApiError(0, t("The server cannot be reached. Check the network connection and try again."));
+  }
+  if (r.ok) return r.json();
+  const detail = (await r.json().catch(() => ({}))).detail;
+  if (r.status === 403 && detail?.code === "reauth" && hooks.reauth) {
+    if (await hooks.reauth()) return upload(path, file);
+    throw new ApiError(403, t("Canceled."), "cancelled");
+  }
+  throw new ApiError(r.status, typeof detail === "string" ? detail : detail?.message ?? t("The upload failed."), detail?.code);
 }
 
 /** Laufende Meldungen vom Server. Gibt eine Funktion zum Beenden zurück. */
@@ -117,6 +137,10 @@ export const LABELS: Record<string, string> = {
   visitor: t("Doorbell"), cry: t("Crying"), offline: t("Camera offline"), alarm: t("Manual alarm"), bookmark: t("Bookmark"),
 };
 export const labelName = (l: string) => LABELS[l] ?? l;
+/** Was ein Ereignis auf seinem Etikett trägt: den Namen einer erkannten Person, sonst die Art. */
+export const evTitle = (e: { label: string; person?: Ev["person"] }) => e.person?.name ?? labelName(e.label);
+/** Übereinstimmung in Prozent, wie sie Ereignis und Protokoll zeigen. */
+export const matchText = (e: Pick<Ev, "person" | "person_score">) => e.person ? t("{name}, {p} % match", { name: e.person.name, p: Math.round((e.person_score ?? 0) * 100) }) : "";
 export const evColor = (l: string) =>
   ["person", "vehicle", "animal", "motion"].includes(l) ? `var(--ev-${l})` : ["offline", "alarm", "intrusion"].includes(l) ? "var(--ev-alarm)" : "var(--ev-other)";
 

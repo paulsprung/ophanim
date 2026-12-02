@@ -19,6 +19,7 @@ const PlansPage = lazy(() => import("./pages/plans"));
 const UsersPage = lazy(() => import("./pages/users"));
 const RulesPage = lazy(() => import("./pages/rules"));
 const AiPage = lazy(() => import("./pages/ai"));
+const PeoplePage = lazy(() => import("./pages/people"));
 const AuditPage = lazy(() => import("./pages/audit"));
 const SystemPage = lazy(() => import("./pages/system"));
 
@@ -121,6 +122,8 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
   useEffect(() => openStream((m: Msg) => {
     if (m.type === "event_start") setActive((l) => [...l.filter((x) => x.id !== m.event.id), m.event]);
     if (m.type === "event_end") setActive((l) => l.filter((x) => x.id !== m.event.id));
+    // Ein erkannter Name kommt einige Sekunden nach dem Beginn nach.
+    if (m.type === "event_update") setActive((l) => l.map((x) => (x.id === m.event.id ? m.event : x)));
     if (m.type === "camera") reloadCams();
     if (m.type === "armed") reloadMe();
     if (m.type === "export") loadPending();
@@ -175,6 +178,7 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
                 <Route index element={<Navigate to={admin || canAny("configure") ? "cameras" : "audit"} replace />} />
                 <Route path="cameras/*" element={<CamerasPage />} />
                 <Route path="plans" element={<PlansPage />} />
+                <Route path="people" element={admin ? <PeoplePage /> : <Navigate to="/admin" replace />} />
                 <Route path="alarms" element={<RulesPage />} />
                 <Route path="users" element={<UsersPage />} />
                 <Route path="ai" element={<AiPage />} />
@@ -195,7 +199,7 @@ function AdminFrame() {
   const admin = me.role === "admin";
   // Gruppiert nach dem, worum es geht: die Anlage, wer hinein darf, der Server selbst.
   const groups: [string, (false | [string, string])[]][] = [
-    [t("Site"), [(admin || canAny("configure")) && ["cameras", t("Cameras")], admin && ["alarms", t("Alarm rules")], admin && ["plans", t("Site plans")]]],
+    [t("Site"), [(admin || canAny("configure")) && ["cameras", t("Cameras")], admin && ["alarms", t("Alarm rules")], admin && ["plans", t("Site plans")], admin && ["people", t("Known people")]]],
     [t("Access"), [admin && ["users", t("Users")], admin && ["ai", t("AI access")]]],
     [t("Server"), [admin && ["system", t("System")], (admin || me.role === "auditor") && ["audit", t("Audit log")]]],
   ];

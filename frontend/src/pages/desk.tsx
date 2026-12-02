@@ -1,7 +1,7 @@
 import { ArrowLeft, Keyboard, BookmarkPlus, Camera as CamIcon, Check as CheckIcon, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, Maximize, MoreHorizontal, Mic, PanelLeft, PanelRight, Pause, Play, Plus, Scissors, Shield, ShieldOff, Trash2, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, DEMO, evColor, fDate, fromLocalInput, fTime, labelName, store, toLocalInput, type Camera, type Ev, type Group, type Layout, type TimelineData } from "../api";
+import { api, DEMO, evColor, evTitle, fDate, fromLocalInput, fTime, labelName, store, toLocalInput, type Camera, type Ev, type Group, type Layout, type TimelineData } from "../api";
 import { useApp, useMessages } from "../app";
 import { locale, t } from "../i18n";
 import { Download } from "../media";
@@ -206,7 +206,7 @@ function Tree({ usable, groups, view, single, active, onView, onCam, onEdit }: {
   const match = (c: Camera) => `${c.name} ${c.location}`.toLowerCase().includes(q.toLowerCase());
   const row = (c: Camera) => {
     const ev = active.find((e) => e.camera_id === c.id);
-    return <button key={c.id} aria-pressed={single === c.id} onClick={() => onCam(c.id)}><i className={`lamp ${c.status.online ? "ok" : "bad"}`} /><span className="ell">{c.name}</span>{ev && <i className="dot" title={labelName(ev.label)} style={{ "--c": evColor(ev.label) } as React.CSSProperties} />}</button>;
+    return <button key={c.id} aria-pressed={single === c.id} onClick={() => onCam(c.id)}><i className={`lamp ${c.status.online ? "ok" : "bad"}`} /><span className="ell">{c.name}</span>{ev && <i className="dot" title={evTitle(ev)} style={{ "--c": evColor(ev.label) } as React.CSSProperties} />}</button>;
   };
   const grouped = new Set(groups.flatMap((g) => g.camera_ids)), rest = usable.filter((c) => !grouped.has(c.id));
   return (
@@ -247,7 +247,8 @@ function Tile({ cam, live, clock, quality, hd, sound, hot, single, fill, onOpen 
       {live ? <LivePlayer key={quality} cam={cam.id} quality={quality} muted={!sound} /> : cam.permissions.includes("playback") ? <PlaybackPlayer cam={cam.id} clock={clock} quality={hd && canHevc ? "main" : "sub"} muted={!sound} /> : <div className="tile-msg">{t("No permission to view recordings")}</div>}
       {cam.enabled && !cam.status.online && <span className="tile-state">{t("No connection")}</span>}
       <div className="tile-name"><i className={`lamp ${cam.status.online ? "ok" : "bad"}`} title={cam.status.online ? t("Connected") : t("No connection")} /><span className="ell">{cam.name}</span></div>
-      {live && !!hot.length && <div className="tile-events">{[...new Set(hot.map((e) => e.label))].map((l) => <span key={l} className={kindInk(l)} style={{ "--c": evColor(l) } as React.CSSProperties}>{labelName(l)}</span>)}</div>}
+      {/* Je Art ein Etikett, erkannte Personen stehen mit Namen da. */}
+      {live && !!hot.length && <div className="tile-events">{[...new Map(hot.map((e) => [e.person ? `p${e.person.id}` : e.label, e])).values()].map((e) => <span key={e.person ? `p${e.person.id}` : e.label} className={kindInk(e.label)} style={{ "--c": evColor(e.label) } as React.CSSProperties}>{evTitle(e)}</span>)}</div>}
       <div className="tile-tools">{live && <Download className="glass" path={`/cameras/${cam.id}/snapshot.jpg`} name={`${cam.name}.jpg`} label={t("Save snapshot")}><CamIcon size={18} /></Download>}</div>
       {live && single && cam.info.two_way_audio && can(cam.id, "talk") && <div className="tile-talk"><button className={`glass text ${talk ? "hot" : ""}`} onClick={toggleTalk}><Mic size={18} />{talk ? t("End talk") : t("Talk")}</button></div>}
     </div>

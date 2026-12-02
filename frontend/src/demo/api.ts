@@ -1,7 +1,7 @@
 // Nachgebaute Server-API für die Vorführung. Alles bleibt im Arbeitsspeicher der Seite.
-import { ApiError, type Camera, type Ev, type ExportRow, type Grant, type Group, type Me, type Perm, type UserRow } from "../api";
+import { ApiError, type Camera, type Ev, type ExportRow, type Grant, type Group, type Me, type Perm, type Person, type UserRow } from "../api";
 import { getLang, plural, t } from "../i18n";
-import { actorById, actors, edits, extra, hourOf, planImage, ptz, scene, SCENES, SITE, still, toEvent } from "./world";
+import { actorById, actors, edits, extra, faces, hourOf, planImage, ptz, scene, SCENES, SITE, still, toEvent, type Actor } from "./world";
 
 const PERMS: Record<Perm, string> = { live: t("View live video"), audio: t("Listen to audio"), playback: t("View recordings"), export: t("Export recordings"), approve: t("Approve other people's exports"), ptz: t("Pan and zoom the camera"), control: t("Operate light, siren and alarm"), arm: t("Arm and disarm the system"), talk: t("Talk through the camera"), review: t("Acknowledge and keep events"), configure: t("Configure the camera") };
 const ALL = Object.keys(PERMS) as Perm[];
@@ -39,20 +39,21 @@ export const HASH = { setup: "einrichtung", login: "anmeldung", app: "" } as con
 export const startScreen = (): "app" | "login" | "setup" => (location.hash === "#einrichtung" ? "setup" : location.hash === "#anmeldung" ? "login" : "app");
 let screen: "app" | "login" | "setup" | "enroll" = startScreen();
 const layouts: Record<string, Me["layouts"]> = SITE ? {} : { admin: [{ name: t("Tor Nord and Hof"), cameras: [1, 2], cols: 2 }] };
-const conf: Record<string, any> = { org_name: SITE ? "IT-Serverraum" : "Nordlicht Logistik", timezone: "Europe/Berlin", require_2fa: "all", session_idle_minutes: 60, session_max_hours: 12, key_saved: false, four_eyes_export: true, export_quota_gb: 50, export_days: 14, max_disk_percent: 90, audit_days: 365, armed: SITE, arm_schedule: SITE ? [{ days: [0, 1, 2, 3, 4], start: "18:00", end: "07:00" }, { days: [5, 6], start: "00:00", end: "24:00" }] : [{ days: [0, 1, 2, 3, 4], start: "20:00", end: "06:00" }], smtp_host: "mail.nordlicht.example", smtp_port: 587, smtp_security: "starttls", smtp_user: "ophanim", smtp_password_set: true, smtp_from: "ophanim@nordlicht.example", webhook_url: "", mcp_enabled: true };
+const conf: Record<string, any> = { org_name: SITE ? "IT-Serverraum" : "Nordlicht Logistik", timezone: "Europe/Berlin", require_2fa: "all", session_idle_minutes: 60, session_max_hours: 12, key_saved: false, four_eyes_export: true, export_quota_gb: 50, export_days: 14, max_disk_percent: 90, audit_days: 365, armed: SITE, arm_schedule: SITE ? [{ days: [0, 1, 2, 3, 4], start: "18:00", end: "07:00" }, { days: [5, 6], start: "00:00", end: "24:00" }] : [{ days: [0, 1, 2, 3, 4], start: "20:00", end: "06:00" }], smtp_host: "mail.nordlicht.example", smtp_port: 587, smtp_security: "starttls", smtp_user: "ophanim", smtp_password_set: true, smtp_from: "ophanim@nordlicht.example", webhook_url: "", mcp_enabled: true, faces_enabled: true };
 const AI_KEY = t("IT assistant");
 let tokens: any[] = [{ id: 1, name: AI_KEY, hint: "oph_7kQ2", owner: "admin", scopes: ["read", "people"], allowed_nets: ["10.0.20.0/24"], expires_at: now() + 61 * 86400, created_at: now() - 29 * 86400, last_used: now() - 940, last_ip: "10.0.20.7", calls: 1284 }];
 let rules: any[] = SITE ? [
-  { id: 1, name: t("Person outside working hours"), enabled: true, camera_ids: [6], labels: ["person"], zone: "", schedule: [{ days: [0, 1, 2, 3, 4], start: "18:00", end: "07:00" }, { days: [5, 6], start: "00:00", end: "24:00" }], only_armed: true, cooldown: 300, user_ids: [1, 2, 4], actions: { push: true, email: true, lock: true } },
+  { id: 1, name: t("Person outside working hours"), enabled: true, camera_ids: [6], labels: ["person"], people: "unknown", zone: "", schedule: [{ days: [0, 1, 2, 3, 4], start: "18:00", end: "07:00" }, { days: [5, 6], start: "00:00", end: "24:00" }], only_armed: true, cooldown: 300, user_ids: [1, 2, 4], actions: { push: true, email: true, lock: true } },
   { id: 2, name: t("Camera offline"), enabled: true, camera_ids: [], labels: ["offline"], zone: "", schedule: [], only_armed: false, cooldown: 600, user_ids: [1, 2, 4], actions: { push: true, email: true } },
 ] : [
   { id: 1, name: t("Person in Hof at night"), enabled: true, camera_ids: [2], labels: ["person"], zone: "", schedule: [{ days: [0, 1, 2, 3, 4, 5, 6], start: "21:00", end: "05:30" }], only_armed: true, cooldown: 120, user_ids: [2, 4], actions: { push: true, spotlight: true, spotlight_seconds: 60, lock: true } },
   { id: 2, name: t("Camera offline"), enabled: true, camera_ids: [], labels: ["offline"], zone: "", schedule: [], only_armed: false, cooldown: 600, user_ids: [1], actions: { push: true, email: true } },
+  { id: 3, name: t("Unknown person at reception"), enabled: true, camera_ids: [5], labels: ["person"], people: "unknown", zone: "", schedule: [{ days: [0, 1, 2, 3, 4], start: "18:00", end: "07:00" }, { days: [5, 6], start: "00:00", end: "24:00" }], only_armed: false, cooldown: 300, user_ids: [1, 2], actions: { push: true, lock: true } },
 ];
 let plans = SITE ? [{ id: 1, name: "Serverraum R 0.12", v: "2", markers: [{ camera_id: 6, x: 0.82, y: 0.86, angle: -145, spread: 88, reach: 0.52 }] }] : [{ id: 1, name: t("Premises"), v: "1", markers: [{ camera_id: 1, x: 0.8, y: 0.88, angle: -110, spread: 80, reach: 0.17 }, { camera_id: 2, x: 0.56, y: 0.5, angle: 60, spread: 95, reach: 0.17 }, { camera_id: 3, x: 0.1, y: 0.18, angle: 55, spread: 70, reach: 0.22 }, { camera_id: 4, x: 0.42, y: 0.3, angle: 70, spread: 80, reach: 0.13 }, { camera_id: 5, x: 0.89, y: 0.25, angle: 160, spread: 75, reach: 0.12 }, { camera_id: 6, x: 0.35, y: 0.7, angle: -10, spread: 80, reach: 0.12 }] }];
 const full: Record<number, any> = {};
 for (const s of SCENES)
-  full[s.id] = { id: s.id, name: s.name, location: s.location, kind: "reolink", host: `192.168.40.${20 + s.id}`, channel: 0, username: "admin", transport: "rtsp", enabled: true, position: s.id, record_mode: SITE ? "events" : "continuous", record_sub: true, record_audio: false, record_schedule: [], retention_hours: 72, event_retention_hours: 72, pre_seconds: 10, post_seconds: 20, detect_camera: true, detect_server: true, detect_labels: SITE ? ["person"] : ["person", "vehicle", "animal"], detect_motion_events: false, detect_threshold: 0.5, motion_sensitivity: 50, zones: SITE ? [{ name: "Racks", mode: "include", points: [[0, 0.5], [0.32, 0.55], [0.56, 0.7], [0.52, 0.99], [0, 0.99]], labels: ["person"], dwell: 0 }, { name: "USV", mode: "include", points: [[0.66, 0.6], [0.95, 0.62], [0.97, 0.95], [0.66, 0.95]], labels: ["person"], dwell: 0 }] : s.id === 2 ? [{ name: "Ladezone", mode: "include", points: [[0.02, 0.6], [0.65, 0.58], [0.75, 0.97], [0.02, 0.97]], labels: ["person", "vehicle"], dwell: 0 }] : [], has_password: true, has_main_url: false, has_sub_url: false,
+  full[s.id] = { id: s.id, name: s.name, location: s.location, kind: "reolink", host: `192.168.40.${20 + s.id}`, channel: 0, username: "admin", transport: "rtsp", enabled: true, position: s.id, record_mode: SITE ? "events" : "continuous", record_sub: true, record_audio: false, record_schedule: [], retention_hours: 72, event_retention_hours: 72, pre_seconds: 10, post_seconds: 20, detect_camera: true, detect_server: true, detect_labels: SITE ? ["person"] : ["person", "vehicle", "animal"], detect_motion_events: false, detect_threshold: 0.5, motion_sensitivity: 50, zones: SITE ? [{ name: "Racks", mode: "include", points: [[0, 0.5], [0.32, 0.55], [0.56, 0.7], [0.52, 0.99], [0, 0.99]], labels: ["person"], dwell: 0 }, { name: "USV", mode: "include", points: [[0.66, 0.6], [0.95, 0.62], [0.97, 0.95], [0.66, 0.95]], labels: ["person"], dwell: 0 }] : s.id === 2 ? [{ name: "Ladezone", mode: "include", points: [[0.02, 0.6], [0.65, 0.58], [0.75, 0.97], [0.02, 0.97]], labels: ["person", "vehicle"], dwell: 0 }] : [], has_password: true, has_main_url: false, has_sub_url: false, face_recognition: (SITE ? [6] : [1, 5]).includes(s.id),
     info: { model: s.box, firmware: "v3.1.0.4366", hardware: "IPC_566SD65MP", mac: `ec:71:db:40:10:0${s.id}`, ai_types: ["people", "vehicle", "dog_cat"], ptz: s.box !== "RLC-810A", zoom: s.box === "E1 Outdoor Pro", two_way_audio: true, siren: true, spotlight: s.box === "E1 Outdoor Pro", auto_track: s.box === "E1 Outdoor Pro", patrol: true, guard: true } };
 const presets: Record<number, { id: number; name: string }[]> = SITE ? { 6: [{ id: 1, name: "Racks" }, { id: 2, name: t("Door") }, { id: 3, name: t("UPS and air conditioning") }] } : { 1: [{ id: 1, name: t("Barrier") }, { id: 2, name: t("Gatehouse") }], 2: [{ id: 1, name: t("Ramp {n}", { n: 1 }) }, { id: 2, name: t("Ramp {n}", { n: 3 }) }], 3: [{ id: 1, name: t("Row A") }] };
 const POS: Record<number, [number, number, number]> = SITE ? { 1: [-0.9, 0.1, 1.5], 2: [0.35, -0.1, 2], 3: [0.95, 0.2, 1.7] } : { 1: [-0.6, 0, 1.6], 2: [0.6, 0.1, 1.8], 3: [0, 0.6, 1.5] };
@@ -85,12 +86,50 @@ let exportsList: ExportRow[] = SITE ? [
   { id: 2, camera_id: 2, camera_name: "Hof", requested_by: "leitung", approved_by: "", reason: t("Damage at ramp 3, case 2291"), start: now() - 9000, end: now() - 8700, status: "pending", error: "", size: 0, sha256: "", created_at: now() - 2400, mine: false, can_approve: true },
   { id: 1, camera_id: 1, camera_name: "Tor Nord", requested_by: "admin", approved_by: "leitung", reason: t("Accident at the barrier"), start: now() - 92000, end: now() - 91760, status: "done", error: "", size: 148_300_000, sha256: "9f2c41d07be9a1c3558e0c7be7d3b1aa20f46e1d07c9be85f7a1dd64bb0913ce", created_at: now() - 88000, mine: true, can_approve: false },
 ];
+// ---------------------------------------------------------------- Bekannte Personen
+// Zwei erfundene Personen mit Einwilligung. Ihre "Fotos" sind gezeichnete Umrisse, keine Gesichter echter Menschen.
+const FACE_CAMS = SITE ? [6] : [1, 5];
+let sampleId = 100;
+const sample = (source: "upload" | "event", ago = 0) => ({ id: ++sampleId, source, created_at: now() - ago });
+let people: Person[] = [
+  { id: 1, name: "Paul Kramer", consent_at: now() - 41 * 86400, consent_by: "admin", consent_note: t("Signed form, privacy folder 2026"), created_at: now() - 41 * 86400, last_seen: null, last_camera: "", samples: [sample("upload", 41 * 86400), sample("upload", 41 * 86400), sample("event", 9 * 86400)] },
+  { id: 2, name: "Lena Ott", consent_at: now() - 12 * 86400, consent_by: "admin", consent_note: t("Employment contract, annex 3"), created_at: now() - 12 * 86400, last_seen: null, last_camera: "", samples: [sample("upload", 12 * 86400), sample("upload", 12 * 86400), sample("upload", 12 * 86400)] },
+];
+const NONE = { person: null, person_score: null };
+// Wer bei einem Personen-Ereignis erkannt wird, hängt nur vom Ereignis ab. Der Name kommt wie beim Server erst nach einigen Sekunden.
+faces.of = (a: Actor) => {
+  if (a.label !== "person" || Date.now() / 1000 - a.start < 3) return NONE;
+  const on = a.start < T0 ? FACE_CAMS.includes(a.cam) : conf.faces_enabled && full[a.cam]?.face_recognition;
+  const bucket = Math.floor(a.seed * 10), pid = bucket < 2 ? 1 : bucket < 4 ? 2 : bucket === 4 ? 3 : 0;
+  const p = on && pid ? people.find((x) => x.id === pid && x.samples.length) : undefined;
+  return p ? { person: { id: p.id, name: p.name }, person_score: Math.round((0.58 + ((a.seed * 97) % 1) * 0.34) * 100) / 100 } : NONE;
+};
+/** Wie der Server: zuletzt erkannt, Zahl der Fotos und Personen. */
+function personView(p: Person): Person {
+  let best: Ev | null = null;
+  for (const s of SCENES) for (const a of actors(s.id, now() - 72 * 3600, now())) {
+    if (a.label !== "person" || (best && a.start <= best.start)) continue;
+    const e = toEvent(a);
+    if (e.person?.id === p.id) best = e;
+  }
+  return structuredClone({ ...p, last_seen: best ? best.start + 3 : p.last_seen, last_camera: best ? full[best.camera_id].name : p.last_camera });
+}
+const faceEngine = () => ({ available: true, error: "", samples: people.reduce((n, p) => n + p.samples.length, 0), people: people.filter((p) => p.samples.length).length, compare_ms: 0.4 });
+/** Neutraler Umriss als Bild: Kopf und Schultern, je Person ein Farbton, je Foto leicht gedreht. */
+function silhouette(pid: number, sid: number) {
+  const hue = [205, 28, 160, 265, 340, 95][pid % 6], dx = (((sid * 7) % 5) - 2) * 6, dy = ((sid * 3) % 3) - 1;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 112 112"><rect width="112" height="112" fill="hsl(${hue} 14% 34%)"/><circle cx="${56 + dx * 0.6}" cy="${32 + dy * 2}" r="58" fill="hsl(${hue} 18% 40%)"/><path d="M${12 + dx * 0.3} 112 C${16 + dx * 0.3} 84 ${34 + dx * 0.5} 76 ${56 + dx * 0.5} 76 C${78 + dx * 0.5} 76 ${96 + dx * 0.3} 84 ${100 + dx * 0.3} 112 Z" fill="hsl(${hue} 10% 66%)"/><ellipse cx="${56 + dx}" cy="${48 + dy * 2}" rx="20" ry="24" fill="hsl(${hue} 12% 78%)"/></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 const auditLog: any[] = [];
 const log = (action: string, target = "", detail = "", user = current, ts = now(), ip = "10.0.10.24") => auditLog.unshift({ id: 1000 + auditLog.length, ts, user, ip, action, target, detail });
 const keyOf = (user: string, args: string) => t("Key owned by {user}. {args}", { user, args }).trim();
 const reasonOf = (id: number, reason: string) => t("Export {id}. Reason: {reason}", { id, reason });
-const SITE_LOG: any[] = [["login", "", "Passkey", "admin", 5200], ["live_view", "Serverraum", "", "technik", 6100], ["alarm", "Serverraum", t("Rule “{name}”", { name: t("Person outside working hours") }), "system", 8990], ["playback", "Serverraum", "", "bereitschaft", 8700], ["export_requested", "Serverraum", reasonOf(1, t("Unclear entry in the evening, ticket 4711")), "admin", 1400], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 6"), `KI:${AI_KEY}`, 900], ["user_created", "klima", t("Role user. Access ends in 2 days"), "admin", 90000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000]];
-(SITE ? SITE_LOG : [["login", "", "Passkey", "admin", 5200], ["live_view", "Hof", "", "wache", 6100], ["mcp_call", "ophanim_security_check", keyOf("admin", ""), `KI:${AI_KEY}`, 940], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 4"), `KI:${AI_KEY}`, 900], ["export_requested", "Hof", reasonOf(2, t("Damage at ramp 3, case 2291")), "leitung", 2400], ["playback", "Hof", "", "leitung", 2700], ["login_failed", "", t("Second factor"), "praktikum", 7300], ["export_approved", "Tor Nord", t("Export {id} by {user}", { id: 1, user: "admin" }), "leitung", 87000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000]]).sort((a, b) => (b[4] as number) - (a[4] as number)).forEach(([a, t, d, u, s]) => log(a as string, t as string, d as string, u as string, now() - (s as number)));
+const SITE_LOG: any[] = [["login", "", "Passkey", "admin", 5200], ["live_view", "Serverraum", "", "technik", 6100], ["alarm", "Serverraum", t("Rule “{name}”", { name: t("Person outside working hours") }), "system", 8990], ["playback", "Serverraum", "", "bereitschaft", 8700], ["export_requested", "Serverraum", reasonOf(1, t("Unclear entry in the evening, ticket 4711")), "admin", 1400], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 6"), `KI:${AI_KEY}`, 900], ["user_created", "klima", t("Role user. Access ends in 2 days"), "admin", 90000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000], ["face_recognized", "Serverraum", t("{name}, event {id}, {score} % match", { name: "Lena Ott", id: 9120, score: 68 }), "system", 3100]];
+(SITE ? SITE_LOG : [["login", "", "Passkey", "admin", 5200], ["live_view", "Hof", "", "wache", 6100], ["mcp_call", "ophanim_security_check", keyOf("admin", ""), `KI:${AI_KEY}`, 940], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 4"), `KI:${AI_KEY}`, 900], ["export_requested", "Hof", reasonOf(2, t("Damage at ramp 3, case 2291")), "leitung", 2400], ["playback", "Hof", "", "leitung", 2700], ["login_failed", "", t("Second factor"), "praktikum", 7300], ["export_approved", "Tor Nord", t("Export {id} by {user}", { id: 1, user: "admin" }), "leitung", 87000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000],
+  ["face_recognized", "Empfang", t("{name}, event {id}, {score} % match", { name: "Paul Kramer", id: 48213, score: 71 }), "system", 1900], ["face_recognized", "Tor Nord", t("{name}, event {id}, {score} % match", { name: "Lena Ott", id: 48190, score: 64 }), "system", 6900],
+  ["face_added", "Lena Ott", t("Photo"), "admin", 12 * 86400 - 300], ["person_created", "Lena Ott", t("Consent: {note}", { note: t("Employment contract, annex 3") }), "admin", 12 * 86400], ["settings_changed", "", "faces_enabled=True", "admin", 41 * 86400 + 600]]).sort((a, b) => (b[4] as number) - (a[4] as number)).forEach(([a, t, d, u, s]) => log(a as string, t as string, d as string, u as string, now() - (s as number)));
 
 // ---------------------------------------------------------------- Rechte
 
@@ -134,6 +173,8 @@ export async function demoImage(path: string): Promise<string> {
   await wait(0);
   if (m) { const e = find(+m[1]), a = actorById(e.id); return still(e.camera_id, a && e.label !== "bookmark" ? Math.min(now(), a.start + (a.end - a.start) * 0.5) : e.start, 640); }
   if (p.startsWith("/plans/")) return planImage();
+  const f = p.match(/^\/people\/(\d+)\/samples\/(\d+)\.jpg$/);
+  if (f) return silhouette(+f[1], +f[2]);
   const c = p.match(/^\/(?:cameras|playback)\/(\d+)\//);
   if (c) return still(+c[1], q.get("t") ? +q.get("t")! : Math.floor(now() / 5) * 5, p.includes("frame") ? 240 : 640);
   return "";
@@ -148,7 +189,11 @@ export function demoStream(on: (m: any) => void): () => void {
       if (!acc[s.id]?.perms.includes("playback")) continue;
       for (const a of actors(s.id, last - 30, t)) {
         const e = toEvent(a);
-        if (a.start <= t && a.end > t && !open.has(a.id) && full[s.id].enabled) { open.set(a.id, e); on({ type: "event_start", camera_id: s.id, event: e }); }
+        if (a.start <= t && a.end > t && !open.has(a.id) && full[s.id].enabled) {
+          open.set(a.id, e); on({ type: "event_start", camera_id: s.id, event: e });
+          // Wie beim Server: Der Name einer erkannten Person kommt einige Sekunden später als event_update.
+          if (a.label === "person" && !e.person) setTimeout(() => { const n = toEvent(a); if (n.person) on({ type: "event_update", camera_id: s.id, event: n }); }, Math.max(0, (a.start + 3.2 - now()) * 1000));
+        }
       }
     }
     for (const [id, e] of open) { const a = actorById(id); if (a && a.end <= t) { open.delete(id); on({ type: "event_end", camera_id: e.camera_id, event: toEvent(a) }); } }
@@ -168,7 +213,8 @@ function search(q: URLSearchParams): Ev[] {
   const ref = before ? find(before).start : Infinity;
   let out: Ev[] = [];
   for (const id of ids) { const a = Math.max(from(acc[id]), +(q.get("start") || 0)); if (full[id].enabled) out.push(...actors(id, a, end).filter((x) => x.start >= a && x.start < end).map(toEvent)); out.push(...extra.filter((e) => e.camera_id === id && e.start >= a && e.start <= end)); }
-  out = out.filter((e) => e.start < ref && (!labels || labels.includes(e.label)) && (!q.get("locked") || e.locked) && (!q.get("unreviewed") || !e.reviewed_by) && (!area || (e.box && e.box[0] < area[2] && e.box[2] > area[0] && e.box[1] < area[3] && e.box[3] > area[1])));
+  const person = q.get("person");
+  out = out.filter((e) => e.start < ref && (!labels || labels.includes(e.label)) && (!person || (person === "unknown" ? e.label === "person" && !e.person : !!e.person && person.split(",").includes(String(e.person.id)))) && (!q.get("locked") || e.locked) && (!q.get("unreviewed") || !e.reviewed_by) && (!area || (e.box && e.box[0] < area[2] && e.box[2] > area[0] && e.box[1] < area[3] && e.box[3] > area[1])));
   return out.sort((a, b) => b.start - a.start).slice(0, limit);
 }
 const gaps: Record<number, [number, number]> = { 3: [T0 - 5.2 * 3600, T0 - 5.1 * 3600] };
@@ -242,7 +288,7 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       { const e: ExportRow = { id: Math.max(0, ...exportsList.map((x) => x.id)) + 1, camera_id: body.camera_id, camera_name: full[body.camera_id].name, requested_by: current, approved_by: "", reason: body.reason, start: body.start, end: body.end, status: conf.four_eyes_export ? "pending" : "running", error: "", size: 0, sha256: "", created_at: now(), mine: true, can_approve: false }; exportsList.unshift(e); log("export_requested", e.camera_name, reasonOf(e.id, body.reason)); if (e.status === "running") finish(e); return { id: e.id, status: e.status }; }
     case "rules":
       adminOnly();
-      if (seg[1] === "preview") { const list = (body.camera_ids.length ? body.camera_ids : SCENES.map((s) => s.id)), day = [0, 0, 0, 0, 0, 0, 0]; let hits: Ev[] = []; for (const c of list) { let last = 0; for (const a of actors(c, now() - 72 * 3600, now())) if ((!body.labels.length || body.labels.includes(a.label)) && a.start - last >= body.cooldown && inPlan(body.schedule, a.start)) { last = a.start; hits.push(toEvent(a)); day[6 - Math.min(6, Math.floor((now() - a.start) / 86400))]++; } } hits = hits.sort((a, b) => b.start - a.start); return { count: hits.length, per_day: day, recent: hits.slice(0, 6) }; }
+      if (seg[1] === "preview") { const list = (body.camera_ids.length ? body.camera_ids : SCENES.map((s) => s.id)), day = [0, 0, 0, 0, 0, 0, 0]; let hits: Ev[] = []; for (const c of list) { let last = 0; for (const a of actors(c, now() - 72 * 3600, now())) if ((!body.labels.length || body.labels.includes(a.label)) && a.start - last >= body.cooldown && inPlan(body.schedule, a.start) && (!body.people || a.label !== "person" || (body.people === "known") === !!toEvent(a).person)) { last = a.start; hits.push(toEvent(a)); day[6 - Math.min(6, Math.floor((now() - a.start) / 86400))]++; } } hits = hits.sort((a, b) => b.start - a.start); return { count: hits.length, per_day: day, recent: hits.slice(0, 6) }; }
       if (method === "GET") return structuredClone(rules);
       if (method === "DELETE") { rules = rules.filter((r) => r.id !== id); return {}; }
       if (id) rules = rules.map((r) => (r.id === id ? { ...body, id } : r)); else rules.push({ ...body, id: Math.max(0, ...rules.map((r) => r.id)) + 1 });
@@ -259,7 +305,36 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       tokens.push({ id: Date.now(), name: body.name, hint: "oph_DEMO", owner: current, scopes: body.scopes, allowed_nets: body.allowed_nets, expires_at: body.days ? now() + body.days * 86400 : null, created_at: now(), last_used: null, last_ip: "", calls: 0 });
       log("mcp_token_created", body.name);
       return { token: t("oph_DEMO-only-works-on-the-real-server") };
-    case "settings": adminOnly(); if (method === "GET") return { ...conf, metrics_enabled: !!conf.metrics }; if (seg[1]) return {}; Object.assign(conf, body); log("settings_changed"); return {};
+    case "people": {
+      adminOnly();
+      if (!seg[1]) {
+        if (method === "GET") return { enabled: !!conf.faces_enabled, engine: faceEngine(), cameras: SCENES.filter((s) => full[s.id]?.face_recognition).map((s) => ({ id: s.id, name: full[s.id].name })), people: people.map(personView) };
+        // Ohne Einwilligung kein Eintrag, wie beim Server.
+        if (!body.consent) throw new ApiError(400, t("Confirm that this person has explicitly consented."));
+        const p: Person = { id: Math.max(0, ...people.map((x) => x.id)) + 1, name: String(body.name).trim().slice(0, 120), consent_at: now(), consent_by: current, consent_note: String(body.consent_note ?? "").trim(), created_at: now(), last_seen: null, last_camera: "", samples: [] };
+        people = [...people, p].sort((a, b) => a.name.localeCompare(b.name));
+        log("person_created", p.name, t("Consent: {note}", { note: p.consent_note || "-" }));
+        return personView(p);
+      }
+      const p = people.find((x) => x.id === id);
+      if (!p) throw new ApiError(404, t("This person does not exist."));
+      if (seg[2] === "samples") {
+        if (method === "DELETE") { p.samples = p.samples.filter((s) => s.id !== parseInt(seg[3])); log("face_removed", p.name); return personView(p); }
+        if (p.samples.length >= 20) throw new ApiError(400, t("A person can have at most {n} photos. Remove one first.", { n: 20 }));
+        await wait(420);
+        if (seg[3] === "from-event") { p.samples.push(sample("event")); log("face_added", p.name, t("Event {id}", { id: seg[4] })); return personView(p); }
+        // Sehr kleine Dateien enthalten kein brauchbares Gesicht. So zeigt die Vorführung auch die Ablehnung eines Fotos.
+        if (body instanceof Blob && body.size < 4000) throw new ApiError(400, t("No face found in this image. Use a photo where the face is clearly visible."));
+        p.samples.push(sample("upload"));
+        log("face_added", p.name, t("Photo"));
+        return personView(p);
+      }
+      if (method === "DELETE") { people = people.filter((x) => x.id !== id); log("person_deleted", p.name); return { ok: true }; }
+      Object.assign(p, { name: String(body.name).trim().slice(0, 120), consent_note: String(body.consent_note ?? "").trim() });
+      log("person_updated", p.name);
+      return personView(p);
+    }
+    case "settings": adminOnly(); if (method === "GET") return { ...conf, metrics_enabled: !!conf.metrics }; if (seg[1]) return {}; Object.assign(conf, body); log("settings_changed", "", Object.keys(body).length === 1 && "faces_enabled" in body ? `faces_enabled=${body.faces_enabled ? "True" : "False"}` : ""); return {};
     case "arm": conf.armed = body.armed; log(body.armed ? "armed" : "disarmed"); emit({ type: "armed", armed: body.armed }); return {};
     case "audit": {
       if (!["admin", "auditor"].includes(u.role)) deny();
@@ -273,7 +348,7 @@ export async function demoApi(path: string, method: string, body: any): Promise<
         return updateState();
       }
       if (seg[1] === "metrics-key") { conf.metrics = method === "POST"; log(method === "POST" ? "metrics_key_created" : "metrics_disabled"); return method === "POST" ? { token: "Demo-" + Math.random().toString(36).slice(2, 14) } : { ok: true }; }
-      if (seg[1] === "backup-now") { await wait(900); backupState = { ts: now(), ok: true, name: stampName(), size: 18_400_000, error: "", reason: "von Hand" }; return backupState; } return { version: "1.1.0", cpu: 23 + Math.round(Math.random() * 6), memory: 41.2, disk: SITE ? { total: 1e12, used: 6.4e10, percent: 6.4 } : { total: 8e12, used: 3.4e12, percent: 42.5 }, recordings_bytes: SITE ? 1.1e10 : 1.02e12, usage: Object.fromEntries(SCENES.map((s) => [s.id, { bytes: SITE ? 1.1e10 : 1.7e11, oldest: now() - 72 * 3600 }])), events: SCENES.reduce((n, s) => n + actors(s.id, now() - 72 * 3600, now()).length, 0), go2rtc: true, detector: { available: true, error: "", provider: "CPUExecutionProvider", inference_ms: 20.8 }, cameras: Object.fromEntries(SCENES.map((s) => [s.id, status(s.id)])), public_url: "https://ophanim.nordlicht.example", started_at: T0 - 9 * 86400,
+      if (seg[1] === "backup-now") { await wait(900); backupState = { ts: now(), ok: true, name: stampName(), size: 18_400_000, error: "", reason: "von Hand" }; return backupState; } return { version: "1.1.0", cpu: 23 + Math.round(Math.random() * 6), memory: 41.2, disk: SITE ? { total: 1e12, used: 6.4e10, percent: 6.4 } : { total: 8e12, used: 3.4e12, percent: 42.5 }, recordings_bytes: SITE ? 1.1e10 : 1.02e12, usage: Object.fromEntries(SCENES.map((s) => [s.id, { bytes: SITE ? 1.1e10 : 1.7e11, oldest: now() - 72 * 3600 }])), events: SCENES.reduce((n, s) => n + actors(s.id, now() - 72 * 3600, now()).length, 0), go2rtc: true, detector: { available: true, error: "", provider: "CPUExecutionProvider", inference_ms: 20.8 }, faces: { ...faceEngine(), enabled: !!conf.faces_enabled }, cameras: Object.fromEntries(SCENES.map((s) => [s.id, status(s.id)])), public_url: "https://ophanim.nordlicht.example", started_at: T0 - 9 * 86400,
       backup: { ...backupState, dir: "/backup", keep: 14, count: 14, hour: 3 }, notices: [],
       recipients: { admins: users.filter((x) => x.role === "admin").length, mails: users.filter((x) => x.role === "admin" && x.email).length, devices: 2, smtp: true } };
     case "push": throw new ApiError(400, t("The demo has no push notifications."));

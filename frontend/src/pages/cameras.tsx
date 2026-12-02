@@ -1,7 +1,7 @@
 import { ChevronLeft, Plus, VideoOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { api, fBytes, fDuration, fTime, fromLocalInput, labelName, toLocalInput, type CameraFull, type Group, type Zone } from "../api";
+import { api, fBytes, fDuration, fTime, fromLocalInput, labelName, toLocalInput, type CameraFull, type Group, type PeopleData, type Zone } from "../api";
 import { useApp } from "../app";
 import { t } from "../i18n";
 import { Img } from "../media";
@@ -291,9 +291,20 @@ function Recording({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
 const TRIGGERS = ["person", "vehicle", "animal", "motion"] as const;
 
 function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<void> }) {
-  const { f, set, dirty, reset } = useDraft({ detect_camera: cam.detect_camera, detect_server: cam.detect_server, detect_labels: cam.detect_labels, detect_motion_events: cam.detect_motion_events, detect_threshold: cam.detect_threshold, motion_sensitivity: cam.motion_sensitivity, zones: cam.zones });
+  const admin = useApp().me.role === "admin";
+  const { f, set, dirty, reset } = useDraft({ detect_camera: cam.detect_camera, detect_server: cam.detect_server, detect_labels: cam.detect_labels, detect_motion_events: cam.detect_motion_events, detect_threshold: cam.detect_threshold, motion_sensitivity: cam.motion_sensitivity, zones: cam.zones, face_recognition: !!cam.face_recognition });
   const [busy, save] = useSave(cam, reload);
+  // Gesichtserkennung braucht den globalen Schalter und mindestens eine bekannte Person. Nur Administratoren sehen beides.
+  const { data: faces } = useLoad<PeopleData>(admin ? "/people" : null);
+  const faceReady = !!faces?.enabled && !!faces.people.length;
   const triggers = [...f.detect_labels, ...(f.detect_motion_events ? ["motion"] : [])];
+  const faceHint = !faces ? undefined
+    : !faces.enabled ? <span className="line">{t("Face recognition is off for the whole system.")} <Link to="/admin/people">{t("Turn it on under Known people")}</Link></span>
+    : !faces.people.length ? <span className="line">{t("No known people yet.")} <Link to="/admin/people">{t("Add people")}</Link></span>
+    : f.face_recognition ? <>
+      <span className="line">{t("Uses a full-resolution frame when a person is detected.")}</span>
+      {!f.detect_labels.includes("person") && <span className="line warn">{t("People do not trigger an event here, so nobody is recognised.")}</span>}
+    </> : undefined;
   return (
     <form className="stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); save(f); }}>
       <Section title={t("Detection")}>
@@ -306,6 +317,7 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
           </Row>
           {f.detect_server && <Row as="div" label={t("Minimum confidence")} hint={t("Higher means fewer false alarms.")}><Range label={t("Minimum confidence")} value={Math.round(f.detect_threshold * 100)} min={20} max={95} unit=" %" onCommit={(v) => set({ ...f, detect_threshold: v / 100 })} /></Row>}
           {f.detect_server && <Row as="div" label={t("Motion sensitivity")}><Range label={t("Motion sensitivity")} value={f.motion_sensitivity} min={1} max={100} onCommit={(v) => set({ ...f, motion_sensitivity: v })} /></Row>}
+          {admin && faces && <Row label={t("Recognise known people")} hint={faceHint}><input id="cam-faces" type="checkbox" className="switch" role="switch" checked={f.face_recognition} disabled={!faceReady && !f.face_recognition} onChange={(e) => set({ ...f, face_recognition: e.target.checked })} /></Row>}
         </div>
       </Section>
       {f.detect_server && <Section title={t("Zones")} about={t("On PTZ cameras, zones apply only in the home position.")}><ZoneEditor cam={cam} zones={f.zones} onChange={(zones) => set({ ...f, zones })} /></Section>}

@@ -13,6 +13,7 @@ const A: Record<string, string> = {
   group_created: t("Group created"), group_updated: t("Group changed"), group_deleted: t("Group deleted"), camera_created: t("Camera added"), camera_updated: t("Camera changed"), camera_deleted: t("Camera deleted"), camera_action: t("Camera controlled"), camera_setting: t("Camera setting changed"), preset_saved: t("Position saved"), preset_deleted: t("Position deleted"), manual_alarm: t("Alarm triggered"),
   rule_created: t("Alarm rule created"), rule_updated: t("Alarm rule changed"), rule_deleted: t("Alarm rule deleted"), alarm: t("Alarm rule triggered"), armed: t("Armed"), disarmed: t("Disarmed"), settings_changed: t("Settings changed"),
   event_updated: t("Event edited"), events_reviewed: t("Events acknowledged"), export_requested: t("Export requested"), export_approved: t("Export approved"), export_rejected: t("Export rejected"), export_done: t("Export finished"), export_failed: t("Export failed"), export_downloaded: t("Export downloaded"), export_deleted: t("Export deleted"), audit_exported: t("Audit log exported"), backup_downloaded: t("Backup downloaded"), disk_pressure: t("Storage low"), bookmark: t("Bookmark added"), plan_created: t("Site plan created"), plan_updated: t("Site plan changed"), plan_deleted: t("Site plan deleted"), mcp_call: t("AI query"), mcp_denied: t("AI access denied"), mcp_token_created: t("AI key created"), mcp_token_deleted: t("AI key deleted"), metrics_key_created: t("Metrics key created"), metrics_disabled: t("Metrics turned off"), update_started: t("Update started"),
+  person_created: t("Known person added"), person_updated: t("Known person changed"), person_deleted: t("Known person deleted"), face_added: t("Face photo added"), face_removed: t("Face photo removed"), face_recognized: t("Person recognised"),
 };
 
 // Werkzeuge der KI: gespeichert ist der technische Name (ophanim_…), angezeigt wird der Titel.
@@ -27,7 +28,7 @@ const SETTINGS: Record<string, string> = {
   org_name: t("Company"), timezone: t("Time zone"), language: t("Language"), require_2fa: t("Second factor"), session_idle_minutes: t("Sign out after inactivity"),
   session_max_hours: t("Sign in again after at most"), four_eyes_export: t("Two-person approval"), export_days: t("Delete finished exports after"), export_quota_gb: t("Export space per user"),
   max_disk_percent: t("Delete oldest recordings at"), audit_days: t("Keep audit log for"), arm_schedule: t("Arming"), smtp_host: t("Mail server"), smtp_port: t("Port"),
-  smtp_security: t("Encryption"), smtp_user: t("User"), smtp_password: t("Password"), smtp_from: t("Sender"), webhook_url: t("Webhook"), key_saved: t("I have backed up secret.key separately"), mcp_enabled: t("MCP access"),
+  smtp_security: t("Encryption"), smtp_user: t("User"), smtp_password: t("Password"), smtp_from: t("Sender"), webhook_url: t("Webhook"), key_saved: t("I have backed up secret.key separately"), mcp_enabled: t("MCP access"), faces_enabled: t("Face recognition"),
 };
 const target = (r: Row) => (r.action.startsWith("mcp_") && r.target.startsWith("ophanim_") ? TOOLS[r.target.slice(8)] ?? r.target : r.target);
 /** Ein Wert eines KI-Aufrufs, so wie ein Mensch ihn liest: camera_id 4 wird "Tor Nord", event_id 12 wird "Ereignis 12". */

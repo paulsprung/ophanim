@@ -150,5 +150,17 @@ const de: Record<string, string> = {
   "Sound is being recorded (in Germany, check § 201 StGB).": "Ton wird aufgenommen (§ 201 StGB prüfen).",
   "Recordings are kept for more than 72 hours.": "Aufnahmen werden länger als 72 Stunden aufbewahrt.",
   "Version {version} is available.": "Version {version} ist verfügbar.",
+
+  // Bekannte Personen der Vorführung
+  "Unknown person at reception": "Unbekannte Person am Empfang",
+  "Signed form, privacy folder 2026": "Unterschriebenes Formular, Datenschutzordner 2026",
+  "Employment contract, annex 3": "Arbeitsvertrag, Anlage 3",
+  "{name}, event {id}, {score} % match": "{name}, Ereignis {id}, {score} % Übereinstimmung",
+  "Photo": "Foto",
+  "Consent: {note}": "Einwilligung: {note}",
+  "Confirm that this person has explicitly consented.": "Bestätige, dass diese Person ausdrücklich eingewilligt hat.",
+  "This person does not exist.": "Diese Person gibt es nicht.",
+  "A person can have at most {n} photos. Remove one first.": "Eine Person kann höchstens {n} Fotos haben. Entferne zuerst eines.",
+  "No face found in this image. Use a photo where the face is clearly visible.": "In diesem Bild ist kein Gesicht zu finden. Nimm ein Foto, auf dem das Gesicht gut zu sehen ist.",
 };
 export default de;

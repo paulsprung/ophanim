@@ -2,7 +2,7 @@ import { LANGS, locale, plural, t } from "../i18n";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { Copy, Download } from "lucide-react";
-import { api, DEMO, fBytes, fDateTime, fDay, fDuration, fTime, type CamStatus, type Sched } from "../api";
+import { api, DEMO, fBytes, fDateTime, fDay, fDuration, fTime, type CamStatus, type FaceEngine, type Sched } from "../api";
 import { useApp } from "../app";
 import { ask, Dialog, Row, ScheduleEdit, Section, toast, toastError, useBusy, useLoad } from "../ui";
 import { NumInput, Select } from "../fields";
@@ -10,7 +10,7 @@ import UpdatesSection from "./updates";
 
 interface Backup { ts?: number; ok?: boolean; name?: string; size?: number; error?: string; failed_at?: number; dir: string; keep: number; count: number; hour: number }
 interface Notice { key: string; title: string; text: string; since: number | null; sent: boolean }
-interface Sys { backup: Backup; notices: Notice[]; recipients: { admins: number; mails: number; devices: number; smtp: boolean }; version: string; cpu: number; memory: number; disk: { total: number; used: number; percent: number }; recordings_bytes: number; usage: Record<number, { bytes: number; oldest: number }>; events: number; go2rtc: boolean; detector: { available: boolean; error: string; provider: string; inference_ms: number | null }; cameras: Record<number, CamStatus>; public_url: string; started_at: number }
+interface Sys { backup: Backup; notices: Notice[]; recipients: { admins: number; mails: number; devices: number; smtp: boolean }; version: string; cpu: number; memory: number; disk: { total: number; used: number; percent: number }; recordings_bytes: number; usage: Record<number, { bytes: number; oldest: number }>; events: number; go2rtc: boolean; detector: { available: boolean; error: string; provider: string; inference_ms: number | null }; faces?: FaceEngine & { enabled: boolean }; cameras: Record<number, CamStatus>; public_url: string; started_at: number }
 interface Set { key_saved: boolean; org_name: string; timezone: string; language: string; require_2fa: string; session_idle_minutes: number; session_max_hours: number; four_eyes_export: boolean; export_quota_gb: number; export_days: number; max_disk_percent: number; audit_days: number; arm_schedule: Sched[]; smtp_host: string; smtp_port: number; smtp_security: string; smtp_user: string; smtp_password?: string; smtp_password_set: boolean; smtp_from: string; webhook_url: string; metrics_enabled: boolean }
 
 const copy = (text: string, msg: string) => navigator.clipboard.writeText(text).then(() => toast(msg)).catch(() => toast(t("Copying is not allowed here. Select the text by hand.")));
@@ -217,7 +217,7 @@ export default function SystemPage() {
         </Section>
 
         <Section title={t("Services")}>
-          <dl className="kv"><dt>{t("Processor")}</dt><dd>{s.cpu.toLocaleString(locale())} %</dd><dt>{t("Memory")}</dt><dd>{s.memory.toLocaleString(locale())} %</dd><dt>{t("Streaming")}</dt><dd>{s.go2rtc ? t("running") : t("stopped")}</dd><dt>{t("Server AI")}</dt><dd>{s.detector.available ? (s.detector.inference_ms ? t("ready ({provider}, {ms} ms per image)", { provider: s.detector.provider.replace("ExecutionProvider", ""), ms: s.detector.inference_ms.toLocaleString(locale()) }) : t("ready ({provider})", { provider: s.detector.provider.replace("ExecutionProvider", "") })) : s.detector.error || t("off")}</dd><dt>{t("Events")}</dt><dd>{s.events.toLocaleString(locale())}</dd><dt>{t("Address")}</dt><dd>{s.public_url}</dd></dl>
+          <dl className="kv"><dt>{t("Processor")}</dt><dd>{s.cpu.toLocaleString(locale())} %</dd><dt>{t("Memory")}</dt><dd>{s.memory.toLocaleString(locale())} %</dd><dt>{t("Streaming")}</dt><dd>{s.go2rtc ? t("running") : t("stopped")}</dd><dt>{t("Server AI")}</dt><dd>{s.detector.available ? (s.detector.inference_ms ? t("ready ({provider}, {ms} ms per image)", { provider: s.detector.provider.replace("ExecutionProvider", ""), ms: s.detector.inference_ms.toLocaleString(locale()) }) : t("ready ({provider})", { provider: s.detector.provider.replace("ExecutionProvider", "") })) : s.detector.error || t("off")}</dd>{s.faces && <><dt>{t("Face recognition")}</dt><dd>{!s.faces.enabled ? t("off") : !s.faces.available ? <span title={s.faces.error}>{t("model missing")}</span> : t("ready ({people}, {photos})", { people: plural(s.faces.people, "{n} person", "{n} people"), photos: plural(s.faces.samples, "{n} photo", "{n} photos") })}</dd></>}<dt>{t("Events")}</dt><dd>{s.events.toLocaleString(locale())}</dd><dt>{t("Address")}</dt><dd>{s.public_url}</dd></dl>
         </Section>
 
         </>}
