@@ -64,10 +64,12 @@ services:
       # LAN-Adresse des Servers. Läuft Ophanim unter einem Namen, wird wer sie eintippt dorthin umgeleitet.
       HOST_IP: ${HOST_IP:-127.0.0.1}
       REDIRECT_HOST: ${REDIRECT_HOST:-localhost}
+    # Nur IPv4: Über IPv6 käme jeder Besucher mit der Adresse des Docker-Gateways an und teilte sich dann mit allen
+    # anderen dieselben Anmeldesperren. Geräte mit IPv6 nehmen von selbst IPv4.
     ports:
-      - "80:80"
-      - "443:443"
-      - "443:443/udp"
+      - "0.0.0.0:80:80"
+      - "0.0.0.0:443:443"
+      - "0.0.0.0:443:443/udp"
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       # Eigenes Zertifikat der Firma, falls TLS darauf zeigt (siehe .env.example)

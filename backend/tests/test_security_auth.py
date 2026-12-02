@@ -137,7 +137,7 @@ def test_reset_admin_leaves_old_password_valid_without_2fa(boss, monkeypatch, ca
         u = db.scalar(select(User))
         assert u.password_hash is None and not u.has_2fa
     c = client()
-    assert c.post(f"/api/auth/invite/{link}", json={"password": "Neues-Passwort-fuer-Chef-1"}).status_code == 200
+    assert c.post(f"/api/auth/invite/{link}", json={"password": "Neues-Passwort-fuer-Notfall-1"}).status_code == 200
     assert c.get("/api/auth/me").json()["enroll_2fa"] is True
 
 

@@ -104,14 +104,13 @@ Ohne Prüfsumme bleibt die Gesichtserkennung aus, alles andere läuft wie gewohn
 ## KI-Zugang (MCP)
 
 Eine lokale KI kann Ophanim über das Model Context Protocol abfragen, Adresse `https://<name>/mcp` (Streamable HTTP, Bearer-Schlüssel).
-Standardmäßig aus. Einschalten und Schlüssel anlegen unter **Verwaltung → KI-Zugang**.
+Standardmäßig aus. Einschalten und Schlüssel anlegen unter **Verwaltung → KI-Zugang**. Der KI-Zugang liest nur: Kein Werkzeug verändert etwas.
 
 | Bereich | Werkzeuge |
 |---|---|
-| Lesen | `ophanim_get_overview`, `ophanim_list_cameras`, `ophanim_diagnose_camera`, `ophanim_search_events`, `ophanim_event_statistics`, `ophanim_recording_coverage`, `ophanim_storage_report`, `ophanim_security_check`, `ophanim_list_alarm_rules` |
-| Personenbezogen | `ophanim_list_users`, `ophanim_search_audit_log`, `ophanim_verify_audit_log` |
+| Lesen | `ophanim_get_overview`, `ophanim_list_cameras`, `ophanim_diagnose_camera`, `ophanim_search_events`, `ophanim_event_statistics`, `ophanim_recording_coverage`, `ophanim_storage_report`, `ophanim_security_check`, `ophanim_list_alarm_rules`, `ophanim_get_camera_settings` |
+| Personenbezogen | `ophanim_list_users`, `ophanim_search_audit_log`, `ophanim_verify_audit_log`, Namen erkannter Personen in Ereignissen |
 | Bilder | `ophanim_camera_snapshot`, `ophanim_event_image` |
-| Steuern | `ophanim_review_event`, `ophanim_set_armed`, `ophanim_get_camera_settings`, `ophanim_set_camera_setting`, `ophanim_reboot_camera`, `ophanim_move_to_preset` |
 
 Alle Werkzeugnamen beginnen mit `ophanim_`. Lange Listen (`ophanim_search_events`, `ophanim_search_audit_log`) kommen
 seitenweise: Ist `has_more` wahr, gibt der nächste Aufruf `before_id` mit.
@@ -122,13 +121,13 @@ Mit dem eigenen Zertifikat von Ophanim (`TLS=internal`) muss der Rechner mit der
 Ohne Zertifikat scheitert die Verbindung mit einem Zertifikatsfehler, nie stillschweigend unverschlüsselt.
 
 Schlüssel gehören einem Administrator, laufen ab, lassen sich auf Netze beschränken und verlieren die Gültigkeit, wenn der Administrator gesperrt wird.
-Jeder Aufruf steht im Protokoll, Änderungen zusätzlich unter derselben Aktion wie bei einem Menschen. Werkzeuge zum Löschen, Exportieren
-oder Verwalten von Benutzern gibt es nicht. Die KI kann scharf schalten, aber nicht unscharf. Privatmodus, Mikrofon, SD-Aufnahme und die
-Cloud-Dienste der Kamera kann sie nicht umstellen, und eine Kamera startet sie höchstens einmal in zehn Minuten neu.
+Jeder Aufruf steht im Protokoll. Ereignisse quittieren, scharf oder unscharf schalten, Kameras einstellen, schwenken oder neu starten,
+Löschen, Exportieren und Benutzer verwalten kann die KI nicht; das macht ein Mensch in der Weboberfläche. Schlüssel aus älteren Versionen
+mit dem früheren Bereich „Steuern“ behalten nur ihre Lesebereiche. Ist der KI-Zugang aus, antwortet `/mcp` mit 404 und schreibt nichts
+ins Protokoll. Abgewiesene Schlüssel stehen höchstens einmal je Netz und Viertelstunde im Protokoll.
 
 Texte, die die KI liest (Namen, Notizen, Protokoll), stammen von Benutzern. Der Server entfernt Steuerzeichen und kürzt sie, aber er kann
-nicht verhindern, dass ein Text die KI zu überreden versucht. Lass dir Aufrufe aus dem Bereich „Steuern“ in der KI-Anwendung bestätigen und
-gib einem Schlüssel „Steuern“ nur, wenn du es brauchst.
+nicht verhindern, dass ein Text die KI zu überreden versucht. Weil die KI nur liest, kann ein solcher Text höchstens ihre Antwort verfälschen.
 
 ## Demo ohne Server
 

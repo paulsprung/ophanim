@@ -385,7 +385,7 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       return {};
     case "mcp":
       adminOnly();
-      if (method === "GET") return { enabled: conf.mcp_enabled, url: "https://ophanim.nordlicht.example/mcp", scopes: { read: t("Read status, cameras, events, storage and security check"), people: t("Read the user list and audit log"), images: t("View snapshots and event images"), control: t("Acknowledge events, arm, change camera settings and restart cameras") }, tokens: [...tokens] };
+      if (method === "GET") return { enabled: conf.mcp_enabled, url: "https://ophanim.nordlicht.example/mcp", scopes: { read: t("Read status, cameras, events, storage and security check"), people: t("Read the user list and audit log"), images: t("View snapshots and event images") }, tokens: [...tokens] };
       if (method === "DELETE") { tokens = tokens.filter((t) => t.id !== +seg[2]); return {}; }
       tokens.push({ id: Date.now(), name: body.name, hint: "oph_DEMO", owner: current, scopes: body.scopes, allowed_nets: body.allowed_nets, expires_at: body.days ? now() + body.days * 86400 : null, created_at: now(), last_used: null, last_ip: "", calls: 0 });
       log("mcp_token_created", body.name);
@@ -541,6 +541,7 @@ function auth(seg: string[], method: string, body: any) {
     case "layouts": layouts[current] = body.layouts; return {};
     case "passkeys": return Array.from({ length: u.passkeys }, (_, i) => ({ id: i, name: [t("Work phone"), "YubiKey"][i], created_at: now() - 4e6, last_used: now() - 5200 * (i + 1) }));
     case "sessions": return [{ id: 1, created_at: T0, last_seen: now(), ip: "10.0.10.24", user_agent: navigator.userAgent, method: "passkey", current: true }, { id: 2, created_at: T0 - 9e4, last_seen: now() - 4000, ip: "10.0.10.31", user_agent: "Android Chrome", method: "password+totp", current: false }];
+    case "push-devices": return method === "GET" ? [{ id: 1, created_at: T0 - 9e4, service: "fcm.googleapis.com", user_agent: "Android Chrome", current: false }] : {};
     case "profile": Object.assign(u, body); return {};
     case "fresh": return {};
     case "logout": screen = "login"; return {};

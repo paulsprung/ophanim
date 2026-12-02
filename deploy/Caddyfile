@@ -16,10 +16,9 @@
 	}
 }
 
-# Wer die IP-Adresse oder einen anderen Namen eintippt, landet beim richtigen Namen.
-# Nur dort gibt es Ophanim: Passkeys und Cookies hängen am Namen, und fremde Namen (DNS-Rebinding) bekommen nichts.
-http:// {
-	# Das Stammzertifikat, damit Geräte Ophanim vertrauen. Es ist öffentlich, der Fingerabdruck steht am Ende der Installation.
+# Das Stammzertifikat, damit Geräte Ophanim vertrauen. Es ist öffentlich, der Fingerabdruck steht am Ende der Installation.
+# Über http und https: Mit HSTS fragt der Browser nach dem ersten Besuch nur noch über https.
+(stammzertifikat) {
 	handle /ophanim-root.crt {
 		root * /data/caddy/pki/authorities/local
 		rewrite * /root.crt
@@ -27,6 +26,12 @@ http:// {
 		header Content-Disposition "attachment; filename=ophanim-root.crt"
 		file_server
 	}
+}
+
+# Wer die IP-Adresse oder einen anderen Namen eintippt, landet beim richtigen Namen.
+# Nur dort gibt es Ophanim: Passkeys und Cookies hängen am Namen, und fremde Namen (DNS-Rebinding) bekommen nichts.
+http:// {
+	import stammzertifikat
 	handle {
 		redir https://{$DOMAIN}{uri} 308
 	}
@@ -52,17 +57,30 @@ https://{$REDIRECT_HOST} {
 		?Referrer-Policy no-referrer
 	}
 
-	@plans path /api/plans
+	# Dieselben Grenzen wie in der App (main.py), in MiB wie dort. Fotos und Pläne bis 12 MiB plus Formular.
+	@plans path /api/plans /api/people/*/samples
 	request_body @plans {
-		max_size 13MB
+		max_size 13MiB
 	}
-	@others not path /api/plans
+	# Bild aus der Frontkamera beim Einlernen am Handy: 4 MiB plus 64 KiB Formular
+	@frame path /api/enroll/*/frame
+	request_body @frame {
+		max_size 4160KiB
+	}
+	# Einwilligung mit Unterschrift
+	@consent path /api/enroll/*/consent
+	request_body @consent {
+		max_size 512KiB
+	}
+	@others not path /api/plans /api/people/*/samples /api/enroll/*/frame /api/enroll/*/consent
 	request_body @others {
-		max_size 1MB
+		max_size 1MiB
 	}
 
 	@assets path /assets/*
 	encode @assets zstd gzip
+
+	import stammzertifikat
 
 	reverse_proxy app:8080 {
 		flush_interval -1

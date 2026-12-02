@@ -139,7 +139,6 @@ const de: Record<string, string> = {
   "Read status, cameras, events, storage and security check": "Zustand, Kameras, Ereignisse, Speicher, Sicherheitsprüfung lesen",
   "Read the user list and audit log": "Benutzerliste und Protokoll lesen",
   "View snapshots and event images": "Standbilder und Ereignisbilder ansehen",
-  "Acknowledge events, arm, change camera settings and restart cameras": "Ereignisse quittieren, scharf schalten, Kameras einstellen und neu starten",
 
   // demo/api.ts: Befunde
   "secret.key has not been backed up separately yet. Without this file every backup is useless.": "secret.key ist noch nicht getrennt gesichert. Ohne diese Datei ist jede Sicherung wertlos.",

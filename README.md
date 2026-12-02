@@ -22,6 +22,12 @@ sudo /opt/ophanim/update.sh
 
 `sudo /opt/ophanim/update.sh` also works by hand, `--check` only looks for a new version.
 
+**Signed updates (optional):** If `/etc/ophanim/allowed_signers` or `deploy/allowed_signers` exists (owned by root, writable
+only by root), `update.sh` takes a new version only if its newest commit carries an SSH signature from a key listed there
+(`git verify-commit` with `gpg.format=ssh`). One line per key, as for `ssh-keygen -Y`: `name@example.com ssh-ed25519 AAAA…`.
+Sign the commits with `git config gpg.format ssh`, `git config user.signingkey ~/.ssh/id_ed25519.pub` and `git commit -S`.
+Without the file every version from the repository is taken, and the update log says so.
+
 ## Installation on Ubuntu or Debian
 
 Ubuntu 22.04 or newer, Debian 12 or newer, 64 bit (x86 or ARM). On Debian, run as root without sudo.
@@ -103,14 +109,13 @@ time. Without a checksum face recognition stays off and everything else works as
 ## AI access (MCP)
 
 A local AI can query Ophanim over the Model Context Protocol at `https://<name>/mcp` (Streamable HTTP, bearer key).
-Off by default. Turn it on and create keys under **Admin → AI access**.
+Off by default. Turn it on and create keys under **Admin → AI access**. AI access is read-only: no tool changes anything.
 
 | Area | Tools |
 |---|---|
-| Read | `ophanim_get_overview`, `ophanim_list_cameras`, `ophanim_diagnose_camera`, `ophanim_search_events`, `ophanim_event_statistics`, `ophanim_recording_coverage`, `ophanim_storage_report`, `ophanim_security_check`, `ophanim_list_alarm_rules` |
-| Personal data | `ophanim_list_users`, `ophanim_search_audit_log`, `ophanim_verify_audit_log` |
+| Read | `ophanim_get_overview`, `ophanim_list_cameras`, `ophanim_diagnose_camera`, `ophanim_search_events`, `ophanim_event_statistics`, `ophanim_recording_coverage`, `ophanim_storage_report`, `ophanim_security_check`, `ophanim_list_alarm_rules`, `ophanim_get_camera_settings` |
+| Personal data | `ophanim_list_users`, `ophanim_search_audit_log`, `ophanim_verify_audit_log`, names of recognized people in events |
 | Images | `ophanim_camera_snapshot`, `ophanim_event_image` |
-| Control | `ophanim_review_event`, `ophanim_set_armed`, `ophanim_get_camera_settings`, `ophanim_set_camera_setting`, `ophanim_reboot_camera`, `ophanim_move_to_preset` |
 
 All tool names start with `ophanim_`. Long lists (`ophanim_search_events`, `ophanim_search_audit_log`) come in pages: when
 `has_more` is true, the next call passes `before_id`.
@@ -121,13 +126,13 @@ With Ophanim's own certificate (`TLS=internal`), the computer running the AI mus
 Without it the connection fails with a certificate error, never silently without encryption.
 
 Keys belong to an administrator, expire, can be limited to networks and stop working when the administrator is locked.
-Every call is in the audit log, and changes are also logged under the same action as for a person. There are no tools for
-deleting, exporting or managing users. The AI can arm, but not disarm. It cannot change privacy mode, microphone, SD recording
-or the camera's cloud services, and it restarts a camera at most once every ten minutes.
+Every call is in the audit log. The AI cannot acknowledge events, arm or disarm, change camera settings, move or restart
+cameras, delete, export or manage users; a human does that in the web interface. Keys from older versions with the former
+"Control" area keep only their reading areas. When AI access is off, `/mcp` answers 404 and writes nothing to the audit log.
+Rejected keys are logged at most once per network every 15 minutes.
 
 Texts the AI reads (names, notes, audit log) come from users. The server strips control characters and shortens them, but it
-cannot stop a text from trying to talk the AI into something. Have the AI application ask you to confirm calls from the
-"Control" area, and give a key "Control" only if you need it.
+cannot stop a text from trying to talk the AI into something. Since the AI can only read, such a text can at most mislead its answer.
 
 ## Demo without a server
 
@@ -189,6 +194,7 @@ cd /opt/ophanim
 docker compose logs -f app         # log
 sudo ./restore.sh                  # list backups
 sudo ./restore.sh 2026-11-26_031504   # restore a backup, the current database stays next to it
+sudo ./restore.sh --force-unsigned 2026-11-26_031504   # backup from an older version without manifest.json
 sudo ./install.sh                  # after copying in a new version: rebuild and start
 sudo ./install.sh --update         # rebuild only, no questions
 docker compose exec app python -m ophanim.reset_admin <name>   # locked out? New password link, 2FA is removed. Needs root on the server.

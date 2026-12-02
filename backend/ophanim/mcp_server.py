@@ -164,9 +164,11 @@ def _cam(db, camera_id: int) -> Camera:
 
 
 def _ev(e: Event, names: dict[int, str]) -> dict:
-    d = event_dict(e)
     c = _caller.get()
-    if not c or "people" not in c.scopes:
+    people = bool(c and "people" in c.scopes)
+    # Der Schlüssel gehört einem Administrator; mit „people“ darf die KI wissen, wer erkannt wurde.
+    d = event_dict(e, names=people)
+    if not people:
         # Ohne „people“ erfährt die KI weder, wer etwas geprüft hat, noch wen die Gesichtserkennung erkannt hat.
         d["reviewed_by"] = "yes" if d.get("reviewed_by") else ""
         d.pop("note", None)

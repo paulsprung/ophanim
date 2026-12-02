@@ -9,6 +9,7 @@ import { getTheme, setTheme, type Theme } from "../theme";
 import { ask, Dialog, Field, PasswordInput, Row, SaveBar, Section, Seg, toast, useBusy, useLoad } from "../ui";
 
 interface Pk { id: number; name: string; created_at: number; last_used: number | null }
+interface PushDevice { id: number; created_at: number; service: string; user_agent: string; current: boolean }
 const ROLE = { admin: t("Administrator"), auditor: t("Privacy / audit"), user: t("User") } as const;
 const copy = (text: string, done: string) => navigator.clipboard.writeText(text).then(() => toast(done)).catch(() => toast(t("Copying is not allowed here. Select the text by hand.")));
 
@@ -35,7 +36,7 @@ export function SecurityPanel({ me, reload }: { me: Me; reload: () => Promise<vo
   const changePw = () => {
     if (!pw) return;
     if (pw.new !== pw.again) { toast(t("The new passwords do not match.")); return; }
-    run(async () => { await api("/auth/password", "POST", { current: pw.current, new: pw.new }); setPw(null); await reload(); toast(t("Password changed. All other sessions are signed out.")); });
+    run(async () => { await api("/auth/password", "POST", { current: pw.current, new: pw.new }); setPw(null); await reload(); toast(t("Password changed. Other sessions, push devices and AI keys are removed.")); });
   };
 
   return (
@@ -79,7 +80,11 @@ export function SecurityPanel({ me, reload }: { me: Me; reload: () => Promise<vo
 
 export function AccountPage() {
   const { me, reloadMe } = useApp();
-  const { data: sessions, reload } = useLoad<any[]>("/auth/sessions");
+  const { data: sessions, reload: reloadSessions } = useLoad<any[]>("/auth/sessions");
+  const { data: pushes, reload: reloadPushes } = useLoad<PushDevice[]>("/auth/push-devices");
+  // Zählt hoch, wenn sich Push-Geräte ändern. Der Schalter für dieses Gerät fragt dann neu nach.
+  const [pushTick, setPushTick] = useState(0);
+  const reload = async () => { await Promise.all([reloadSessions(), reloadPushes()]); setPushTick((n) => n + 1); };
   const profile = () => ({ display_name: me.display_name, email: me.email, language: me.language_own ?? "" });
   const [p, setP] = useState<{ display_name: string; email: string; language: string }>(profile);
   const [theme, setT] = useState<Theme>(getTheme());
@@ -112,12 +117,16 @@ export function AccountPage() {
         <div className="settings joined"><Row as="div" label={t("Appearance")}><Seg<Theme> className="full" label={t("Appearance")} value={theme} options={[{ value: "dark", label: t("Dark") }, { value: "light", label: t("Light") }, { value: "auto", label: t("Same as device") }]} onChange={(v) => { setT(v); setTheme(v); }} /></Row></div>
       </Section>
       <Section title={t("Sign-in")}><SecurityPanel me={me} reload={async () => { await reloadMe(); await reload(); }} /></Section>
-      <Section title={t("Alarms")}><PushPanel /></Section>
+      <Section title={t("Alarms")}><PushPanel tick={pushTick} changed={reloadPushes} /></Section>
       <Section title={t("Signed-in devices")} about={t("Unknown device? End the session and change your password.")}>
         <div className="settings">{sessions?.map((s) => (
           <Row as="div" key={s.id} label={<>{device(s.user_agent)}{s.current && <span className="tag blue" style={{ marginLeft: 12 }}>{t("this device")}</span>}</>} hint={t("{method}, {ip}, last active {date}", { method: METHOD[s.method] ?? s.method, ip: s.ip, date: fDateTime(s.last_seen) })}>
-            {s.current ? <span /> : <button className="btn quiet" onClick={() => run(async () => { await api(`/auth/sessions/${s.id}`, "DELETE"); reload(); })}>{t("End session")}</button>}
-          </Row>))}</div>
+            {s.current ? <span /> : <button className="btn quiet" onClick={() => run(async () => { await api(`/auth/sessions/${s.id}`, "DELETE"); await reload(); })}>{t("End session")}</button>}
+          </Row>))}
+          {pushes?.map((p) => (
+            <Row as="div" key={`push-${p.id}`} label={<>{p.user_agent ? device(p.user_agent) : t("Push device")}{p.current && <span className="tag blue" style={{ marginLeft: 12 }}>{t("this device")}</span>}</>} hint={t("Receives alarms via {service}, added {date}", { service: p.service, date: fDateTime(p.created_at, { seconds: false }) })}>
+              <button className="btn quiet" onClick={() => run(async () => { await api(`/auth/push-devices/${p.id}`, "DELETE"); await reload(); })}>{t("Remove")}</button>
+            </Row>))}</div>
       </Section>
     </div>
   );
@@ -125,7 +134,7 @@ export function AccountPage() {
 
 const b64 = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 
-function PushPanel() {
+function PushPanel({ tick, changed }: { tick: number; changed: () => Promise<void> }) {
   const [sub, setSub] = useState<PushSubscription | null>(null);
   const [busy, run] = useBusy();
   const ok = "serviceWorker" in navigator && "PushManager" in window;
@@ -136,9 +145,12 @@ function PushPanel() {
   const worker = () => navigator.serviceWorker.register("/sw.js").catch((e: Error) => {
     throw new Error(e.name === "SecurityError" || /ssl|certificate|zertifikat/i.test(e.message) ? certText : t("The background service could not start: {error}", { error: e.message }));
   });
+  // An einem geteilten Rechner kann die Push-Anmeldung des Browsers noch jemand anderem gehören. An ist der Schalter nur,
+  // wenn der Server sie diesem Konto zuordnet.
+  const mine = async (s: PushSubscription | null) => s && (await api<{ mine: boolean }>("/auth/push-devices/check", "POST", { endpoint: s.endpoint })).mine ? s : null;
   useEffect(() => {
-    if (ok && !DEMO) worker().then((r) => r.pushManager.getSubscription()).then((s) => { setSub(s ?? null); setWhy(""); }).catch((e) => setWhy(e.message));
-  }, [ok]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (ok && !DEMO) worker().then((r) => r.pushManager.getSubscription()).then(mine).then((s) => { setSub(s); setWhy(""); }).catch((e) => setWhy(e.message));
+  }, [ok, tick]); // eslint-disable-line react-hooks/exhaustive-deps
   const enable = () => run(async () => {
     if (Notification.permission === "denied") throw new Error(t("Notifications are blocked for this site. Allow them using the icon to the left of the address bar."));
     if ((await Notification.requestPermission()) !== "granted") throw new Error(t("Notifications were not allowed."));
@@ -151,9 +163,10 @@ function PushPanel() {
     });
     await api("/push/subscribe", "POST", s.toJSON());
     setSub(s);
+    await changed();
     toast(t("This device now receives alarms."));
   });
-  const disable = () => run(async () => { await api("/push/unsubscribe", "POST", sub!.toJSON()); await sub!.unsubscribe(); setSub(null); });
+  const disable = () => run(async () => { await api("/push/unsubscribe", "POST", sub!.toJSON()); await sub!.unsubscribe(); setSub(null); await changed(); });
   return (
     <div className="settings">
       <Row label={t("Push on this device")} hint={!ok ? t("This browser does not support push. On iPhone, add the page to the home screen first.")

@@ -29,7 +29,8 @@ def fresh_backups():
 
 @pytest.fixture
 def backup(boss):  # noqa: F811
-    settings.plans_dir.mkdir(parents=True, exist_ok=True)
+    shutil.rmtree(settings.plans_dir, ignore_errors=True)  # Reste anderer Tests
+    settings.plans_dir.mkdir(parents=True)
     (settings.plans_dir / "1.png").write_bytes(b"plan")
     st = ops.backup_now()
     assert st["ok"], st
