@@ -339,7 +339,7 @@ def preview_rule(body: RuleIn, c: Ctx = Depends(admin)):
     days = [0] * 7
     for e in hits:
         days[min(6, int((now() - e.start) // 86400))] += 1
-    return {"count": len(hits), "per_day": days[::-1], "recent": [event_dict(e) for e in hits[-6:]][::-1]}
+    return {"count": len(hits), "per_day": days[::-1], "recent": [event_dict(e, names=True) for e in hits[-6:]][::-1]}
 
 
 # ---------------------------------------------------------------- Lagepläne

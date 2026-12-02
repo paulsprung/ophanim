@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { ChevronDown, Copy, Plus, X } from "lucide-react";
 import { useState } from "react";
-import { api, fDateTime, fromLocalInput, toLocalInput, type Grant, type Group, type Perm, type UserRow } from "../api";
+import { api, apiPath, fDateTime, fromLocalInput, toLocalInput, type Grant, type Group, type Perm, type UserRow } from "../api";
 import { useApp } from "../app";
 import { ask, Chips, Dialog, Empty, NumberUnit, Row, Section, toast, useBusy, useLoad } from "../ui";
 import { DateTime, Select } from "../fields";
@@ -57,7 +57,7 @@ function UserDialog({ u, groups, onClose, onSaved }: { u: UserRow; groups: Group
   const self = me.id === u.id;
   const save = () => run(async () => {
     const body = { username: f.username, display_name: f.display_name, email: f.email, role: f.role, enabled: f.enabled, expires_at: f.expires_at, grants: f.grants };
-    const r = u.id ? await api(`/users/${u.id}`, "PUT", body) : await api("/users", "POST", body);
+    const r = u.id ? await api(apiPath`/users/${u.id}`, "PUT", body) : await api("/users", "POST", body);
     toast(t("User saved."));
     if (self) await reloadMe();
     onSaved(r.invite);
@@ -104,13 +104,13 @@ function UserDialog({ u, groups, onClose, onSaved }: { u: UserRow; groups: Group
         {!!u.id && !self && <>
           <h3 className="dlg-group">{t("Reset sign-in")}</h3>
           <div className="settings">
-            <Row as="div" label={t("New password")}><button type="button" className="btn" onClick={() => run(async () => { const r = await api(`/users/${u.id}/reset`, "POST"); onSaved(r.invite); })}>{t("Create link")}</button></Row>
-            <Row as="div" label={t("Second factor")} hint={t("Removes the authenticator app, passkeys and password. Verify the person's identity first.")}><button type="button" className="btn" disabled={!u.totp && !u.passkeys} onClick={async () => (await ask(t("Reset second factor?"), t("This removes the authenticator app, all passkeys and the password and ends all sessions. The person sets a new password with a one-time link. Verify the person's identity first."), t("Reset"))) && run(async () => { const r = await api(`/users/${u.id}/reset-2fa`, "POST"); toast(t("Second factor reset.")); onSaved(r.invite); })}>{t("Reset")}</button></Row>
-            {u.locked && <Row as="div" label={t("Sign-in blocked")} hint={t("Too many failed attempts. Unblock only if you know where they came from.")}><button type="button" className="btn" onClick={() => run(async () => { await api(`/users/${u.id}/unlock`, "POST"); toast(t("Sign-in unblocked.")); onSaved(); })}>{t("Unblock")}</button></Row>}
+            <Row as="div" label={t("New password")}><button type="button" className="btn" onClick={() => run(async () => { const r = await api(apiPath`/users/${u.id}/reset`, "POST"); onSaved(r.invite); })}>{t("Create link")}</button></Row>
+            <Row as="div" label={t("Second factor")} hint={t("Removes the authenticator app, passkeys and password. Verify the person's identity first.")}><button type="button" className="btn" disabled={!u.totp && !u.passkeys} onClick={async () => (await ask(t("Reset second factor?"), t("This removes the authenticator app, all passkeys and the password and ends all sessions. The person sets a new password with a one-time link. Verify the person's identity first."), t("Reset"))) && run(async () => { const r = await api(apiPath`/users/${u.id}/reset-2fa`, "POST"); toast(t("Second factor reset.")); onSaved(r.invite); })}>{t("Reset")}</button></Row>
+            {u.locked && <Row as="div" label={t("Sign-in blocked")} hint={t("Too many failed attempts. Unblock only if you know where they came from.")}><button type="button" className="btn" onClick={() => run(async () => { await api(apiPath`/users/${u.id}/unlock`, "POST"); toast(t("Sign-in unblocked.")); onSaved(); })}>{t("Unblock")}</button></Row>}
           </div>
         </>}
         <div className="dlg-foot">
-          {!!u.id && !self && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={async () => (await ask(t("Delete user?"), t("{name} loses access immediately. The audit log is kept.", { name: u.display_name || u.username }), t("Delete user"))) && run(async () => { await api(`/users/${u.id}`, "DELETE"); onSaved(); })}>{t("Delete")}</button>}
+          {!!u.id && !self && <button type="button" className="btn danger" style={{ marginRight: "auto" }} onClick={async () => (await ask(t("Delete user?"), t("{name} loses access immediately. The audit log is kept.", { name: u.display_name || u.username }), t("Delete user"))) && run(async () => { await api(apiPath`/users/${u.id}`, "DELETE"); onSaved(); })}>{t("Delete")}</button>}
           <button type="button" className="btn" onClick={onClose}>{t("Cancel")}</button>
           <button className="btn primary" disabled={busy}>{t("Save user")}</button>
         </div>

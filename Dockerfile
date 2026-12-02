@@ -1,3 +1,4 @@
+# Basis-Abbilder per Name, nicht per Digest: Wie man sie festlegt, steht im README unter Sicherheit (Lieferkette).
 # ---------- Oberfläche bauen
 FROM node:24-slim AS ui
 WORKDIR /ui

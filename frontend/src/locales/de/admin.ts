@@ -1,6 +1,8 @@
 // Deutsche Übersetzungen, englischer Satz → deutscher Satz. Bereich: admin
 const de: Record<string, string> = {
   // gemeinsam
+  "Sign-in unblocked": "Anmeldung entsperrt",
+  "Push device removed": "Push-Gerät entfernt",
   "Updates and backup": "Updates und Sicherung",
   "Settings": "Einstellungen",
   "Exports need a reason and a second person's approval.": "Exporte brauchen eine Begründung und die Freigabe einer zweiten Person.",

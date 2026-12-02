@@ -22,6 +22,12 @@ sudo /opt/ophanim/update.sh
 
 `sudo /opt/ophanim/update.sh` geht auch von Hand, `--check` sieht nur nach einer neuen Version.
 
+**Unterschriebene Updates (wahlweise):** Liegt `/etc/ophanim/allowed_signers` oder `deploy/allowed_signers` da (gehört root, nur
+für root schreibbar), nimmt `update.sh` eine neue Version nur, wenn ihr neuester Commit mit einem der dort eingetragenen SSH-Schlüssel
+unterschrieben ist (`git verify-commit` mit `gpg.format=ssh`). Eine Zeile je Schlüssel wie bei `ssh-keygen -Y`:
+`name@example.com ssh-ed25519 AAAA…`. Unterschreiben mit `git config gpg.format ssh`, `git config user.signingkey ~/.ssh/id_ed25519.pub`
+und `git commit -S`. Ohne die Datei wird jede Version aus dem Repository genommen, das Update-Protokoll sagt das dazu.
+
 ## Installation auf Ubuntu oder Debian
 
 Ubuntu 22.04 oder neuer, Debian 12 oder neuer, 64 Bit (x86 oder ARM). Auf Debian ohne sudo als root ausführen.
@@ -189,6 +195,7 @@ cd /opt/ophanim
 docker compose logs -f app         # Log
 sudo ./restore.sh                  # Sicherungen anzeigen
 sudo ./restore.sh 2026-11-26_031504   # Sicherung zurückspielen, die jetzige Datenbank bleibt daneben liegen
+sudo ./restore.sh --force-unsigned 2026-11-26_031504   # Sicherung einer älteren Version ohne manifest.json
 sudo ./install.sh                  # nach dem Einspielen einer neuen Version: neu bauen und starten
 sudo ./install.sh --update         # nur neu bauen, ohne Rückfragen
 docker compose exec app python -m ophanim.reset_admin <name>   # ausgesperrt? Neuer Passwort-Link, 2FA wird entfernt. Braucht Root auf dem Server.
@@ -196,6 +203,15 @@ docker compose exec app python -m ophanim.reset_admin <name>   # ausgesperrt? Ne
 
 **Server ersetzen:** Ophanim auf dem neuen Server installieren, Dienst anhalten (`systemctl stop ophanim`), `secret.key` in `DATA_PATH` legen,
 die Sicherung nach `BACKUP_PATH` kopieren und mit `restore.sh` zurückspielen. Aufnahmen ziehen mit, wenn du `MEDIA_PATH` mitnimmst.
+
+**Geprüfte Sicherungen:** Jede Sicherung trägt eine `manifest.json` mit Prüfsummen ihrer Dateien, beglaubigt mit `secret.key`.
+`restore.sh` spielt nur zurück, was dazu passt: Wer nur auf die Sicherungsplatte schreiben kann (etwa ein NAS), schiebt so nichts unter.
+Links in einer Sicherung werden immer abgelehnt. Sicherungen von Versionen vor dieser Prüfung haben keine manifest.json: Die nur mit
+`--force-unsigned` zurückspielen, und nur, wenn du der Platte traust. Dazu gehört auch die Sicherung, die `update.sh` direkt vor dem
+Update von so einer Version anlegt.
+
+**Einrichtungscode:** `install.sh` zeigt ihn nur am Terminal, nie mit `--update` (diese Ausgabe landet im Update-Protokoll, das die App
+lesen kann).
 
 **Updates:** Jeder Lauf von `install.sh` holt frische Basis-Abbilder, einmal je Woche neue Systempakete (ffmpeg, OpenSSL) und das aktuelle
 Caddy. ffmpeg verarbeitet Daten von Kameras, die du nicht kontrollierst. Halte es aktuell.
@@ -205,6 +221,10 @@ Caddy. ffmpeg verarbeitet Daten von Kameras, die du nicht kontrollierst. Halte e
 
 **Firewall:** Offen sind 80 und 443 (TCP) und 443 (UDP). Mit Durchsagen zusätzlich 8555 (TCP und UDP) an der LAN-Adresse. Docker umgeht
 UFW-Regeln. Aus dem Internet nur über VPN.
+
+**Nur IPv4:** Caddy hört nur auf IPv4 (`0.0.0.0:443` in `docker-compose.yml`). Über IPv6 reichte Docker jeden Besucher mit der Adresse
+seines Gateways an die App weiter, und alle teilten sich dieselben Anmeldesperren. Geräte mit IPv6 nehmen von selbst IPv4; für den
+Namen einen A-Eintrag anlegen, keinen AAAA-Eintrag.
 
 **Uhrzeit:** Codes aus der Authenticator-App gelten nur, wenn die Uhr des Servers stimmt (`timedatectl set-ntp true`).
 
@@ -274,7 +294,11 @@ Zwei unabhängige Prüfungen des Codes haben vor der Veröffentlichung Lücken g
   Zertifikat aus der Zertifizierungsstelle der Firma, wenn es eine gibt.
 - **ffmpeg und go2rtc** verarbeiten Kameradaten unter demselben Benutzer, der `secret.key` lesen kann. Eine schwere Lücke dort träfe also
   auch die Schlüssel. Deshalb: Kameras ins eigene Netz, regelmäßig neu bauen.
-- **Basis-Abbilder** sind über Namen eingebunden, nicht über Prüfsummen. Python-Pakete haben feste Versionen, aber keine Prüfsummen.
+- **Lieferkette:** Basis-Abbilder sind über Namen eingebunden, nicht über Prüfsummen. Python-Pakete haben feste Versionen, aber keine
+  Prüfsummen. Festlegen geht so: den Digest jedes Abbilds einmal nachsehen (`docker buildx imagetools inspect python:3.12-slim-trixie`)
+  und hinter den Namen schreiben (`FROM python:3.12-slim-trixie@sha256:…`, ebenso `node`, `debian` und `caddy` in `docker-compose.yml`);
+  `backend/requirements.lock` mit `pip-compile --generate-hashes` erzeugen und mit `pip install --require-hashes -r requirements.lock`
+  installieren. Festgelegte Abbilder bekommen von selbst keine Sicherheitsupdates mehr: Die Digests bei jedem Update erneuern.
 - **Web-Push** endet nicht mit dem Entzug von Rechten am Gerät, sondern mit Abmelden, Sperren oder Zurücksetzen des Kontos.
 - **Nicht getestet:** der Bau mit Docker, `install.sh`, `restore.sh`, der Wachhund-Timer und Caddy auf einem echten Linux-Server, eine echte
   Reolink-Kamera, Durchsagen mit Ton. Die Programmteile dahinter sind getestet, die Skripte nur auf Syntax.

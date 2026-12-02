@@ -1,12 +1,12 @@
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
 import { useEffect, useState } from "react";
-import { api, DEMO, fDateTime, type Me } from "../api";
+import { api, apiPath, DEMO, fDateTime, type Me } from "../api";
 import { useApp } from "../app";
 import { Select } from "../fields";
 import { createPasskey, Rules } from "../gate";
 import { LANGS, t } from "../i18n";
 import { getTheme, setTheme, type Theme } from "../theme";
-import { ask, Dialog, Field, PasswordInput, Row, SaveBar, Section, Seg, toast, useBusy, useLoad } from "../ui";
+import { ask, CertFingerprint, Dialog, Field, PasswordInput, Row, SaveBar, Section, Seg, toast, useBusy, useLoad } from "../ui";
 
 interface Pk { id: number; name: string; created_at: number; last_used: number | null }
 interface PushDevice { id: number; created_at: number; service: string; user_agent: string; current: boolean }
@@ -47,7 +47,7 @@ export function SecurityPanel({ me, reload }: { me: Me; reload: () => Promise<vo
         <Row as="div" label={t("Passkeys")} hint={t("Fingerprint, face or security key.")}><button className="btn" disabled={!DEMO && !browserSupportsWebAuthn()} onClick={() => setNaming(true)}>{t("Add passkey")}</button></Row>
         {!!keys?.length && <div className="settings sub">{keys.map((k) => (
           <Row as="div" key={k.id} label={k.name} hint={k.last_used ? t("Last used {date}", { date: fDateTime(k.last_used, { seconds: false }) }) : t("Added {date}", { date: fDateTime(k.created_at, { seconds: false }) })}>
-            <button className="btn quiet danger" onClick={async () => (await ask(t("Remove passkey?"), last ? t("“{name}” is your only second factor. Without it, only your password protects your account.", { name: k.name }) : t("You will no longer be able to sign in with “{name}”.", { name: k.name }), t("Remove passkey"))) && run(async () => { await api(`/auth/passkeys/${k.id}`, "DELETE"); await reloadKeys(); await reload(); })}>{t("Remove")}</button>
+            <button className="btn quiet danger" onClick={async () => (await ask(t("Remove passkey?"), last ? t("“{name}” is your only second factor. Without it, only your password protects your account.", { name: k.name }) : t("You will no longer be able to sign in with “{name}”.", { name: k.name }), t("Remove passkey"))) && run(async () => { await api(apiPath`/auth/passkeys/${k.id}`, "DELETE"); await reloadKeys(); await reload(); })}>{t("Remove")}</button>
           </Row>))}</div>}
         </>}
         <Row as="div" label={t("Authenticator app")} hint={me.totp ? t("Set up") : t("Six-digit code from your phone.")}>
@@ -121,11 +121,11 @@ export function AccountPage() {
       <Section title={t("Signed-in devices")} about={t("Unknown device? End the session and change your password.")}>
         <div className="settings">{sessions?.map((s) => (
           <Row as="div" key={s.id} label={<>{device(s.user_agent)}{s.current && <span className="tag blue" style={{ marginLeft: 12 }}>{t("this device")}</span>}</>} hint={t("{method}, {ip}, last active {date}", { method: METHOD[s.method] ?? s.method, ip: s.ip, date: fDateTime(s.last_seen) })}>
-            {s.current ? <span /> : <button className="btn quiet" onClick={() => run(async () => { await api(`/auth/sessions/${s.id}`, "DELETE"); await reload(); })}>{t("End session")}</button>}
+            {s.current ? <span /> : <button className="btn quiet" onClick={() => run(async () => { await api(apiPath`/auth/sessions/${s.id}`, "DELETE"); await reload(); })}>{t("End session")}</button>}
           </Row>))}
           {pushes?.map((p) => (
             <Row as="div" key={`push-${p.id}`} label={<>{p.user_agent ? device(p.user_agent) : t("Push device")}{p.current && <span className="tag blue" style={{ marginLeft: 12 }}>{t("this device")}</span>}</>} hint={t("Receives alarms via {service}, added {date}", { service: p.service, date: fDateTime(p.created_at, { seconds: false }) })}>
-              <button className="btn quiet" onClick={() => run(async () => { await api(`/auth/push-devices/${p.id}`, "DELETE"); await reload(); })}>{t("Remove")}</button>
+              <button className="btn quiet" onClick={() => run(async () => { await api(apiPath`/auth/push-devices/${p.id}`, "DELETE"); await reload(); })}>{t("Remove")}</button>
             </Row>))}</div>
       </Section>
     </div>
@@ -170,7 +170,7 @@ function PushPanel({ tick, changed }: { tick: number; changed: () => Promise<voi
   return (
     <div className="settings">
       <Row label={t("Push on this device")} hint={!ok ? t("This browser does not support push. On iPhone, add the page to the home screen first.")
-        : why ? <span className="line warn">{why}{why === certText && <> <a href={`http://${location.host}/ophanim-root.crt`}>{t("Download certificate")}</a></>}</span>
+        : why ? <span className="line warn">{why}{why === certText && <> <a href={`${location.protocol}//${location.host}/ophanim-root.crt`}>{t("Download certificate")}</a><CertFingerprint /></>}</span>
         : undefined}>
         <input type="checkbox" className="switch" role="switch" checked={!!sub} disabled={busy || !ok || !!why} onChange={(e) => (e.target.checked ? enable() : disable())} />
       </Row>

@@ -204,6 +204,15 @@ docker compose exec app python -m ophanim.reset_admin <name>   # locked out? New
 `DATA_PATH`, copy the backup to `BACKUP_PATH` and restore it with `restore.sh`. Recordings move along if you take `MEDIA_PATH`
 with you.
 
+**Checked backups:** Every backup carries a `manifest.json` with checksums of its files, keyed with `secret.key`. `restore.sh`
+only restores a backup that matches it, so whoever can only write to the backup disk (a NAS, for example) cannot slip anything
+in. Links in a backup are always refused. Backups made by versions before this check have no manifest: restore them with
+`--force-unsigned` only if you trust the disk. The backup that `update.sh` makes right before updating from such a version is
+one of them.
+
+**Setup code:** `install.sh` shows it only when run at the terminal, never with `--update` (that output lands in the update log,
+which the app can read).
+
 **Updates:** Every run of `install.sh` fetches fresh base images, new system packages once a week (ffmpeg, OpenSSL) and the
 current Caddy. ffmpeg processes data from cameras you do not control. Keep it up to date.
 
@@ -212,6 +221,10 @@ current Caddy. ffmpeg processes data from cameras you do not control. Keep it up
 
 **Firewall:** Open are 80 and 443 (TCP) and 443 (UDP). With talk also 8555 (TCP and UDP) on the LAN address. Docker bypasses
 UFW rules. From the internet only via VPN.
+
+**IPv4 only:** Caddy listens on IPv4 only (`0.0.0.0:443` in `docker-compose.yml`). Over IPv6, Docker would hand every visitor
+to the app with the address of its gateway, and all of them would share one set of sign-in lockouts. Devices with IPv6 use
+IPv4 on their own; give the name an A record, no AAAA record.
 
 **Time:** Codes from the authenticator app only work if the server clock is right (`timedatectl set-ntp true`).
 
@@ -282,7 +295,12 @@ Two independent code reviews found vulnerabilities before release. All known one
   certificate from your company's certificate authority if there is one.
 - **ffmpeg and go2rtc** process camera data under the same user that can read `secret.key`. A serious vulnerability there
   would therefore also hit the keys. So: cameras in their own network, rebuild regularly.
-- **Base images** are referenced by name, not by checksum. Python packages have fixed versions, but no checksums.
+- **Supply chain:** Base images are referenced by name, not by checksum. Python packages have fixed versions, but no
+  checksums. To pin them: look up the digest of each image once (`docker buildx imagetools inspect python:3.12-slim-trixie`)
+  and write it after the name (`FROM python:3.12-slim-trixie@sha256:…`, likewise `node`, `debian` and `caddy` in
+  `docker-compose.yml`); create `backend/requirements.lock` with `pip-compile --generate-hashes` and install it with
+  `pip install --require-hashes -r requirements.lock`. Pinned images get no security updates by themselves: renew the
+  digests on every update.
 - **Web push** does not end when permissions on the device are revoked, but when the account is signed out, locked or reset.
 - **Not tested:** the Docker build, `install.sh`, `restore.sh`, the watchdog timer and Caddy on a real Linux server, a real
   Reolink camera, talk with audio. The code behind them is tested, the scripts only for syntax.

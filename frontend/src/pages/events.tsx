@@ -1,7 +1,7 @@
 import { Lock, LockOpen, Play, ScanFace, SquareDashedMousePointer, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, evColor, evTitle, fDate, fDateTime, fDuration, fromLocalInput, fShortDate, fTime, labelName, matchText, type Ev, type PeopleData, type Person } from "../api";
+import { api, apiPath, evColor, evTitle, fDate, fDateTime, fDuration, fromLocalInput, fShortDate, fTime, labelName, matchText, type Ev, type PeopleData, type Person } from "../api";
 import { useApp, useMessages } from "../app";
 import { t, plural, who } from "../i18n";
 import { Crop, Img } from "../media";
@@ -146,7 +146,7 @@ function AreaDialog({ cam, onClose, onDone }: { cam: number; onClose: () => void
   return (
     <Dialog wide title={t("Image area")} onClose={onClose}>
       <p className="muted">{t("Drag a box on the image.")}</p>
-      <div className="zone-edit"><Img path={`/cameras/${cam}/snapshot.jpg`} alt={t("Current camera image")} draggable={false} />
+      <div className="zone-edit"><Img path={apiPath`/cameras/${cam}/snapshot.jpg`} alt={t("Current camera image")} draggable={false} />
         <svg viewBox="0 0 1000 1000" preserveAspectRatio="none" onPointerDown={(e) => { const p = pos(e); setFrom(p); setA([...p, ...p]); e.currentTarget.setPointerCapture(e.pointerId); }}
           onPointerMove={(e) => { if (from) { const p = pos(e); setA([Math.min(from[0], p[0]), Math.min(from[1], p[1]), Math.max(from[0], p[0]), Math.max(from[1], p[1])]); } }} onPointerUp={() => setFrom(null)}>
           {a && <rect x={a[0] * 1000} y={a[1] * 1000} width={(a[2] - a[0]) * 1000} height={(a[3] - a[1]) * 1000} fill="var(--beryl)" fillOpacity={0.25} stroke="var(--beryl)" strokeWidth={4} vectorEffect="non-scaling-stroke" />}
@@ -165,7 +165,7 @@ function TeachDialog({ e, onClose }: { e: Ev; onClose: () => void }) {
   const [busy, run] = useBusy();
   const people = data?.people ?? [];
   const chosen = people.find((p) => p.id === (pid ?? people[0]?.id));
-  const save = (p: Person) => run(async () => { await api(`/people/${p.id}/samples/from-event/${e.id}`, "POST"); toast(t("Face added to {name}.", { name: p.name })); onClose(); });
+  const save = (p: Person) => run(async () => { await api(apiPath`/people/${p.id}/samples/from-event/${e.id}`, "POST"); toast(t("Face added to {name}.", { name: p.name })); onClose(); });
   return (
     <Dialog title={t("Teach face")} onClose={onClose}>
       {data && !people.length ? <Empty title={t("No known people yet")}><p>{t("Add the person with their consent first.")}</p><Link className="btn" to="/admin/people">{t("Go to Known people")}</Link></Empty> : <>
@@ -191,7 +191,7 @@ export function EventDialog({ e, onClose, onChange }: { e: Ev; onClose: () => vo
   if (teach) return <TeachDialog e={e} onClose={() => setTeach(false)} />;
   return (
     <Dialog wide title={`${evTitle(e)}, ${cam?.name ?? ""}`} onClose={onClose}>
-      {e.has_snapshot && <div className="still" style={css(evColor(e.label))}><Img path={`/events/${e.id}/snapshot.jpg`} alt={t("Event snapshot")} />{e.box && <div className="bbox" style={{ left: `${e.box[0] * 100}%`, top: `${e.box[1] * 100}%`, width: `${(e.box[2] - e.box[0]) * 100}%`, height: `${(e.box[3] - e.box[1]) * 100}%` }} />}</div>}
+      {e.has_snapshot && <div className="still" style={css(evColor(e.label))}><Img path={apiPath`/events/${e.id}/snapshot.jpg`} alt={t("Event snapshot")} />{e.box && <div className="bbox" style={{ left: `${e.box[0] * 100}%`, top: `${e.box[1] * 100}%`, width: `${(e.box[2] - e.box[0]) * 100}%`, height: `${(e.box[3] - e.box[1]) * 100}%` }} />}</div>}
       <dl className="kv">
         <dt>{t("Time")}</dt><dd className="num">{fDateTime(e.start)}{e.end ? `, ${fDuration(e.end - e.start)}` : `, ${t("still in progress")}`}</dd>
         {e.person && <><dt>{t("Recognised")}</dt><dd><span className="who"><i className="dot" style={css(evColor("person"))} />{matchText(e)}</span></dd></>}

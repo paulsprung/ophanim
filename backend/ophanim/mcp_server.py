@@ -345,7 +345,7 @@ async def camera_snapshot(camera_id: int) -> Image:
     data = await manager.snapshot(cam.id)
     if not data:
         raise ToolRefused("No image is available right now.")
-    return Image(data=await asyncio.to_thread(_shrink, data), format="jpeg")
+    return Image(data=await _shrunk(data), format="jpeg")
 
 
 @tool("images", "Event image")
@@ -357,6 +357,13 @@ def event_image(event_id: int) -> Image:
     if not path or not path.exists():
         raise ToolRefused("This event has no image.")
     return Image(data=path.read_bytes(), format="jpeg")
+
+
+async def _shrunk(data: bytes) -> bytes:
+    """Kamerabilder sind fremde Daten: entpackt im eigenen kleinen Thread-Vorrat, nicht im allgemeinen."""
+    from .services.media import decode_pool
+
+    return await asyncio.get_running_loop().run_in_executor(decode_pool, _shrink, data)
 
 
 def _shrink(data: bytes) -> bytes:

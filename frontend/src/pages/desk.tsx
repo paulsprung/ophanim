@@ -1,7 +1,7 @@
 import { ArrowLeft, Keyboard, BookmarkPlus, Camera as CamIcon, Check as CheckIcon, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, Maximize, MoreHorizontal, Mic, PanelLeft, PanelRight, Pause, Play, Plus, Scissors, Shield, ShieldOff, Trash2, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { api, DEMO, evColor, evTitle, fDate, fromLocalInput, fTime, labelName, store, toLocalInput, type Camera, type Ev, type Group, type Layout, type TimelineData } from "../api";
+import { api, apiPath, DEMO, evColor, evTitle, fDate, fromLocalInput, fTime, labelName, store, toLocalInput, type Camera, type Ev, type Group, type Layout, type TimelineData } from "../api";
 import { useApp, useMessages } from "../app";
 import { locale, t } from "../i18n";
 import { Download } from "../media";
@@ -249,7 +249,7 @@ function Tile({ cam, live, clock, quality, hd, sound, hot, single, fill, onOpen 
       <div className="tile-name"><i className={`lamp ${cam.status.online ? "ok" : "bad"}`} title={cam.status.online ? t("Connected") : t("No connection")} /><span className="ell">{cam.name}</span></div>
       {/* Je Art ein Etikett, erkannte Personen stehen mit Namen da. */}
       {live && !!hot.length && <div className="tile-events">{[...new Map(hot.map((e) => [e.person ? `p${e.person.id ?? "known"}` : e.label, e])).values()].map((e) => <span key={e.person ? `p${e.person.id ?? "known"}` : e.label} className={kindInk(e.label)} style={{ "--c": evColor(e.label) } as React.CSSProperties}>{evTitle(e)}</span>)}</div>}
-      <div className="tile-tools">{live && <Download className="glass" path={`/cameras/${cam.id}/snapshot.jpg`} name={`${cam.name}.jpg`} label={t("Save snapshot")}><CamIcon size={18} /></Download>}</div>
+      <div className="tile-tools">{live && <Download className="glass" path={apiPath`/cameras/${cam.id}/snapshot.jpg`} name={`${cam.name}.jpg`} label={t("Save snapshot")}><CamIcon size={18} /></Download>}</div>
       {live && single && cam.info.two_way_audio && can(cam.id, "talk") && <div className="tile-talk"><button className={`glass text ${talk ? "hot" : ""}`} onClick={toggleTalk}><Mic size={18} />{talk ? t("End talk") : t("Talk")}</button></div>}
     </div>
   );
@@ -259,7 +259,7 @@ const FILTERS = ["person", "vehicle", "animal"];
 function Feed({ cams, onPick, inTabs }: { cams: Camera[]; onPick: (e: Ev) => void; inTabs?: boolean }) {
   const ids = cams.filter((c) => c.permissions.includes("playback")).map((c) => c.id).join(",");
   const [kind, setKind] = useState("");
-  const { data, reload, set } = useLoad<Ev[]>(ids ? `/events?limit=40&cameras=${ids}${kind ? `&labels=${kind}` : ""}` : null);
+  const { data, reload, set } = useLoad<Ev[]>(ids ? `/events?${new URLSearchParams({ limit: "40", cameras: ids, ...(kind ? { labels: kind } : {}) })}` : null);
   useMessages((m) => {
     if (!m.type.startsWith("event_") || !data || !ids.split(",").includes(String(m.camera_id)) || (kind && m.event.label !== kind)) return;
     if (m.type === "event_start") set([m.event, ...data.filter((e) => e.id !== m.event.id)].slice(0, 60));

@@ -43,7 +43,7 @@ als_app() { setpriv --reuid=$APP_UID --regid=$APP_UID --clear-groups -- "$@"; }
 # must be signed with one of its keys. Format as for ssh-keygen -Y (allowed_signers), see README.
 SIGNERS=""
 for f in /etc/ophanim/allowed_signers "$DIR/deploy/allowed_signers"; do
-  [[ -f $f && ! -L $f && $(stat -c %u "$f") == 0 ]] && ! (( 8#$(stat -c %a "$f") & 8#022 )) && { SIGNERS=$f; break; }
+  [[ -e $f || -L $f ]] && { SIGNERS=$f; break; }
 done
 KEY=/root/.ssh/ophanim_deploy
 KNOWN=/root/.ssh/ophanim_known_hosts
@@ -96,8 +96,14 @@ write_ops() { # name, json. Via a new file, so the app never reads half of one.
 }
 
 git_here() { git -c safe.directory="$DIR" -C "$DIR" "$@"; }
-# true if the commit carries a valid SSH signature from SIGNERS
-signed() { git_here -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$SIGNERS" verify-commit "$1"; }
+# true if the commit carries a valid SSH signature from SIGNERS. A signers file others could change checks nothing: refused.
+signed() {
+  if ! [[ -f $SIGNERS && ! -L $SIGNERS && $(stat -c %u "$SIGNERS") == 0 ]] || (( 8#$(stat -c %a "$SIGNERS") & 8#022 )); then
+    echo "$SIGNERS must be a file of root that only root can change." >&2
+    return 1
+  fi
+  git_here -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$SIGNERS" verify-commit "$1"
+}
 head_commit() { git_here rev-parse --short HEAD 2>/dev/null || echo ""; }
 version_of() { sed -n 's/^__version__ = "\([0-9A-Za-z.+-]*\)".*/\1/p' | head -1; }
 version_here() { version_of <backend/ophanim/__init__.py; }

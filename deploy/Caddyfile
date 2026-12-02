@@ -57,24 +57,20 @@ https://{$REDIRECT_HOST} {
 		?Referrer-Policy no-referrer
 	}
 
-	# Dieselben Grenzen wie in der App (main.py), in MiB wie dort. Fotos und Pläne bis 12 MiB plus Formular.
-	@plans path /api/plans /api/people/*/samples
+	# Grenzen passend zur App (BodyLimit in main.py): Lagepläne und Fotos bekannter Personen bis 13 MB.
+	@plans path_regexp big ^/api/(plans|people/[0-9]+/samples)$
 	request_body @plans {
-		max_size 13MiB
+		max_size 13MB
 	}
-	# Bild aus der Frontkamera beim Einlernen am Handy: 4 MiB plus 64 KiB Formular
-	@frame path /api/enroll/*/frame
-	request_body @frame {
-		max_size 4160KiB
+	# Bild aus der Frontkamera beim Einlernen am Handy (App: 4 MB plus Formular)
+	@frames path_regexp frames ^/api/enroll/[^/]+/frame$
+	request_body @frames {
+		max_size 5MB
 	}
-	# Einwilligung mit Unterschrift
-	@consent path /api/enroll/*/consent
-	request_body @consent {
-		max_size 512KiB
-	}
-	@others not path /api/plans /api/people/*/samples /api/enroll/*/frame /api/enroll/*/consent
+	# Alles andere bis 1 MB. Die Einwilligung mit Unterschrift begrenzt die App selbst auf 512 kB.
+	@others not path_regexp ^/api/(plans|people/[0-9]+/samples|enroll/[^/]+/frame)$
 	request_body @others {
-		max_size 1MiB
+		max_size 1MB
 	}
 
 	@assets path /assets/*
