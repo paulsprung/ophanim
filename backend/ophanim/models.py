@@ -1,3 +1,5 @@
+import secrets
+
 from sqlalchemy import JSON, Boolean, Column, Float, ForeignKey, Index, Integer, LargeBinary, String, Table, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -33,6 +35,9 @@ class User(Base):
     last_login: Mapped[float | None] = mapped_column(Float, nullable=True)
     layouts: Mapped[list] = mapped_column(JSON, default=list)
     language: Mapped[str] = mapped_column(String(5), default="")  # leer heißt: Sprache des Servers
+    # Geht in den Gerätenachweis ein. Neu ausgewürfelt bei Passwortwechsel und Zurücksetzen: Dann gilt kein alter Browser
+    # mehr als bekannt. Ein Benutzer, der die Nummer eines gelöschten erbt, bekommt ohnehin einen eigenen.
+    device_salt: Mapped[str] = mapped_column(String(32), default=lambda: secrets.token_hex(8))
 
     passkeys: Mapped[list["Passkey"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
     grants: Mapped[list["Grant"]] = relationship(cascade="all, delete-orphan", lazy="selectin")
@@ -314,8 +319,11 @@ class FaceSample(Base):
     person_id: Mapped[int] = mapped_column(ForeignKey("people.id", ondelete="CASCADE"), index=True)
     embedding: Mapped[bytes] = mapped_column(LargeBinary)  # float32, normiert
     thumb: Mapped[bytes] = mapped_column(LargeBinary)  # JPEG, ausgerichtetes Gesicht 112 x 112
-    source: Mapped[str] = mapped_column(String(16), default="upload")  # upload | event
+    source: Mapped[str] = mapped_column(String(16), default="upload")  # upload | event | phone
     created_at: Mapped[float] = mapped_column(Float, default=now)
+    # Fotos vom Handy-Link zählen erst, wenn ein Administrator sie freigegeben hat. Wer den Link in die Hände bekommt,
+    # kann sonst bei einer Person ohne Fotos sein eigenes Gesicht unter ihrem Namen hinterlegen.
+    approved: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
 class AuditEntry(Base):

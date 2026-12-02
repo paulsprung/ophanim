@@ -6,6 +6,7 @@ der CPU, eine Grafikkarte braucht es nicht.
 
 Datenschutz ist eingebaut, nicht nachgerüstet:
 - Gespeichert werden nur Gesichter von Personen, deren Einwilligung ein Administrator bestätigt hat.
+- Fotos vom Handy-Link erkennen erst, wenn ein Administrator sie freigegeben hat.
 - Von allen anderen entsteht der Vektor nur im Arbeitsspeicher, wird mit den bekannten verglichen und sofort verworfen.
 - Erkannt wird nur, wenn die Funktion unter Bekannte Personen und zusätzlich an der Kamera eingeschaltet ist.
 """
@@ -108,9 +109,10 @@ class FaceEngine:
         self.reload()
 
     def reload(self) -> None:
-        """Liest die eingelernten Gesichter neu ein, nach jeder Änderung an Personen."""
+        """Liest die eingelernten Gesichter neu ein, nach jeder Änderung an Personen. Fotos vom Handy, die noch auf die
+        Freigabe durch einen Administrator warten, zählen nicht."""
         with session() as db:
-            rows = db.execute(select(FaceSample.person_id, FaceSample.embedding)).all()
+            rows = db.execute(select(FaceSample.person_id, FaceSample.embedding).where(FaceSample.approved.is_(True))).all()
         ids = np.array([r[0] for r in rows], np.int64)
         vecs = np.stack([np.frombuffer(r[1], np.float32) for r in rows]) if rows else np.zeros((0, 128), np.float32)
         with self._lock:
@@ -159,7 +161,9 @@ class FaceEngine:
             cy1, cy2 = max(0.0, y1 - bh * 0.2), min(1.0, y1 + bh * 0.7)
             crop = img[int(cy1 * h):int(cy2 * h), int(cx1 * w):int(cx2 * w)]
             if crop.size and min(crop.shape[:2]) >= MIN_FACE:
-                regions.append(crop)
+                # Auch der Ausschnitt wird verkleinert: Bei einem großen Rahmen ist er fast das ganze Standbild, und eine
+                # Kamera mit 40 Megapixeln ließe YuNet sonst pro Versuch Gigabytes belegen.
+                regions.append(self._shrink(crop))
         regions.append(self._shrink(img))
         best: Match | None = None
         with self._lock:

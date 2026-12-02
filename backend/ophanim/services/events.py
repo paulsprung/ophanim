@@ -205,8 +205,9 @@ class EventManager:
             p.last_seen, p.last_camera = now(), cam.name if cam else ""
             db.flush()
             data = event_dict(e)
-            name, cam_name = p.name, p.last_camera
-        audit.log("system", "", "face_recognized", cam_name, i18n._("{name}, event {id}, {score} % match", name=name, id=a.event_id,
+            pid, cam_name = p.id, p.last_camera
+        # Nur die Nummer der Person: Das Protokoll lesen auch Prüfer und die KI, und es überdauert den Widerruf.
+        audit.log("system", "", "face_recognized", cam_name, i18n._("person #{pid}, event {id}, {score} % match", pid=pid, id=a.event_id,
                                                                      score=round(found.score * 100)))
         return data
 

@@ -210,5 +210,6 @@ DE: dict[str, str] = {
     "Unknown person": "Unbekannte Person",
     "Known person": "Bekannte Person",
     "{name}, event {id}, {score} % match": "{name}, Ereignis {id}, {score} % Übereinstimmung",
+    "person #{pid}, event {id}, {score} % match": "Person #{pid}, Ereignis {id}, {score} % Übereinstimmung",
     "The camera sent a response that is too large.": "Die Kamera hat eine zu große Antwort geschickt.",
 }

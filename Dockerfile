@@ -27,8 +27,8 @@ RUN curl -fsSL -o /yolox_tiny.onnx https://github.com/Megvii-BaseDetection/YOLOX
     && echo "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7  /yolox_tiny.onnx" | sha256sum -c -
 # Gesichtserkennung: YuNet (MIT) findet Gesichter, SFace (Apache 2.0) vergleicht sie. Beide aus dem OpenCV Model Zoo.
 # Geladen wird nur mit Prüfsumme. Fehlt sie, bleibt die Gesichtserkennung aus und alles andere läuft wie gewohnt.
-ARG FACE_DETECTOR_SHA256=
-ARG FACE_RECOGNIZER_SHA256=
+ARG FACE_DETECTOR_SHA256=8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
+ARG FACE_RECOGNIZER_SHA256=0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79
 RUN set -eu; mkdir -p /models; zoo=https://github.com/opencv/opencv_zoo/raw/main/models; \
     get() { if [ -z "$2" ]; then echo "Keine Prüfsumme für $3, Gesichtserkennung bleibt aus." >&2; return 0; fi; \
             curl -fsSL -o "/models/$3" "$1"; echo "$2  /models/$3" | sha256sum -c -; }; \

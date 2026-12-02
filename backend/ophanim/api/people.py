@@ -54,12 +54,23 @@ def _person(c: Ctx, pid: int) -> Person:
     return p
 
 
+def ref(p: Person | int) -> str:
+    """So steht eine Person im Protokoll: nur mit ihrer Nummer, nie mit dem Namen. Das Protokoll lesen auch Prüfer und
+    KI-Schlüssel, und es bleibt nach dem Widerruf noch lange stehen. Administratoren zeigt die Oberfläche den Namen dazu.
+    Absichtlich nicht übersetzt, damit die Oberfläche die Nummer in jeder Sprache findet."""
+    return f"person #{p if isinstance(p, int) else p.id}"
+
+
+def _approved(p: Person) -> list[np.ndarray]:
+    return [np.frombuffer(s.embedding, np.float32) for s in p.samples if s.approved]
+
+
 def _dict(p: Person) -> dict:
     return {
         "id": p.id, "name": p.name, "consent_at": p.consent_at, "consent_by": p.consent_by, "consent_note": p.consent_note,
         "created_at": p.created_at, "last_seen": p.last_seen, "last_camera": p.last_camera, "self_consent_at": p.self_consent_at,
         "consent_pending": p.consent_pending, "signed": p.signature is not None,
-        "samples": [{"id": s.id, "source": s.source, "created_at": s.created_at} for s in p.samples],
+        "samples": [{"id": s.id, "source": s.source, "created_at": s.created_at, "approved": s.approved} for s in p.samples],
         "enroll": {"expires_at": p.enroll_expires, "poses": list(p.enroll_poses or [])} if p.enroll_hash and p.enroll_expires > now() else None,
     }
 
@@ -102,7 +113,7 @@ def create_person(body: PersonIn, c: Ctx = Depends(fresh_admin)):
         p = Person(name=_name(body.name), consent_by=c.user.username, consent_note=body.consent_note.strip())
     c.db.add(p)
     c.db.commit()
-    audit.by(c, "person_created", p.name, _("Consent pending, the person signs on their phone") if p.consent_pending
+    audit.by(c, "person_created", ref(p), _("Consent pending, the person signs on their phone") if p.consent_pending
              else _("Consent: {note}", note=p.consent_note or "-"))
     return _dict(p)
 
@@ -117,25 +128,29 @@ def update_person(pid: int, body: PersonUpdate, c: Ctx = Depends(fresh_admin)):
     p = _person(c, pid)
     p.name, p.consent_note = _name(body.name), body.consent_note.strip()
     c.db.commit()
-    audit.by(c, "person_updated", p.name)
+    audit.by(c, "person_updated", ref(p))
     return _dict(p)
 
 
 @router.delete("/{pid}")
 def delete_person(pid: int, c: Ctx = Depends(fresh_admin)):
-    """Widerruf der Einwilligung: Gesichter und alle Zuordnungen in Ereignissen verschwinden."""
+    """Widerruf der Einwilligung: Gesichter und alle Zuordnungen in Ereignissen verschwinden. Das Protokoll kannte den
+    Namen nie, dort bleibt nur die Nummer."""
     p = _person(c, pid)
-    name = p.name
     c.db.execute(update(Event).where(Event.person_id == pid).values(person_id=None, person_score=0))
     c.db.delete(p)
     c.db.commit()
     faces.reload()
-    audit.by(c, "person_deleted", name)
+    audit.by(c, "person_deleted", ref(pid))
     return {"ok": True}
 
 
 async def _store(c: Ctx, p: Person, img, source: str) -> dict:
-    """Rechnet im Hintergrund, schreibt dann im Anfrage-Thread: Die Datenbanksitzung bleibt in einem Thread."""
+    """Rechnet im Hintergrund, schreibt dann im Anfrage-Thread: Die Datenbanksitzung bleibt in einem Thread.
+
+    Hat die Person schon freigegebene Fotos, muss das neue Gesicht zu ihnen passen. Sonst landet das größte Gesicht eines
+    beliebigen Bildes unter ihrem Namen, etwa ein Passant aus einem Ereignis. Beim ersten Foto bleibt es Sache des
+    Administrators, das richtige zu wählen."""
     if p.consent_pending:
         raise HTTPException(409, _("This person has not signed the consent yet."))
     if len(p.samples) >= MAX_SAMPLES:
@@ -149,7 +164,10 @@ async def _store(c: Ctx, p: Person, img, source: str) -> dict:
         c.db.refresh(p)
         if len(p.samples) >= MAX_SAMPLES:
             raise HTTPException(400, _("A person can have at most {n} photos. Remove one first.", n=MAX_SAMPLES))
-        s = FaceSample(person_id=p.id, embedding=vec, thumb=thumb, source=source)
+        known = _approved(p)
+        if known and max(float(k @ np.frombuffer(vec, np.float32)) for k in known) < MATCH:
+            raise HTTPException(400, _("This face does not match the other photos of this person."))
+        s = FaceSample(person_id=p.id, embedding=vec, thumb=thumb, source=source, approved=True)
         c.db.add(s)
         c.db.commit()
         c.db.refresh(p)
@@ -167,7 +185,7 @@ async def add_photo(pid: int, file: UploadFile, c: Ctx = Depends(fresh_admin)):
     if img is None:
         raise HTTPException(400, _("The file is not a readable image. PNG and JPEG are allowed."))
     out = await _store(c, p, img, "upload")
-    audit.by(c, "face_added", p.name, _("Photo"))
+    audit.by(c, "face_added", ref(p), _("Photo"))
     return out
 
 
@@ -182,7 +200,7 @@ async def add_from_event(pid: int, eid: int, c: Ctx = Depends(fresh_admin)):
     if img is None:
         raise HTTPException(400, _("The event image cannot be read."))
     out = await _store(c, p, img, "event")
-    audit.by(c, "face_added", p.name, _("Event {id}", id=eid))
+    audit.by(c, "face_added", ref(p), _("Event {id}", id=eid))
     return out
 
 
@@ -200,11 +218,37 @@ def delete_sample(pid: int, sid: int, c: Ctx = Depends(fresh_admin)):
     s = c.db.get(FaceSample, sid)
     if not s or s.person_id != pid:
         raise HTTPException(404, _("This photo does not exist."))
+    pending = not s.approved
     c.db.delete(s)
     c.db.commit()
     c.db.refresh(p)
     faces.reload()
-    audit.by(c, "face_removed", p.name)
+    audit.by(c, "face_removed", ref(p), _("Not approved") if pending else "")
+    return _dict(p)
+
+
+class ApproveIn(BaseModel):
+    ids: list[int] | None = Field(None, max_length=MAX_SAMPLES * 2)  # leer: alle wartenden Fotos
+
+
+@router.post("/{pid}/samples/approve")
+def approve_samples(pid: int, body: ApproveIn, c: Ctx = Depends(fresh_admin)):
+    """Fotos vom Handy freigeben. Erst danach erkennt das System die Person damit. Ablehnen heißt löschen (DELETE)."""
+    p = _person(c, pid)
+    waiting = [s for s in p.samples if not s.approved]
+    if body.ids is not None:
+        want = set(body.ids)
+        if not want <= {s.id for s in waiting}:
+            raise HTTPException(404, _("This photo does not exist or is already approved."))
+        waiting = [s for s in waiting if s.id in want]
+    if not waiting:
+        raise HTTPException(400, _("No photos are waiting for approval."))
+    for s in waiting:
+        s.approved = True
+    c.db.commit()
+    c.db.refresh(p)
+    faces.reload()
+    audit.by(c, "faces_approved", ref(p), _("{n} photos from the phone", n=len(waiting)))
     return _dict(p)
 
 
@@ -224,7 +268,7 @@ def create_enroll_link(pid: int, c: Ctx = Depends(fresh_admin)):
     url = f"{settings.public_url}/enroll/{token}"
     buf = io.BytesIO()
     qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, box_size=12, border=2).save(buf)
-    audit.by(c, "enroll_link_created", p.name, _("Valid for {n} minutes", n=ENROLL_MINUTES))
+    audit.by(c, "enroll_link_created", ref(p), _("Valid for {n} minutes", n=ENROLL_MINUTES))
     return {"url": url, "qr": "data:image/svg+xml;base64," + base64.b64encode(buf.getvalue()).decode(), "expires_at": p.enroll_expires}
 
 
@@ -235,7 +279,7 @@ def revoke_enroll_link(pid: int, c: Ctx = Depends(fresh_admin)):
     p.enroll_hash, p.enroll_expires, p.enroll_anchor = "", 0, None
     c.db.commit()
     if active:
-        audit.by(c, "enroll_link_revoked", p.name)
+        audit.by(c, "enroll_link_revoked", ref(p))
     return _dict(p)
 
 
@@ -304,7 +348,7 @@ def enroll_consent(token: str, body: ConsentIn, request: Request, db: Session = 
     if p.consent_pending:
         p.consent_pending, p.consent_at, p.consent_note = False, p.self_consent_at, _("Signed on their own phone")
     db.commit()
-    audit.log(ENROLL_USER, client_ip(request), "face_consent", p.name, _("Signed on their own device"))
+    audit.log(ENROLL_USER, client_ip(request), "face_consent", ref(p), _("Signed on their own device"))
     return _enroll_state(p)
 
 
@@ -355,26 +399,27 @@ async def enroll_frame(token: str, file: UploadFile, request: Request, db: Sessi
             return _mismatch(db, p, state, request)
         if p.enroll_anchor is None:
             p.enroll_anchor = vec
-        db.add(FaceSample(person_id=p.id, embedding=vec, thumb=thumb, source="phone"))
+        # Wartet auf die Freigabe durch einen Administrator, erst dann erkennt das System die Person damit.
+        db.add(FaceSample(person_id=p.id, embedding=vec, thumb=thumb, source="phone", approved=False))
         p.enroll_poses = [*state["poses"], seen]
         done = set(p.enroll_poses) >= set(POSES)
         if done:
             p.enroll_hash, p.enroll_expires, p.enroll_anchor = "", 0, None
         db.commit()
-    faces.reload()
     if done:
-        audit.log(ENROLL_USER, client_ip(request), "face_added", p.name, _("Phone, {n} directions", n=len(POSES)))
+        audit.log(ENROLL_USER, client_ip(request), "face_added", ref(p),
+                  _("Phone, {n} directions, waiting for approval", n=len(POSES)))
     return {**_enroll_state(p), "accepted": True, "pose": seen, "hint": "", "done": done}
 
 
 def _same_face(p: Person, vec: bytes) -> bool:
     """Zeigt das Bild dasselbe Gesicht? Maßstab ist das erste Bild geradeaus dieses Links. Fürs erste Bild selbst sind es
-    die Fotos, die die Person schon hat (vom Administrator oder aus Ereignissen). So lernt ein Link genau ein Gesicht ein,
-    und wer den Link in die Hände bekommt, kann kein fremdes Gesicht unter diesem Namen hinterlegen."""
+    die freigegebenen Fotos, die die Person schon hat. So lernt ein Link genau ein Gesicht ein. Hat die Person noch keine,
+    schützt die Freigabe: Fotos vom Handy erkennen erst, wenn ein Administrator sie angesehen und freigegeben hat."""
     v = np.frombuffer(vec, np.float32)
     if p.enroll_anchor is not None:
         return float(np.frombuffer(p.enroll_anchor, np.float32) @ v) >= MATCH
-    known = [np.frombuffer(s.embedding, np.float32) for s in p.samples]
+    known = _approved(p)
     return not known or max(float(k @ v) for k in known) >= MATCH
 
 
@@ -386,7 +431,7 @@ def _mismatch(db: Session, p: Person, state: dict, request: Request) -> dict:
                 "hint": _("This is not the same face as before. Only the person named here may use this link.")}
     p.enroll_hash, p.enroll_expires, p.enroll_anchor = "", 0, None
     db.commit()
-    audit.log(ENROLL_USER, client_ip(request), "enroll_link_revoked", p.name,
+    audit.log(ENROLL_USER, client_ip(request), "enroll_link_revoked", ref(p),
               _("Closed automatically: {n} photos showed a different face", n=MAX_MISMATCHES))
     raise HTTPException(404, _("This link was closed because the photos showed a different face. Ask an administrator for a new one."))
 
@@ -400,5 +445,5 @@ def enroll_finish(token: str, request: Request, db: Session = Depends(get_db, sc
         raise HTTPException(400, _("Look straight ahead and turn your head to both sides first."))
     p.enroll_hash, p.enroll_expires, p.enroll_anchor = "", 0, None
     db.commit()
-    audit.log(ENROLL_USER, client_ip(request), "face_added", p.name, _("Phone, {n} directions", n=len(have)))
+    audit.log(ENROLL_USER, client_ip(request), "face_added", ref(p), _("Phone, {n} directions, waiting for approval", n=len(have)))
     return {"done": True}
