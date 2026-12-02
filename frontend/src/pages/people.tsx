@@ -1,7 +1,7 @@
-import { EyeOff, ImagePlus, Plus, Power, ShieldCheck, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { Check as Tick, Copy, EyeOff, ImagePlus, Plus, Power, ShieldCheck, Smartphone, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, fDateTime, fDay, upload, type PeopleData, type Person } from "../api";
+import { api, ApiError, fDateTime, fDay, upload, type EnrollLink, type PeopleData, type Person, type Pose } from "../api";
 import { useApp } from "../app";
 import { plural, t } from "../i18n";
 import { Img } from "../media";
@@ -10,7 +10,8 @@ import { ask, Check, Dialog, Empty, Field, Row, Section, toast, toastError, useB
 // Bekannte Personen für die Gesichtserkennung. Ohne Einwilligung gibt es keinen Eintrag, Gesichter Fremder speichert der Server nie.
 
 const MAX_BYTES = 12 * 1024 * 1024;
-const consentLine = (p: Person) => t("Consent {date} by {user}", { date: fDay(p.consent_at), user: p.consent_by });
+const LINK_SECONDS = 15 * 60;
+const consentLine = (p: Person) => t(p.self_consent_at ? "Consent {date} by {user}, confirmed by the person" : "Consent {date} by {user}", { date: fDay(p.consent_at), user: p.consent_by });
 const facePath = (p: Person, sid: number) => `/people/${p.id}/samples/${sid}.jpg`;
 
 export default function PeoplePage() {
@@ -83,7 +84,7 @@ export default function PeoplePage() {
       </Section>
 
       {adding && <AddDialog onClose={() => setAdding(false)} onDone={async (p) => { setAdding(false); await reload(); setOpenId(p.id); }} />}
-      {open && <PersonDialog key={open.id} p={open} onClose={() => setOpenId(null)} onChanged={reload} onDelete={async () => { if (await remove(open)) setOpenId(null); }} />}
+      {open && <PersonDialog key={open.id} p={open} phone={data.engine.available} onClose={() => setOpenId(null)} onChanged={reload} onDelete={async () => { if (await remove(open)) setOpenId(null); }} />}
     </div>
   );
 }
@@ -113,10 +114,19 @@ function AddDialog({ onClose, onDone }: { onClose: () => void; onDone: (p: Perso
   );
 }
 
-function PersonDialog({ p, onClose, onChanged, onDelete }: { p: Person; onClose: () => void; onChanged: () => Promise<void>; onDelete: () => void }) {
+function PersonDialog({ p, phone, onClose, onChanged, onDelete }: { p: Person; phone: boolean; onClose: () => void; onChanged: () => Promise<void>; onDelete: () => void }) {
   const [f, set] = useState({ name: p.name, consent_note: p.consent_note });
   const [busy, run] = useBusy();
   const [up, setUp] = useState<[number, number] | null>(null);
+  // Ein offener Link zeigt sich beim Öffnen des Dialogs gleich mit seinem Fortschritt.
+  const [link, setLink] = useState<EnrollLink | null>(null);
+  const [linkOpen, setLinkOpen] = useState(!!p.enroll);
+  const [since, setSince] = useState(() => (p.enroll ? p.enroll.expires_at - LINK_SECONDS : Infinity));
+  const newLink = () => run(async () => {
+    const l = await api<EnrollLink>(`/people/${p.id}/enroll-link`, "POST");
+    await onChanged();
+    setLink(l); setSince(l.expires_at - LINK_SECONDS); setLinkOpen(true);
+  });
   const file = useRef<HTMLInputElement>(null);
   const dirty = f.name.trim() !== p.name || f.consent_note.trim() !== p.consent_note;
 
@@ -149,12 +159,18 @@ function PersonDialog({ p, onClose, onChanged, onDelete }: { p: Person; onClose:
           <Row label={t("How is the consent on record?")} hint={consentLine(p)}><input id="person-edit-consent" className="input" maxLength={300} placeholder={t("e.g. signed form, privacy folder")} value={f.consent_note} onChange={(e) => set({ ...f, consent_note: e.target.value })} /></Row>
         </div>
 
-        <h3 className="dlg-group">{t("Photos")}{!!p.samples.length && <span className="muted num"> {p.samples.length}</span>}</h3>
+        <div className="dlg-group photos-head">
+          <h3>{t("Photos")}{!!p.samples.length && <span className="muted num"> {p.samples.length}</span>}</h3>
+          {phone && !linkOpen && <button type="button" className="btn" disabled={busy} onClick={newLink}><Smartphone size={18} aria-hidden />{t("Teach with phone")}</button>}
+        </div>
+        {linkOpen && <PhoneLink p={p} link={link} since={since} busy={busy} onNew={newLink} onChanged={onChanged}
+          onClose={() => { setLinkOpen(false); setLink(null); }}
+          onRevoke={() => run(async () => { await api(`/people/${p.id}/enroll-link`, "DELETE"); await onChanged(); setLinkOpen(false); setLink(null); toast(t("Link revoked.")); })} />}
         <div className="face-grid">
           {p.samples.map((s, i) => (
-            <figure key={s.id} className="face">
+            <figure key={s.id} className={`face ${s.source === "phone" && s.created_at >= since ? "fresh" : ""}`}>
               <Img path={facePath(p, s.id)} alt={t("Face photo {n}", { n: i + 1 })} />
-              {s.source === "event" && <span className="src">{t("From event")}</span>}
+              {s.source !== "upload" && <span className="src">{s.source === "phone" ? t("Phone") : t("From event")}</span>}
               <button type="button" className="face-x" disabled={busy} aria-label={t("Remove photo {n}", { n: i + 1 })} title={t("Remove photo")} onClick={() => drop(s.id)}><X size={14} /></button>
             </figure>
           ))}
@@ -176,5 +192,76 @@ function PersonDialog({ p, onClose, onChanged, onDelete }: { p: Person; onClose:
         </div>
       </form>
     </Dialog>
+  );
+}
+
+const DIRS: [Pose, string][] = [["center", t("Straight")], ["left", t("Left")], ["right", t("Right")], ["up", t("Up")], ["down", t("Down")]];
+const mmss = (s: number) => `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+
+/** Einmal-Link fürs Handy der Person: QR-Code, Restzeit und welche Blickrichtungen schon da sind. Fragt alle 2 s nach. */
+function PhoneLink({ p, link, since, busy, onNew, onChanged, onClose, onRevoke }: {
+  p: Person; link: EnrollLink | null; since: number; busy: boolean; onNew: () => void; onChanged: () => Promise<void>; onClose: () => void; onRevoke: () => void;
+}) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  const url = useRef<HTMLInputElement>(null);
+  const expires = p.enroll?.expires_at ?? link?.expires_at ?? since + LINK_SECONDS;
+  const left = Math.max(0, Math.ceil(expires - now));
+  const added = p.samples.filter((s) => s.source === "phone" && s.created_at >= since).length;
+  const state = p.enroll && left > 0 ? "open" : added && left > 0 ? "done" : "closed";
+  // Hat inzwischen jemand anderes einen neuen Link erzeugt, gilt der eigene QR-Code nicht mehr.
+  const qr = link && (!p.enroll || p.enroll.expires_at === link.expires_at) ? link : null;
+  const consented = !!p.self_consent_at && p.self_consent_at >= since;
+  const poses = p.enroll?.poses ?? [];
+
+  useEffect(() => {
+    if (state !== "open") return;
+    const clock = setInterval(() => setNow(Date.now() / 1000), 1000);
+    const poll = setInterval(() => { if (document.visibilityState === "visible") onChanged(); }, 2000);
+    return () => { clearInterval(clock); clearInterval(poll); };
+  }, [state, onChanged]);
+
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(qr!.url); } catch { url.current?.select(); document.execCommand("copy"); }
+    toast(t("Link copied."));
+  };
+  const status = state === "open" ? (consented ? t("Consent confirmed") : t("Waiting for the phone")) : state === "done" ? t("Finished") : left > 0 ? t("Link no longer valid") : t("Link expired");
+
+  return (
+    <section className={`phone-link ${state}`} aria-label={t("Phone link")}>
+      <header>
+        <h4>{t("Phone link")}</h4>
+        {state === "open" ? <span className="num" role="timer">{t("Valid for {time}", { time: mmss(left) })}</span> : <span className={`tag ${state === "done" ? "green" : "yellow"}`}>{status}</span>}
+      </header>
+      {state === "open" ? (
+        <div className="phone-link-body">
+          <div className="qr-box">
+            {qr ? <img src={qr.qr} alt={t("QR code of the phone link")} />
+              : <><p>{t("The code is only shown when the link is created.")}</p><button type="button" className="btn" disabled={busy} onClick={onNew}>{t("New link")}</button></>}
+          </div>
+          <div className="phone-info">
+            <p className="muted small">{t("Open on the person's phone. They confirm consent themselves.")}</p>
+            {qr && (
+              <div className="copy-row">
+                <input ref={url} className="input" readOnly value={qr.url} aria-label={t("Link")} onFocus={(e) => e.target.select()} />
+                <button type="button" className="btn icon" onClick={copy} aria-label={t("Copy link")} title={t("Copy link")}><Copy size={17} /></button>
+              </div>
+            )}
+            <span className="state"><i className={`lamp ${consented ? "ok" : ""}`} aria-hidden />{status}</span>
+            <ul className="dirs" aria-label={t("Directions")}>
+              {DIRS.map(([k, l]) => <li key={k} className={poses.includes(k) ? "on" : ""} aria-label={`${l}: ${poses.includes(k) ? t("captured") : t("missing")}`}><i aria-hidden />{l}</li>)}
+            </ul>
+            <div className="row phone-acts"><button type="button" className="btn quiet" disabled={busy} onClick={onRevoke}>{t("Revoke link")}</button></div>
+          </div>
+        </div>
+      ) : (
+        // Abgeschlossen oder abgelaufen: eine Zeile mit dem Ergebnis, kein leerer Platz für den Code.
+        <div className="phone-link-end">
+          {state === "done" && <Tick size={20} aria-hidden />}
+          <span className="grow">{added ? plural(added, "{n} photo from the phone added.", "{n} photos from the phone added.") : t("No photos came from the phone.")}</span>
+          <button type="button" className="btn quiet" onClick={onClose}>{t("Close")}</button>
+          <button type="button" className="btn" disabled={busy} onClick={onNew}>{t("New link")}</button>
+        </div>
+      )}
+    </section>
   );
 }

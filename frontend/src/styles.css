@@ -986,3 +986,77 @@ table.list.people td { padding-top: 9px; padding-bottom: 9px; }
 /* Suche, Filter "Wer": Zeichen an Stelle des Farbpunkts. */
 .pickrow .pick-icon { color: var(--ev-person); flex: none; margin: 0 -3px; }
 .pick-note { padding: 4px 10px; }
+
+/* ---- Einlernen mit dem Handy ---- */
+/* Verwaltung: Kopf der Fotos mit dem Knopf rechts, darunter der Kasten mit QR-Code wie ein Konsolenkasten. */
+.dlg-group.photos-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 12px; }
+.face .src { white-space: nowrap; }
+.face.fresh { animation: rise 0.32s var(--ease) both; }
+.phone-link { border: 1px solid var(--line); border-radius: var(--r2); background: var(--panel); }
+.phone-link > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px; border-bottom: 1px solid var(--line); background: var(--raise); border-radius: var(--r2) var(--r2) 0 0; }
+.phone-link h4 { margin: 0; font-size: 14px; font-weight: 650; }
+.phone-link > header .num { font-size: 14px; font-weight: 650; color: var(--ink-2); }
+.phone-link-body { display: grid; grid-template-columns: 212px minmax(0, 1fr); gap: 20px; padding: 14px; align-items: start; }
+/* Der Code steht in beiden Themen auf Weiß, mit ruhigem Rand, damit jede Handykamera ihn liest. */
+.qr-box { width: 212px; height: 212px; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 16px; border-radius: var(--r2); background: var(--raise); color: var(--ink-2); text-align: center; font-size: 14px; }
+.phone-link.open .qr-box:has(img) { background: #fff; padding: 10px; box-shadow: inset 0 0 0 1px var(--line); }
+.qr-box img { width: 192px; height: 192px; image-rendering: pixelated; }
+.phone-link-end { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px; }
+.phone-link-end > svg { color: var(--beryl); flex: none; }
+.phone-info { display: grid; gap: 12px; align-content: start; min-width: 0; }
+.copy-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+.copy-row .input { font: 13px/1.3 var(--mono); color: var(--ink); min-height: 36px; }
+.dirs { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.dirs li { display: grid; gap: 6px; font-size: 13px; color: var(--ink-3); }
+.dirs i { height: 4px; border-radius: 2px; background: var(--line); transition: background-color 0.28s; }
+.dirs li.on { color: var(--ink); }
+.dirs li.on i { background: var(--beryl); }
+.phone-acts { margin-top: 2px; }
+.phone-acts .btn.quiet { margin-left: -14px; color: var(--ink-2); }
+.phone-acts .btn.quiet:hover { color: var(--ink); }
+@media (max-width: 600px) { .phone-link-body { grid-template-columns: minmax(0, 1fr); } .qr-box { margin: 0 auto; } }
+
+/* Handy-Seite: eine Spalte, mittig, die ganze Höhe. Der Ring um das Gesicht ist das einzige laute Element. */
+.enroll { height: 100%; overflow-y: auto; background: var(--bg); display: grid; grid-template-rows: auto 1fr auto; }
+.enroll-head, .enroll-main, .enroll-foot { width: 100%; max-width: 440px; margin-inline: auto; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)); }
+.enroll-head { display: flex; align-items: center; gap: 10px; padding-top: max(16px, env(safe-area-inset-top, 0px)); padding-bottom: 8px; font-weight: 650; color: var(--ink-2); min-width: 0; }
+.enroll-head span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.enroll-head .mark { color: var(--beryl); flex: none; }
+.enroll-main { display: grid; align-content: center; padding-top: 20px; padding-bottom: 20px; }
+.enroll-foot { padding-top: 10px; padding-bottom: max(16px, env(safe-area-inset-bottom, 0px)); color: var(--ink-3); font-size: 13px; overflow-wrap: anywhere; }
+.enroll-copy { display: grid; gap: 20px; animation: rise 0.32s var(--ease) both; }
+.enroll-copy h1, .enroll-say h1 { font-size: 26px; }
+.enroll-title { display: grid; gap: 8px; }
+.enroll-title p { color: var(--ink-2); font-size: 17px; line-height: 1.45; }
+.enroll-facts { display: grid; margin: 0; border-top: 1px solid var(--line); }
+.enroll-facts > div { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: 4px 14px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 1.4; }
+.enroll-facts dt { color: var(--ink-2); font-weight: 600; }
+.enroll-facts dd { margin: 0; }
+@media (max-width: 359px) { .enroll-facts > div { grid-template-columns: minmax(0, 1fr); } }
+.enroll .consent-box .check { padding: 6px 0; }
+.enroll .btn.wide { min-height: 50px; font-size: 17px; }
+.enroll-capture { display: grid; gap: 22px; justify-items: center; text-align: center; }
+.enroll-say { display: grid; gap: 8px; max-width: 34ch; }
+.enroll-say h1 { font-size: 22px; line-height: 1.25; }
+.enroll-say p { color: var(--ink-2); min-height: 1.45em; }
+.enroll-actions { width: 100%; display: grid; gap: 12px; justify-items: stretch; text-align: left; }
+.enroll-actions .link { justify-self: center; }
+
+.face-ring { position: relative; width: min(78vw, 320px, 46dvh); aspect-ratio: 1; }
+.enroll-capture.fallback { gap: 18px; }
+.enroll-capture.fallback .face-ring { width: min(62vw, 250px, 34dvh); }
+.enroll-capture.fallback .note { font-size: 15px; }
+.face-ring > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.face-ring-in { position: absolute; inset: 15%; border-radius: 50%; overflow: hidden; background: var(--raise); display: grid; place-items: center; color: var(--ink-3); }
+.face-ring-in video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); opacity: 0; transition: opacity 0.4s; background: var(--well); }
+.face-ring-in video.on { opacity: 1; }
+.face-ring.done .face-ring-in { color: var(--beryl); background: color-mix(in srgb, var(--beryl) 10%, var(--raise)); }
+.face-ring .mid-track { fill: none; stroke: var(--line); stroke-width: 2; }
+.face-ring .mid { fill: none; stroke: var(--beryl); stroke-width: 3.5; stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 0.7s var(--ease); }
+.face-ring .mid.on { stroke-dashoffset: 0; }
+.face-ring .mid.next { stroke: var(--ink-2); stroke-dashoffset: 0; animation: ring-call 1.6s ease-in-out infinite; }
+.face-ring .tick { stroke: color-mix(in srgb, var(--ink-3) 45%, transparent); stroke-width: 3.4; stroke-linecap: round; transform-box: fill-box; transform-origin: 50% 100%; scale: 1 0.55; transition: stroke 0.22s, scale 0.42s var(--ease); transition-delay: calc(var(--d) * 22ms); }
+.face-ring .tick.next { stroke: var(--ink); scale: 1 0.7; animation: ring-call 1.6s ease-in-out infinite; animation-delay: calc(var(--d) * 40ms); }
+.face-ring .tick.on { stroke: var(--beryl); scale: 1 1; }
+@keyframes ring-call { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .face-ring .tick { transition-delay: 0s; } .face-ring .tick.next, .face-ring .mid.next { opacity: 1; } }

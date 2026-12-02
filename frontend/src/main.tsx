@@ -13,6 +13,8 @@ if (!DEMO && "serviceWorker" in navigator) navigator.serviceWorker.register("/sw
 const DEMO_PAGES: Record<string, string> = {
   live: "/live", search: "/search", exports: "/exports", account: "/account", cameras: "/admin/cameras", plans: "/admin/plans", alarms: "/admin/alarms",
   users: "/admin/users", ai: "/admin/ai", audit: "/admin/audit", system: "/admin/system", people: "/admin/people",
+  // Handy-Seite zum Einlernen eines Gesichts, gültig und abgelaufen
+  enroll: "/enroll/demo", "enroll-expired": "/enroll/expired",
   // Ältere Sprungmarken
   suche: "/search", exporte: "/exports", konto: "/account", kameras: "/admin/cameras", plaene: "/admin/plans", alarme: "/admin/alarms",
   benutzer: "/admin/users", ki: "/admin/ai", protokoll: "/admin/audit",

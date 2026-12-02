@@ -42,8 +42,17 @@ export interface Ev {
 /** Bekannte Person für die Gesichtserkennung. Nur Administratoren sehen sie. */
 export interface Person {
   id: number; name: string; consent_at: number; consent_by: string; consent_note: string; created_at: number;
-  last_seen: number | null; last_camera: string; samples: { id: number; source: "upload" | "event"; created_at: number }[];
+  last_seen: number | null; last_camera: string; samples: { id: number; source: "upload" | "event" | "phone"; created_at: number }[];
+  /** Die Person hat auf ihrem eigenen Handy selbst eingewilligt. */
+  self_consent_at: number | null;
+  /** Offener Link zum Einlernen mit dem Handy und die Blickrichtungen, die schon erfasst sind. */
+  enroll: { expires_at: number; poses: Pose[] } | null;
 }
+export type Pose = "center" | "left" | "right" | "up" | "down";
+/** Zustand eines Handy-Links, wie ihn die öffentliche Seite /enroll/:token sieht. */
+export interface EnrollState { name: string; org: string; consented: boolean; poses: Pose[]; needed: Pose[]; expires_at: number }
+export interface EnrollFrame extends EnrollState { accepted: boolean; pose: Pose | null; hint: string; done?: boolean }
+export interface EnrollLink { url: string; qr: string; expires_at: number }
 export interface FaceEngine { available: boolean; error: string; samples: number; people: number; compare_ms: number | null }
 export interface PeopleData { enabled: boolean; engine: FaceEngine; cameras: { id: number; name: string }[]; people: Person[] }
 export interface Group { id: number; name: string; description: string; camera_ids: number[] }

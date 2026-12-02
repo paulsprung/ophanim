@@ -22,6 +22,7 @@ const AiPage = lazy(() => import("./pages/ai"));
 const PeoplePage = lazy(() => import("./pages/people"));
 const AuditPage = lazy(() => import("./pages/audit"));
 const SystemPage = lazy(() => import("./pages/system"));
+const EnrollPage = lazy(() => import("./pages/enroll"));
 
 type Msg = { type: string; [k: string]: any };
 interface Ctx {
@@ -61,13 +62,17 @@ export function App() {
   const moved = movedPath(loc.pathname);
   if (moved) return <Navigate to={moved + loc.search + loc.hash} replace />;
   const invite = loc.pathname.match(/^\/invite\/([\w-]+)$/);
+  // Einlernen mit dem Handy: öffentlich, vor der Anmeldung und ohne den Hinweis für Handys.
+  const enroll = loc.pathname.match(/^\/enroll\/([\w-]+)$/);
   let body;
-  if (invite) body = <InvitePage token={invite[1]} onDone={loadMe} />;
+  if (enroll) body = <Suspense fallback={null}><EnrollPage token={enroll[1]} /></Suspense>;
+  else if (invite) body = <InvitePage token={invite[1]} onDone={loadMe} />;
   else if (me === undefined) body = null;
   else if (me === null) body = <Gate key={gateKey} onDone={loadMe} />;
   else if (me.enroll_2fa) body = <Enroll me={me} reload={loadMe} />;
   else body = <Shell key={me.id} me={me} reloadMe={loadMe} />;
-  return <><div className={DEMO ? "demo-wrap" : "wrap"}>{DEMO && <DemoBar me={me ?? null} reload={loadMe} />}<div className="wrap-in">{body}</div></div>{reauth && me && <ReauthDialog me={me} done={reauth} />}<AskHost /><Toasts /></>;
+  const bar = DEMO && !enroll;
+  return <><div className={bar ? "demo-wrap" : "wrap"}>{bar && <DemoBar me={me ?? null} reload={loadMe} />}<div className="wrap-in">{body}</div></div>{reauth && me && <ReauthDialog me={me} done={reauth} />}<AskHost /><Toasts /></>;
 }
 
 const OLD_TOP: Record<string, string> = { suche: "search", exporte: "exports", konto: "account", verwaltung: "admin", einladung: "invite" };
