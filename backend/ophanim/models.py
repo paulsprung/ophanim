@@ -284,6 +284,9 @@ class Person(Base):
     enroll_expires: Mapped[float] = mapped_column(Float, default=0)
     enroll_poses: Mapped[list] = mapped_column(JSON, default=list)
     self_consent_at: Mapped[float | None] = mapped_column(Float, nullable=True)  # Einwilligung von der Person selbst bestätigt
+    # Einwilligung per Handy: Die Person unterschreibt selbst. Bis dahin gibt es weder Fotos noch Erkennung.
+    consent_pending: Mapped[bool] = mapped_column(Boolean, default=False)
+    signature: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)  # PNG, mit dem Finger auf dem Handy
 
     samples: Mapped[list["FaceSample"]] = relationship(cascade="all, delete-orphan", lazy="selectin", order_by="FaceSample.id")
 

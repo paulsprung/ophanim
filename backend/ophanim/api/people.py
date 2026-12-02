@@ -47,6 +47,7 @@ def _dict(p: Person) -> dict:
     return {
         "id": p.id, "name": p.name, "consent_at": p.consent_at, "consent_by": p.consent_by, "consent_note": p.consent_note,
         "created_at": p.created_at, "last_seen": p.last_seen, "last_camera": p.last_camera, "self_consent_at": p.self_consent_at,
+        "consent_pending": p.consent_pending, "signed": p.signature is not None,
         "samples": [{"id": s.id, "source": s.source, "created_at": s.created_at} for s in p.samples],
         "enroll": {"expires_at": p.enroll_expires, "poses": list(p.enroll_poses or [])} if p.enroll_hash and p.enroll_expires > now() else None,
     }
@@ -74,17 +75,24 @@ class PersonIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     consent: bool = False
     consent_note: str = Field("", max_length=300)
+    # Statt der Bestätigung durch den Administrator unterschreibt die Person selbst auf ihrem Handy.
+    sign_on_phone: bool = False
 
 
 @router.post("")
 def create_person(body: PersonIn, c: Ctx = Depends(fresh_admin)):
-    # Ohne Einwilligung kein Eintrag: Das Gesetz verlangt sie für biometrische Daten (Art. 9 DSGVO).
-    if not body.consent:
+    # Ohne Einwilligung keine Gesichtsdaten: Das Gesetz verlangt sie für biometrische Daten (Art. 9 DSGVO).
+    # Entweder bestätigt der Administrator, dass sie vorliegt, oder die Person unterschreibt selbst über den Handy-Link.
+    if not body.consent and not body.sign_on_phone:
         raise HTTPException(400, _("Confirm that this person has explicitly consented."))
-    p = Person(name=_name(body.name), consent_by=c.user.username, consent_note=body.consent_note.strip())
+    if body.sign_on_phone:
+        p = Person(name=_name(body.name), consent_pending=True, consent_by="", consent_note="")
+    else:
+        p = Person(name=_name(body.name), consent_by=c.user.username, consent_note=body.consent_note.strip())
     c.db.add(p)
     c.db.commit()
-    audit.by(c, "person_created", p.name, _("Consent: {note}", note=p.consent_note or "-"))
+    audit.by(c, "person_created", p.name, _("Consent pending, the person signs on their phone") if p.consent_pending
+             else _("Consent: {note}", note=p.consent_note or "-"))
     return _dict(p)
 
 
@@ -117,6 +125,8 @@ def delete_person(pid: int, c: Ctx = Depends(fresh_admin)):
 
 async def _store(c: Ctx, p: Person, img, source: str) -> dict:
     """Rechnet im Hintergrund, schreibt dann im Anfrage-Thread: Die Datenbanksitzung bleibt in einem Thread."""
+    if p.consent_pending:
+        raise HTTPException(409, _("This person has not signed the consent yet."))
     if len(p.samples) >= MAX_SAMPLES:
         raise HTTPException(400, _("A person can have at most {n} photos. Remove one first.", n=MAX_SAMPLES))
     try:
@@ -231,18 +241,50 @@ def enroll_info(token: str, request: Request, db: Session = Depends(get_db, scop
 
 class ConsentIn(BaseModel):
     consent: bool
+    signature: str = Field("", max_length=400_000)  # data:image/png;base64,…, mit dem Finger gezeichnet
+
+
+def _signature(data_url: str) -> bytes:
+    """Prüft die Unterschrift: ein echtes PNG mit genug Strich. Gespeichert wird es neu kodiert, nie die Datei des Handys."""
+    import cv2
+
+    prefix = "data:image/png;base64,"
+    try:
+        raw = base64.b64decode(data_url[len(prefix):], validate=True) if data_url.startswith(prefix) else b""
+    except ValueError:
+        raw = b""
+    img = decode_image(raw, ("png",)) if raw else None
+    if img is None:
+        raise HTTPException(400, _("Sign in the field with your finger."))
+    ink = int((cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) < 128).sum())
+    if ink < 120:
+        raise HTTPException(400, _("The signature is too short. Sign in the field with your finger."))
+    if img.shape[1] > 900:
+        img = cv2.resize(img, (900, int(img.shape[0] * 900 / img.shape[1])), interpolation=cv2.INTER_AREA)
+    return cv2.imencode(".png", img)[1].tobytes()
 
 
 @enroll_router.post("/{token}/consent")
 def enroll_consent(token: str, body: ConsentIn, request: Request, db: Session = Depends(get_db, scope="function")):
-    """Die Person bestätigt selbst, auf ihrem eigenen Gerät. Das steht neben der Bestätigung des Administrators."""
+    """Die Person willigt selbst ein, auf ihrem eigenen Gerät, mit Unterschrift. Das ist der Nachweis der Einwilligung."""
     p = _enrolling(db, token, request)
     if not body.consent:
         raise HTTPException(400, _("Without your consent nothing is stored."))
+    p.signature = _signature(body.signature)
     p.self_consent_at = now()
+    if p.consent_pending:
+        p.consent_pending, p.consent_at, p.consent_note = False, p.self_consent_at, _("Signed on their own phone")
     db.commit()
-    audit.log(p.name, client_ip(request), "face_consent", p.name, _("Confirmed on their own device"))
+    audit.log(p.name, client_ip(request), "face_consent", p.name, _("Signed on their own device"))
     return _enroll_state(p)
+
+
+@router.get("/{pid}/signature.png")
+def signature_image(pid: int, c: Ctx = Depends(admin)):
+    p = _person(c, pid)
+    if not p.signature:
+        raise HTTPException(404, _("This person has not signed on a phone."))
+    return Response(p.signature, media_type="image/png", headers={"Cache-Control": "private, no-store"})
 
 
 @enroll_router.post("/{token}/frame")

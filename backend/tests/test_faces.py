@@ -349,6 +349,16 @@ def test_head_pose_from_five_points():
     assert faces_mod.pose(turned(dx=7)) is None
 
 
+def sig(ink: bool = True) -> str:
+    """Eine Unterschrift wie vom Handy: dunkler Strich auf weißem Grund, als PNG-Data-URL."""
+    import base64
+
+    img = np.full((150, 400, 3), 255, np.uint8)
+    if ink:
+        cv2.polylines(img, [np.array([[20, 100], [80, 40], [140, 110], [220, 50], [300, 120], [380, 60]], np.int32)], False, (20, 20, 20), 4)
+    return "data:image/png;base64," + base64.b64encode(cv2.imencode(".png", img)[1].tobytes()).decode()
+
+
 def jpeg(value: int) -> bytes:
     return cv2.imencode(".jpg", face(value, 300))[1].tobytes()
 
@@ -365,7 +375,7 @@ def test_phone_enrollment_flow(boss, monkeypatch):  # noqa: F811
     assert info["name"] == "Paul" and info["consented"] is False and info["needed"] == ["center", "left", "right", "up", "down"]
     assert phone.post(f"/api/enroll/{token}/frame", files={"file": ("f.jpg", jpeg(50), "image/jpeg")}).status_code == 403
     assert phone.post(f"/api/enroll/{token}/consent", json={"consent": False}).status_code == 400
-    assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True}).json()["consented"] is True
+    assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True, "signature": sig()}).json()["consented"] is True
     sequence = iter(["center", "center", "left", "right", "up", "down"])
     monkeypatch.setattr(people_api, "pose", lambda _face: next(sequence))
     results = [phone.post(f"/api/enroll/{token}/frame", files={"file": ("f.jpg", jpeg(50), "image/jpeg")}).json() for _ in range(6)]
@@ -384,7 +394,7 @@ def test_phone_enrollment_can_finish_after_three_directions(boss, monkeypatch): 
     pid = person(boss)
     token = boss.post(f"/api/people/{pid}/enroll-link").json()["url"].rsplit("/", 1)[1]
     phone = client()
-    phone.post(f"/api/enroll/{token}/consent", json={"consent": True})
+    phone.post(f"/api/enroll/{token}/consent", json={"consent": True, "signature": sig()})
     sequence = iter(["center", "left", "right"])
     monkeypatch.setattr(people_api, "pose", lambda _face: next(sequence))
     phone.post(f"/api/enroll/{token}/frame", files={"file": ("f.jpg", jpeg(50), "image/jpeg")})
@@ -409,3 +419,38 @@ def test_enrollment_links_expire_and_are_replaced(boss):  # noqa: F811
 def test_page_may_use_the_camera_only_itself(boss):  # noqa: F811
     policy = boss.get("/api/health").headers["permissions-policy"]
     assert "camera=(self)" in policy and "geolocation=()" in policy
+
+
+def test_person_signs_consent_on_the_phone(boss, monkeypatch):  # noqa: F811
+    """Ohne Bestätigung durch den Administrator: Die Person unterschreibt selbst, vorher gibt es keine Fotos."""
+    from ophanim.api import people as people_api
+
+    r = boss.post("/api/people", json={"name": "Mara", "sign_on_phone": True})
+    assert r.status_code == 200 and r.json()["consent_pending"] is True and r.json()["consent_by"] == ""
+    pid = r.json()["id"]
+    assert boss.post(f"/api/people/{pid}/samples", files={"file": ("p.png", png(50), "image/png")}).status_code == 409
+    assert boss.get(f"/api/people/{pid}/signature.png").status_code == 404
+    token = boss.post(f"/api/people/{pid}/enroll-link").json()["url"].rsplit("/", 1)[1]
+    phone = client()
+    # Ohne Unterschrift, mit leerem Feld oder mit etwas anderem als PNG geht es nicht weiter.
+    assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True}).status_code == 400
+    assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True, "signature": sig(ink=False)}).status_code == 400
+    assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True, "signature": "data:image/png;base64,AAAA"}).status_code == 400
+    assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True, "signature": sig()}).json()["consented"] is True
+    p = next(x for x in boss.get("/api/people").json()["people"] if x["id"] == pid)
+    assert p["consent_pending"] is False and p["signed"] is True and p["consent_at"] and p["self_consent_at"]
+    img = boss.get(f"/api/people/{pid}/signature.png")
+    assert img.status_code == 200 and img.content[:8] == b"\x89PNG\r\n\x1a\n"
+    monkeypatch.setattr(people_api, "pose", lambda _face: "center")
+    assert phone.post(f"/api/enroll/{token}/frame", files={"file": ("f.jpg", jpeg(50), "image/jpeg")}).json()["accepted"] is True
+    assert any("Signed" in d for d in actions("face_consent"))
+
+
+def test_signature_is_only_for_admins(boss):  # noqa: F811
+    pid = boss.post("/api/people", json={"name": "Mara", "sign_on_phone": True}).json()["id"]
+    token = boss.post(f"/api/people/{pid}/enroll-link").json()["url"].rsplit("/", 1)[1]
+    client().post(f"/api/enroll/{token}/consent", json={"consent": True, "signature": sig()})
+    cid = add_cam()
+    u = add_user(boss, "wache", [{"group_id": group(boss, "Alle", [cid]), "permissions": ["live"]}])
+    assert u.get(f"/api/people/{pid}/signature.png").status_code == 403
+    assert client().get(f"/api/people/{pid}/signature.png").status_code in (401, 403)
