@@ -14,6 +14,8 @@ const SAY: Record<Pose, string> = {
   up: t("Slowly tilt your head up"), down: t("Slowly tilt your head down"),
 };
 const EVERY = 600;
+// So viele nächtliche Sicherungen hebt der Server auf (BACKUP_KEEP in services/ops.py). Darin steht ein Widerruf noch.
+const BACKUP_DAYS = 14;
 const MAX_W = 1280;
 const EXPIRED = () => t("The link has expired or has already been used. Ask an administrator for a new one.");
 
@@ -200,7 +202,7 @@ export default function EnrollPage({ token }: { token: string }) {
       <dl className="enroll-facts">
         <div><dt>{t("What is stored")}</dt><dd>{t("Face features and small face pictures.")}</dd></div>
         <div><dt>{t("Who sees it")}</dt><dd>{t("Administrators only.")}</dd></div>
-        <div><dt>{t("How to withdraw")}</dt><dd>{t("Ask an administrator. Everything is deleted.")}</dd></div>
+        <div><dt>{t("How to withdraw")}</dt><dd>{t("Tell an administrator. Your face data and signature are deleted right away, backups keep them for up to {n} days.", { n: BACKUP_DAYS })}</dd></div>
       </dl>
       <div className="consent-box"><Check checked={agree} onChange={setAgree} label={t("I agree that my face is stored and recognised.")} /></div>
       <SignPad name={st.name} pad={pad} onInk={(v) => { setInk(v); setMsg(""); }} />
@@ -232,8 +234,8 @@ export default function EnrollPage({ token }: { token: string }) {
     <div className="enroll-capture">
       <FaceRing have={ORDER} done><Tick size={64} strokeWidth={1.6} aria-hidden /></FaceRing>
       <div className="enroll-say" role="status">
-        <h1>{t("Done. {org} can now recognise you.", { org })}</h1>
-        <p>{t("You can close this page.")}</p>
+        <h1>{t("Done.")}</h1>
+        <p>{t("An administrator checks the photos, then {org} can recognise you.", { org })} {t("You can close this page.")}</p>
       </div>
     </div>
   );

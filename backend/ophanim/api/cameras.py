@@ -70,9 +70,11 @@ class CameraIn(BaseModel):
 SECRET_FIELDS = {"password", "main_url", "sub_url"}
 # Wer das ändert, kann Aufnahmen verhindern, vorzeitig löschen lassen oder Ton mitschneiden. Das bleibt Administratoren vorbehalten.
 # Gesichtserkennung verarbeitet biometrische Daten, auch sie schaltet nur ein Administrator ein.
-# Vor- und Nachlauf und die Erkennung bestimmen, welche Aufnahmen bei reiner Ereignis-Aufnahme überhaupt bleiben.
+# Vor- und Nachlauf und die Erkennung bestimmen, welche Aufnahmen bei reiner Ereignis-Aufnahme überhaupt bleiben. Dazu
+# gehören auch Mindestsicherheit und Bewegungsempfindlichkeit: ganz hoch bzw. ganz niedrig, und es entsteht kein Ereignis mehr.
 ADMIN_FIELDS = {"enabled", "record_mode", "record_audio", "record_schedule", "retention_hours", "event_retention_hours", "face_recognition",
-                "pre_seconds", "post_seconds", "detect_camera", "detect_server", "detect_labels", "detect_motion_events", "zones"}
+                "pre_seconds", "post_seconds", "detect_camera", "detect_server", "detect_labels", "detect_motion_events", "zones",
+                "detect_threshold", "motion_sensitivity", "record_sub"}
 LONG_FIELDS = {"zones", "record_schedule", "detect_labels"}
 _import_slots = Slots(1)
 
@@ -424,6 +426,9 @@ class ControlIn(BaseModel):
 @router.put("/{cid}/controls")
 async def set_control(cid: int, body: ControlIn, c: Ctx = Depends(ctx)):
     cam, _acc = permissions.get_camera(c.db, c.user, cid, "configure")
+    # Privatmodus, SD-Aufnahme, Stream und Kamera-Erkennung können Aufnahmen verhindern: nur für Administratoren.
+    if reolink.admin_control(body.key) and not c.is_admin:
+        raise HTTPException(403, _("Only administrators can change privacy mode, recording to the SD card, the stream settings and the camera's detection."))
     # Hier lassen sich Privatmodus, Mikrofon und Cloud-Dienste der Kamera schalten. Das verlangt eine frische Anmeldung.
     check_fresh(c)
     link = _link(cid)

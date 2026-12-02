@@ -41,7 +41,13 @@ und zeigt den Einrichtungscode. Danach `https://<name>` öffnen. Die Einrichtung
 Code eingeben, Administrator anlegen, zweiten Faktor einrichten, Kamera verbinden. Der Code gilt genau einmal.
 
 Liegt der entpackte Ordner in einem Benutzerverzeichnis, kopiert sich das Skript nach `/opt/ophanim` und läuft von dort. Der Dienst
-startet als root aus diesem Ordner, deshalb darf ihn kein normaler Benutzer ändern können.
+startet als root aus diesem Ordner, deshalb darf ihn kein normaler Benutzer ändern können. `install.sh --update` und der Knopf
+Aktualisieren ziehen nie um: Sie brechen mit `unsafe_folder` ab, ein einmaliges `sudo ./install.sh` von Hand zieht um.
+
+`DATA_PATH`, `MEDIA_PATH` und `BACKUP_PATH` sind echte Ordner (keine Links, kein `/` am Ende), keiner liegt in einem anderen oder im
+Installationsordner (Aufnahmen und Sicherung im selben Ordner geht). Jeder Ordner darüber gehört root und nur root darf hineinschreiben.
+Eine NAS-Freigabe darf dem Benutzer der App gehören (uid 10001, bei CIFS etwa `uid=10001,gid=10001`), darin legt das Skript Ordner
+nur als dieser Benutzer an. Sonst bricht `install.sh` ab und nennt den Ordner, der zu ändern ist.
 
 - **Name statt IP:** Passkeys sind an einen Domainnamen gebunden und brauchen HTTPS. Lege im Router oder DNS einen Eintrag an, der auf den Server zeigt. Nur IPv4, kein AAAA-Eintrag, kein Docker ohne Root: Sonst sieht der Server nicht, von welcher Adresse eine Anfrage kommt.
 - **Zertifikat:** Am besten eines aus der Zertifizierungsstelle der Firma (zwei PEM-Dateien, das Skript fragt danach).

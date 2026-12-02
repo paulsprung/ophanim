@@ -6,7 +6,7 @@ import { Select } from "../fields";
 import { createPasskey, Rules } from "../gate";
 import { LANGS, t } from "../i18n";
 import { getTheme, setTheme, type Theme } from "../theme";
-import { ask, CertFingerprint, Dialog, Field, PasswordInput, Row, SaveBar, Section, Seg, toast, useBusy, useLoad } from "../ui";
+import { ask, CertHint, Dialog, Field, PasswordInput, Row, SaveBar, Section, Seg, toast, useBusy, useLoad } from "../ui";
 
 interface Pk { id: number; name: string; created_at: number; last_used: number | null }
 interface PushDevice { id: number; created_at: number; service: string; user_agent: string; current: boolean }
@@ -170,7 +170,7 @@ function PushPanel({ tick, changed }: { tick: number; changed: () => Promise<voi
   return (
     <div className="settings">
       <Row label={t("Push on this device")} hint={!ok ? t("This browser does not support push. On iPhone, add the page to the home screen first.")
-        : why ? <span className="line warn">{why}{why === certText && <> <a href={`${location.protocol}//${location.host}/ophanim-root.crt`}>{t("Download certificate")}</a><CertFingerprint /></>}</span>
+        : why ? <span className="line warn">{why}{why === certText && <> <a href={`${location.protocol}//${location.host}/ophanim-root.crt`}>{t("Download certificate")}</a><CertHint /></>}</span>
         : undefined}>
         <input type="checkbox" className="switch" role="switch" checked={!!sub} disabled={busy || !ok || !!why} onChange={(e) => (e.target.checked ? enable() : disable())} />
       </Row>

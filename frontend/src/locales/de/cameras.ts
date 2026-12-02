@@ -80,6 +80,7 @@ const de: Record<string, string> = {
   "days": "Tage",
   "Only an administrator can change recording and retention.": "Aufnahme und Aufbewahrung ändert nur ein Administrator.",
   "Only an administrator can change what triggers an event and the zones.": "Was ein Ereignis auslöst und die Zonen ändert nur ein Administrator.",
+  "Only an administrator can change privacy mode, SD recording, the stream and the camera's detection.": "Privatmodus, SD-Aufnahme, Stream und die Erkennung der Kamera ändert nur ein Administrator.",
   "Mode": "Art",
   "Recording mode": "Art der Aufnahme",
   "Continuous": "Durchgehend",

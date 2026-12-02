@@ -39,13 +39,27 @@ def _covered(seg: Segment, spans: list[tuple[float, float]]) -> bool:
     return lo < len(spans) and spans[lo][0] <= seg.end
 
 
-def _spans(db: Session, cam: Camera, since: float, locked_only: bool) -> list[tuple[float, float]]:
+def _span(cam: Camera, s: float, e: float | None, pre: int | None, post: int | None) -> tuple[float, float]:
     # Vor- und Nachlauf stehen seit dem Entstehen am Ereignis. Eine spätere Änderung an der Kamera verkürzt vergangene
     # Ereignisse nie, sie verlängert sie höchstens. Ältere Ereignisse ohne eigene Werte nehmen die der Kamera.
+    return s - max(pre or 0, cam.pre_seconds), (e or now()) + max(post or 0, cam.post_seconds)
+
+
+def _spans(db: Session, cam: Camera, since: float, locked_only: bool) -> list[tuple[float, float]]:
     q = select(Event.start, Event.end, Event.pre_seconds, Event.post_seconds).where(Event.camera_id == cam.id)
     q = q.where(Event.locked.is_(True)) if locked_only else q.where(Event.start >= since - 1200)
-    return _merge([(s - max(pre or 0, cam.pre_seconds), (e or now()) + max(post or 0, cam.post_seconds))
-                   for s, e, pre, post in db.execute(q)])
+    return _merge([_span(cam, *row) for row in db.execute(q)])
+
+
+def pinned_seconds(db: Session, cam: Camera, user_id: int, extra: Event | None = None) -> float:
+    """Wie viele Sekunden Aufnahme die Sicherungen eines Benutzers an dieser Kamera vor dem Löschen bewahren, mit Vor- und
+    Nachlauf, so wie apply_camera rechnet. extra: ein Ereignis, das dazukäme."""
+    q = select(Event.start, Event.end, Event.pre_seconds, Event.post_seconds).where(
+        Event.camera_id == cam.id, Event.locked.is_(True), Event.locked_by_id == user_id, Event.locked_by_rule.is_(False))
+    rows = [tuple(r) for r in db.execute(q)]
+    if extra is not None:
+        rows.append((extra.start, extra.end, extra.pre_seconds, extra.post_seconds))
+    return sum(b - a for a, b in _merge([_span(cam, *r) for r in rows]))
 
 
 def _drop(db: Session, segs: list[Segment]) -> int:

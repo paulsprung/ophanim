@@ -67,6 +67,9 @@ DE: dict[str, str] = {
     "{names} has no second factor.": "{names} hat keinen zweiten Faktor.",
     "{names} have no second factor.": "{names} haben keinen zweiten Faktor.",
     "Not signed in for 90 days: {names}.": "Seit 90 Tagen nicht angemeldet: {names}.",
+    "1 user has no second factor.": "1 Benutzer hat keinen zweiten Faktor.",
+    "{n} users have no second factor.": "{n} Benutzer haben keinen zweiten Faktor.",
+    "Not signed in for 90 days: {n} users.": "Seit 90 Tagen nicht angemeldet: {n} Benutzer.",
     "There is only one administrator.": "Es gibt nur einen Administrator.",
     "Sound is being recorded (in Germany, check § 201 StGB).": "Ton wird aufgenommen (§ 201 StGB prüfen).",
     "Recordings are kept for {hours} hours. The usual maximum is 72.": "Aufnahmen werden {hours} Stunden aufbewahrt. Üblich sind höchstens 72.",
@@ -191,6 +194,7 @@ DE: dict[str, str] = {
     # KI-Zugang: nur was Menschen lesen (Bereiche in der Oberfläche, Protokoll). Texte für die KI bleiben englisch.
     "Read status, cameras, events, storage and security check": "Zustand, Kameras, Ereignisse, Speicher, Sicherheitsprüfung lesen",
     "Read the user list and audit log": "Benutzerliste und Protokoll lesen",
+    "Read the user list and audit log, never names of recognised people": "Benutzerliste und Protokoll lesen, nie Namen erkannter Personen",
     "View snapshots and event images": "Standbilder und Ereignisbilder ansehen",
     "Key owned by {user}. {args}": "Schlüssel von {user}. {args}",
     "AI access is turned off.": "Der KI-Zugang ist ausgeschaltet.",

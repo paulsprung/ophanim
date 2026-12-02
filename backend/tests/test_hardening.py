@@ -197,7 +197,9 @@ def test_configure_right_cannot_stop_or_shorten_recording(boss):  # noqa: F811
                                 "detect_camera", "detect_server", "detect_labels", "detect_motion_events", "detect_threshold", "motion_sensitivity", "zones")}
     for change in ({"retention_hours": 1}, {"record_mode": "off"}, {"enabled": False}, {"record_audio": True}, {"transport": "flv"}):
         assert tech.put(f"/api/cameras/{cid}", json={**base, **change}).status_code == 403, change
-    assert tech.put(f"/api/cameras/{cid}", json={**base, "name": "Tor West", "motion_sensitivity": 60}).status_code == 200
+    # Seit Runde 2 auch Empfindlichkeit und Mindestsicherheit nicht mehr (test_security_round2_media.py), der Name schon.
+    assert tech.put(f"/api/cameras/{cid}", json={**base, "name": "Tor West", "motion_sensitivity": 60}).status_code == 403
+    assert tech.put(f"/api/cameras/{cid}", json={**base, "name": "Tor West"}).status_code == 200
     # Auch ein Administrator muss sich dafür gerade ausgewiesen haben.
     _stale(boss)
     r = boss.put(f"/api/cameras/{cid}", json={**base, "name": "Tor West", "retention_hours": 24})

@@ -24,7 +24,7 @@ from ..db import SessionLocal, now
 from ..i18n import _
 from ..models import Camera, Event, Export, PushSubscription, Segment, User
 from ..security import Ctx, RateLimiter, alarm_limiter, ctx, feed_slots, live_slots, lookup_session, needs_enrollment, talk_limiter
-from ..services import notify
+from ..services import notify, retention
 from ..services.bus import bus
 from ..services.events import event_dict, person_dict
 from ..services.export import segments as export_segments
@@ -677,20 +677,34 @@ def push_image(token: str):
 
 
 MAX_LOCKS = 200  # gesicherte Ereignisse je Person und Kamera; gesichert heißt: die Aufbewahrung löscht nie
+MAX_PINNED_HOURS = 6  # so viele Stunden Aufnahme darf eine Person je Kamera mit ihren Sicherungen festhalten
+
+
+def _own_lock(c: Ctx, e: Event) -> bool:
+    """Hat dieser Benutzer die Sicherung selbst gesetzt? Über die Nummer, nie den Namen, und nur, wenn das Konto beim
+    Sichern schon bestand: Eine neu vergebene Nummer erbt so keine fremden Sicherungen. Regeln gehören niemandem."""
+    if e.locked_by_rule or (e.locked_by_id is None and e.locked_by == "system"):
+        return False
+    return e.locked_by_id == c.user.id and (e.locked_at or 0) >= (c.user.created_at or 0)
 
 
 def _check_lock(c: Ctx, e: Event, lock: bool) -> None:
-    """Sichern schützt Beweise vor dem Löschen. Wer nur prüfen darf, kann deshalb nur eigene Sicherungen wieder lösen,
-    und nicht beliebig viele anlegen, sonst liefe die Platte mit dauerhaft geschützten Aufnahmen voll."""
+    """Sichern schützt Beweise vor dem Löschen. Wer kein Administrator ist, löst deshalb nur eigene Sicherungen wieder,
+    nie die einer Alarmregel oder eines anderen, auch nicht mit dem Recht, Exporte freizugeben. Und niemand außer
+    Administratoren sichert beliebig viel, sonst liefe die Platte mit dauerhaft geschützten Aufnahmen voll."""
     if c.is_admin:
         return
     if not lock:
-        if e.locked_by != c.user.username and not permissions.has(c.db, c.user, e.camera_id, "approve"):
-            raise HTTPException(403, _("Only administrators and people who may approve exports can release events kept by someone else or by an alarm rule."))
+        if not _own_lock(c, e):
+            raise HTTPException(403, _("Only administrators can release events kept by someone else or by an alarm rule."))
         return
-    n = c.db.scalar(select(func.count(Event.id)).where(Event.camera_id == e.camera_id, Event.locked.is_(True), Event.locked_by == c.user.username))
+    n = c.db.scalar(select(func.count(Event.id)).where(
+        Event.camera_id == e.camera_id, Event.locked.is_(True), Event.locked_by_id == c.user.id, Event.locked_by_rule.is_(False)))
     if n >= MAX_LOCKS:
         raise HTTPException(429, _("You are already keeping {n} events of this camera. Release some first or ask an administrator.", n=MAX_LOCKS))
+    if retention.pinned_seconds(c.db, c.db.get(Camera, e.camera_id), c.user.id, e) > MAX_PINNED_HOURS * 3600:
+        raise HTTPException(429, _("The events you keep would protect more than {hours} hours of recordings of this camera. "
+                                   "Release some first or ask an administrator.", hours=MAX_PINNED_HOURS))
 
 
 class EventPatch(BaseModel):
@@ -705,6 +719,7 @@ def patch_event(eid: int, body: EventPatch, c: Ctx = Depends(ctx)):
     if body.locked is not None and body.locked != e.locked:
         _check_lock(c, e, body.locked)
         e.locked, e.locked_by = body.locked, c.user.username if body.locked else ""
+        e.locked_by_id, e.locked_by_rule, e.locked_at = (c.user.id, False, now()) if body.locked else (None, False, None)
     if body.reviewed is not None:
         e.reviewed_by = c.user.username if body.reviewed else ""
     if body.note is not None:

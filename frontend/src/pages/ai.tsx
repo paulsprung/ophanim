@@ -2,7 +2,7 @@ import { plural, t } from "../i18n";
 import { Copy, Plus } from "lucide-react";
 import { useState } from "react";
 import { api, apiPath, fDateTime, fDay } from "../api";
-import { ask, CertFingerprint, Check, Dialog, Empty, Field, toast, useBusy, useLoad, Section } from "../ui";
+import { ask, CertHint, Check, Dialog, Empty, Field, toast, useBusy, useLoad, Section } from "../ui";
 import { Select } from "../fields";
 
 interface Token { id: number; name: string; hint: string; owner: string; scopes: string[]; allowed_nets: string[]; expires_at: number | null; last_used: number | null; last_ip: string; calls: number }
@@ -41,7 +41,7 @@ export default function AiPage() {
         <pre className="code">{config}</pre>
         <div className="certnote">
           <p>{t("If Ophanim uses its own certificate, install the root certificate on the computer running the AI, or point the application at the file:")} <a href={rootCert} download>ophanim-root.crt</a></p>
-          <CertFingerprint />
+          <CertHint />
           <pre className="code">{`# Python
 SSL_CERT_FILE=/path/to/ophanim-root.crt
 # Node.js

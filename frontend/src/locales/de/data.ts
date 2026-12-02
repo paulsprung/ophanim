@@ -138,6 +138,7 @@ const de: Record<string, string> = {
   "oph_DEMO-only-works-on-the-real-server": "oph_DEMO-funktioniert-nur-auf-dem-echten-Server",
   "Read status, cameras, events, storage and security check": "Zustand, Kameras, Ereignisse, Speicher, Sicherheitsprüfung lesen",
   "Read the user list and audit log": "Benutzerliste und Protokoll lesen",
+  "Read the user list and audit log, never names of recognised people": "Benutzerliste und Protokoll lesen, nie Namen erkannter Personen",
   "View snapshots and event images": "Standbilder und Ereignisbilder ansehen",
 
   // demo/api.ts: Befunde
@@ -155,6 +156,7 @@ const de: Record<string, string> = {
   "Signed form, privacy folder 2026": "Unterschriebenes Formular, Datenschutzordner 2026",
   "Employment contract, annex 3": "Arbeitsvertrag, Anlage 3",
   "{name}, event {id}, {score} % match": "{name}, Ereignis {id}, {score} % Übereinstimmung",
+  "person #{pid}, event {id}, {score} % match": "Person #{pid}, Ereignis {id}, {score} % Übereinstimmung",
   "Photo": "Foto",
   "Consent: {note}": "Einwilligung: {note}",
   "Confirm that this person has explicitly consented.": "Bestätige, dass diese Person ausdrücklich eingewilligt hat.",

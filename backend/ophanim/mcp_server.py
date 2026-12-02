@@ -39,7 +39,7 @@ log = logging.getLogger("ophanim.mcp")
 # Englisch. Die Oberfläche zeigt sie an und übersetzt sie dort mit _() (siehe api/admin.py).
 SCOPES = {
     "read": "Read status, cameras, events, storage and security check",
-    "people": "Read the user list and audit log",
+    "people": "Read the user list and audit log, never names of recognised people",
     "images": "View snapshots and event images",
 }
 # Frühere Versionen kannten „control“ zum Verändern. Gespeicherte Schlüssel können es noch tragen; es gilt nirgends mehr.
@@ -166,15 +166,14 @@ def _cam(db, camera_id: int) -> Camera:
 def _ev(e: Event, names: dict[int, str]) -> dict:
     c = _caller.get()
     people = bool(c and "people" in c.scopes)
-    # Der Schlüssel gehört einem Administrator; mit „people“ darf die KI wissen, wer erkannt wurde.
-    d = event_dict(e, names=people)
+    # Namen erkannter Personen sehen nur Administratoren selbst, nie die KI, mit keinem Bereich. So verspricht es die
+    # Einwilligungsseite auf dem Handy. Die KI erfährt nur, dass es eine bekannte Person war.
+    d = event_dict(e, names=False)
     if not people:
-        # Ohne „people“ erfährt die KI weder, wer etwas geprüft hat, noch wen die Gesichtserkennung erkannt hat.
+        # Ohne „people“ erfährt die KI auch nicht, wer etwas geprüft hat.
         d["reviewed_by"] = "yes" if d.get("reviewed_by") else ""
         d.pop("note", None)
         d.pop("person_score", None)
-        if d.get("person"):
-            d["person"] = {"known": True}
     return {**d, "camera": names.get(e.camera_id, "?"), "label_name": LABELS.get(e.label, e.label), "time": audit.when(e.start)}
 
 
@@ -282,9 +281,8 @@ def storage_report() -> str:
 def security_check() -> str:
     """Open issues with access, privacy and cameras, sorted by severity."""
     with SessionLocal() as db:
-        people = "people" in _caller.get().scopes
-        return _js([f if people or f["where"] != "users" else {**f, "text": f["text"].split(":")[0] + (': names only with the "people" scope.' if ":" in f["text"] else "")}
-                    for f in health.security_findings(db)])
+        # Ohne „people“ keine Benutzernamen: Die Prüfung zählt dann nur, statt Namen aufzuzählen.
+        return _js(health.security_findings(db, names="people" in _caller.get().scopes))
 
 
 @tool("read", "Alarm rules")

@@ -286,5 +286,5 @@ class AlarmEngine:
     def _lock(self, eid: int) -> None:
         with session() as db:
             if e := db.get(Event, eid):
-                # Von einer Regel gesichert: Entsperren dürfen nur Administratoren und wer Exporte freigeben darf.
-                e.locked, e.locked_by = True, "system"
+                # Von einer Regel gesichert: Entsperren dürfen nur Administratoren (api/media.py, _check_lock).
+                e.locked, e.locked_by, e.locked_by_rule, e.locked_by_id, e.locked_at = True, "system", True, None, now()

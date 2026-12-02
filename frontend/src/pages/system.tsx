@@ -4,7 +4,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Copy, Download } from "lucide-react";
 import { api, DEMO, fBytes, fDateTime, fDay, fDuration, fTime, type CamStatus, type FaceEngine, type Sched } from "../api";
 import { useApp } from "../app";
-import { ask, CertFingerprint, Dialog, Row, ScheduleEdit, Section, toast, toastError, useBusy, useLoad } from "../ui";
+import { ask, CertHint, Dialog, Row, ScheduleEdit, Section, toast, toastError, useBusy, useLoad } from "../ui";
 import { NumInput, Select } from "../fields";
 import UpdatesSection from "./updates";
 
@@ -227,7 +227,7 @@ export default function SystemPage() {
           <h3 className="dlg-group">{t("For prometheus.yml")}</h3>
           <pre className="code">{prom(s.public_url, metricsKey)}</pre>
           <p className="muted small">{t("Get ophanim-root.crt from {url}.", { url: `${location.protocol === "https:" ? s.public_url : s.public_url.replace("https://", "http://")}/ophanim-root.crt` })}</p>
-          <CertFingerprint />
+          <CertHint />
           <div className="dlg-foot"><button type="button" className="btn" onClick={() => copy(prom(s.public_url, metricsKey), t("Configuration copied."))}><Copy size={16} />{t("Copy configuration")}</button><button type="button" className="btn" onClick={() => copy(metricsKey, t("Key copied."))}><Copy size={16} />{t("Copy key")}</button><button type="button" className="btn primary" onClick={() => setMetricsKey("")}>{t("Done")}</button></div>
         </Dialog>}
         {dirty && <div className="savebar" role="status"><span>{t("Unsaved changes")}</span><button type="button" className="btn quiet" onClick={() => set(base)}>{t("Discard")}</button><button className="btn primary" disabled={busy}>{t("Save settings")}</button></div>}

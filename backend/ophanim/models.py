@@ -190,8 +190,14 @@ class Event(Base):
     snapshot: Mapped[str] = mapped_column(String(200), default="")
     reviewed_by: Mapped[str] = mapped_column(String(64), default="")
     locked: Mapped[bool] = mapped_column(Boolean, default=False)
-    # Wer gesichert hat: Benutzername, "system" für Alarmregeln. Leer bei älteren Ereignissen.
+    # Wer gesichert hat, nur zur Anzeige: Benutzername, "system" für Alarmregeln. Leer bei älteren Ereignissen.
     locked_by: Mapped[str] = mapped_column(String(64), default="")
+    # Wer gesichert hat, für die Rechte (api/media.py, _check_lock): die Nummer des Benutzers und wann, oder eine Alarmregel.
+    # Nie der Name: Ein später angelegtes Konto gleichen Namens (auch "system") dürfte die Sicherung sonst lösen.
+    # Ältere Ereignisse mit locked_by "system" gelten als von einer Regel gesichert.
+    locked_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    locked_by_rule: Mapped[bool] = mapped_column(Boolean, default=False)
+    locked_at: Mapped[float | None] = mapped_column(Float, nullable=True)
     note: Mapped[str] = mapped_column(Text, default="")
     # Vor- und Nachlauf der Kamera beim Entstehen des Ereignisses. Die Aufbewahrung rechnet damit, damit spätere
     # Änderungen an der Kamera vergangene Ereignisse nie verkürzen. Leer bei älteren Ereignissen: dann gilt die Kamera.
@@ -288,6 +294,9 @@ class SitePlan(Base):
 
 class Person(Base):
     __tablename__ = "people"
+    # Das Protokoll nennt Personen nur mit Nummer. Eine neue Person soll nie die Nummer einer gelöschten erben
+    # (gilt für neu angelegte Datenbanken; die Oberfläche löst ältere Nummern zusätzlich nur ab dem Anlegen auf).
+    __table_args__ = {"sqlite_autoincrement": True}
     id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(120))
     consent_at: Mapped[float] = mapped_column(Float, default=now)  # wann die Einwilligung bestätigt wurde

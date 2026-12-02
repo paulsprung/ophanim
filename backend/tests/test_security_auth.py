@@ -54,7 +54,8 @@ def test_lockout_dos_from_20_addresses(boss, monkeypatch):  # noqa: F811
     forged.cookies.set(security.device_cookie_name(), f"1.{int(now()) + 999}.{'0' * 64}")
     assert forged.post("/api/auth/login", json={"username": "chef", "password": PW}).status_code == 401
     expired = client()
-    expired.cookies.set(security.device_cookie_name(), security.device_token(1, int(now()) - 1))
+    with session() as db:
+        expired.cookies.set(security.device_cookie_name(), security.device_token(db.get(User, 1), int(now()) - 1))
     assert expired.post("/api/auth/login", json={"username": "chef", "password": PW}).status_code == 401
     # Die Sperre je Adresse gilt auch mit Gerätenachweis.
     ip["v"] = "192.168.1.100"
@@ -65,7 +66,8 @@ def test_device_cookie_is_host_only_httponly_and_strict(boss):  # noqa: F811
     r = client().post("/api/auth/login", json={"username": "chef", "password": PW})
     dev = [h for h in r.headers.get_list("set-cookie") if h.startswith("__Host-ophanim_dev=")]
     assert dev and "HttpOnly" in dev[0] and "Secure" in dev[0] and "SameSite=strict" in dev[0] and "Path=/" in dev[0]
-    assert security.device_token(2) != security.device_token(1) and not security.device_token(1).startswith("2.")
+    one, two = User(id=1, device_salt="a" * 16), User(id=2, device_salt="a" * 16)
+    assert security.device_token(two) != security.device_token(one) and not security.device_token(one).startswith("2.")
 
 
 def test_admin_can_lift_a_lockout(boss, monkeypatch):  # noqa: F811
@@ -284,9 +286,9 @@ def test_ai_read_scope_sees_face_identities(mcp, boss):  # noqa: F811
     assert ev["person"] == {"known": True} and "person_score" not in ev and ev["reviewed_by"] == "yes"
     text = call(mcp, key(boss, ["read"]), "ophanim_get_overview")["result"]["content"][0]["text"]
     assert "Erika" not in text
-    # Mit „people“ darf die KI es wissen.
+    # Auch mit „people“ erfährt die KI keinen Namen: Den sehen nur Administratoren selbst.
     text = call(mcp, key(boss, ["read", "people"]), "ophanim_search_events")["result"]["content"][0]["text"]
-    assert "Erika Mustermann" in text
+    assert "Erika" not in text and json.loads(text)["events"][0]["person"] == {"known": True}
 
 
 # ---------------------------------------------------------------- 9. Push überlebt das Ende der Sitzung

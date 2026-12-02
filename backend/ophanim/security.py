@@ -175,6 +175,31 @@ class RateLimiter:
         except HTTPException:
             pass
 
+    def take(self, key: str) -> float | None:
+        """Prüft und belegt einen Platz in einem Schritt. None, wenn keiner mehr frei ist. Wer erst full() fragt und später
+        add() ruft, lässt gleichzeitige Anfragen alle durch die Prüfung, bevor die erste zählt."""
+        t = time.monotonic()
+        with self._lock:
+            q = self._hits[key]
+            while q and q[0] < t - self.window:
+                q.popleft()
+            if len(q) >= self.limit:
+                return None
+            q.append(t)
+            return t
+
+    def give_back(self, key: str, slot: float | None) -> None:
+        """Gibt einen mit take() belegten Platz zurück, etwa wenn sich der Versuch als richtig herausstellt."""
+        if slot is None:
+            return
+        with self._lock:
+            q = self._hits.get(key)
+            if q is not None:
+                try:
+                    q.remove(slot)
+                except ValueError:
+                    pass
+
     def clear(self, key: str) -> None:
         with self._lock:
             self._hits.pop(key, None)
@@ -302,17 +327,40 @@ def device_cookie_name() -> str:
     return "__Host-ophanim_dev" if settings.secure else "ophanim_dev"
 
 
-def device_token(user_id: int, expires: int | None = None) -> str:
-    body = f"{user_id}.{expires or int(now() + DEVICE_DAYS * 86400)}"
-    return f"{body}.{mac('device:' + body)}"
+def _device_mac(body: str, salt: str) -> str:
+    return mac(f"device:{body}:{salt}")
 
 
-def known_device(request: Request, user_id: int) -> bool:
+def device_token(user: User, expires: int | None = None) -> str:
+    """Gerätenachweis: Nummer, Ablauf und eine Prüfsumme, in die das Salz des Benutzers eingeht. Ein neues Salz
+    (Passwortwechsel, Zurücksetzen) macht alle bisherigen Nachweise ungültig."""
+    body = f"{user.id}.{expires or int(now() + DEVICE_DAYS * 86400)}"
+    return f"{body}.{_device_mac(body, user.device_salt or '')}"
+
+
+def new_device_salt(user: User) -> None:
+    """Kein Browser gilt mehr als bekannt. Nach Passwortwechsel, Zurücksetzen des zweiten Faktors und Notzugang."""
+    user.device_salt = secrets.token_hex(8)
+
+
+def set_device_cookie(response: Response, user: User) -> None:
+    response.set_cookie(
+        device_cookie_name(), device_token(user), httponly=True, secure=settings.secure, samesite="strict", path="/",
+        max_age=DEVICE_DAYS * 86400,
+    )
+
+
+def delete_device_cookie(response: Response) -> None:
+    response.delete_cookie(device_cookie_name(), path="/", secure=settings.secure, httponly=True, samesite="strict")
+
+
+def known_device(request: Request, user: User) -> bool:
     """Ein Browser, in dem sich dieser Benutzer schon einmal angemeldet hat. Für ihn gilt die Sperre des ganzen Kontos
     nicht, sonst könnte jeder im Netz mit ein paar falschen Passwörtern den echten Besitzer aussperren."""
     try:
         uid, exp, sig = request.cookies.get(device_cookie_name(), "").split(".")
-        return int(uid) == user_id and int(exp) > now() and hmac.compare_digest(sig, mac(f"device:{uid}.{exp}"))
+        return (int(uid) == user.id and int(exp) > now()
+                and hmac.compare_digest(sig, _device_mac(f"{uid}.{exp}", user.device_salt or "")))
     except ValueError:
         return False
 
@@ -347,10 +395,7 @@ def create_session(db: Session, request: Request, response: Response, user: User
         settings.cookie_name, token, httponly=True, secure=settings.secure, samesite="strict", path="/",
         max_age=int(appsettings.get("session_max_hours") * 3600),
     )
-    response.set_cookie(
-        device_cookie_name(), device_token(user.id), httponly=True, secure=settings.secure, samesite="strict", path="/",
-        max_age=DEVICE_DAYS * 86400,
-    )
+    set_device_cookie(response, user)
     return sess
 
 

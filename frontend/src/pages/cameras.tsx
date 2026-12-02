@@ -280,8 +280,8 @@ function Recording({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
       {on && (
         <Section title={t("Content")}>
           <div className="settings">
-            <Row label={t("Also record the sub stream (SD)")}><input type="checkbox" className="switch" role="switch" checked={f.record_sub} onChange={(e) => set({ ...f, record_sub: e.target.checked })} /></Row>
-            <Row label={t("Audio")}><input type="checkbox" className="switch" role="switch" checked={f.record_audio} onChange={(e) => set({ ...f, record_audio: e.target.checked })} /></Row>
+            <Row label={t("Also record the sub stream (SD)")}><input type="checkbox" className="switch" role="switch" checked={f.record_sub} disabled={!admin} onChange={(e) => set({ ...f, record_sub: e.target.checked })} /></Row>
+            <Row label={t("Audio")}><input type="checkbox" className="switch" role="switch" checked={f.record_audio} disabled={!admin} onChange={(e) => set({ ...f, record_audio: e.target.checked })} /></Row>
           </div>
           {f.record_audio && <div className="note bad">{t("Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first.")}</div>}
         </Section>
@@ -313,14 +313,14 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
       {!admin && <div className="note">{t("Only an administrator can change what triggers an event and the zones.")}</div>}
       <Section title={t("Detection")}>
         <div className="settings">
-          {cam.kind === "reolink" && <Row label={t("Use camera AI")}><input type="checkbox" className="switch" role="switch" checked={f.detect_camera} onChange={(e) => set({ ...f, detect_camera: e.target.checked })} /></Row>}
-          <Row label={t("Use server AI")}><input type="checkbox" className="switch" role="switch" checked={f.detect_server} onChange={(e) => set({ ...f, detect_server: e.target.checked })} /></Row>
+          {cam.kind === "reolink" && <Row label={t("Use camera AI")}><input type="checkbox" className="switch" role="switch" checked={f.detect_camera} disabled={!admin} onChange={(e) => set({ ...f, detect_camera: e.target.checked })} /></Row>}
+          <Row label={t("Use server AI")}><input type="checkbox" className="switch" role="switch" checked={f.detect_server} disabled={!admin} onChange={(e) => set({ ...f, detect_server: e.target.checked })} /></Row>
           <Row as="div" wide label={t("Triggers an event")}>
             <Chips label={t("Triggers")} value={triggers} options={TRIGGERS.map((l) => ({ value: l, label: l === "motion" ? t("Any motion") : labelName(l), color: `var(--ev-${l})` }))}
               onChange={(v) => set({ ...f, detect_labels: v.filter((x) => x !== "motion"), detect_motion_events: v.includes("motion") })} />
           </Row>
-          {f.detect_server && <Row as="div" label={t("Minimum confidence")} hint={t("Higher means fewer false alarms.")}><Range label={t("Minimum confidence")} value={Math.round(f.detect_threshold * 100)} min={20} max={95} unit=" %" onCommit={(v) => set({ ...f, detect_threshold: v / 100 })} /></Row>}
-          {f.detect_server && <Row as="div" label={t("Motion sensitivity")}><Range label={t("Motion sensitivity")} value={f.motion_sensitivity} min={1} max={100} onCommit={(v) => set({ ...f, motion_sensitivity: v })} /></Row>}
+          {f.detect_server && <Row as="div" label={t("Minimum confidence")} hint={t("Higher means fewer false alarms.")}><Range label={t("Minimum confidence")} value={Math.round(f.detect_threshold * 100)} min={20} max={95} unit=" %" disabled={!admin} onCommit={(v) => set({ ...f, detect_threshold: v / 100 })} /></Row>}
+          {f.detect_server && <Row as="div" label={t("Motion sensitivity")}><Range label={t("Motion sensitivity")} value={f.motion_sensitivity} min={1} max={100} disabled={!admin} onCommit={(v) => set({ ...f, motion_sensitivity: v })} /></Row>}
           {admin && faces && <Row label={t("Recognise known people")} hint={faceHint}><input id="cam-faces" type="checkbox" className="switch" role="switch" checked={f.face_recognition} disabled={!faceReady && !f.face_recognition} onChange={(e) => set({ ...f, face_recognition: e.target.checked })} /></Row>}
         </div>
       </Section>
@@ -369,9 +369,11 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
   );
 }
 
-interface Ctl { key: string; section: string; group?: string; label: string; kind: "switch" | "range" | "select"; value: any; hint: string; min?: number; max?: number; unit?: string; options?: { value: any; label: string }[] }
+// admin: Einstellung, mit der sich Aufnahmen verhindern ließen (Privatmodus, SD-Aufnahme, Stream, Erkennung der Kamera).
+interface Ctl { key: string; section: string; group?: string; label: string; kind: "switch" | "range" | "select"; value: any; hint: string; min?: number; max?: number; unit?: string; options?: { value: any; label: string }[]; admin?: boolean }
 
 function Device({ cam }: { cam: CameraFull }) {
+  const isAdmin = useApp().me.role === "admin";
   const { data, error, set, reload } = useLoad<Ctl[]>(apiPath`/cameras/${cam.id}/controls`);
   const [busy, setBusy] = useState("");
   const loc = useLocation();
@@ -391,15 +393,16 @@ function Device({ cam }: { cam: CameraFull }) {
   };
   return (
     <div className="stack" style={{ gap: 16 }}>
+      {!isAdmin && data.some((c) => c.admin) && <div className="note">{t("Only an administrator can change privacy mode, SD recording, the stream and the camera's detection.")}</div>}
       {sections.length > 3 && <nav className="jumpbar" aria-label={t("Sections")}>{sections.map((s) => <button key={s} type="button" className="chip" onClick={() => go(s)}>{s}</button>)}</nav>}
       {sections.map((s) => (
         <div key={s} id={anchor(s)} className="jump-target"><Section title={s}>
-          <div className="settings">{data.filter((c) => c.section === s).map((c) => (
+          <div className="settings">{data.filter((c) => c.section === s).map((c) => { const off = busy === c.key || (!!c.admin && !isAdmin); return (
             <Row as="div" key={c.key} label={c.label} hint={c.hint || undefined}>
-              {c.kind === "switch" ? <input type="checkbox" className="switch" role="switch" aria-label={c.label} checked={!!c.value} disabled={busy === c.key} onChange={(e) => change(c.key, e.target.checked)} />
-                : c.kind === "range" ? <Range label={c.label} value={c.value ?? c.min!} min={c.min!} max={c.max!} unit={c.unit} onCommit={(v) => change(c.key, v)} />
-                : <Select label={c.label} disabled={busy === c.key} value={String(c.value)} onChange={(v) => { const o = c.options!.find((x) => String(x.value) === v); o && change(c.key, o.value); }} options={[...(c.options!.some((o) => o.value === c.value) ? [] : [{ value: String(c.value), label: String(c.value) }]), ...c.options!.map((o) => ({ value: String(o.value), label: String(o.label) }))]} />}
-            </Row>))}</div>
+              {c.kind === "switch" ? <input type="checkbox" className="switch" role="switch" aria-label={c.label} checked={!!c.value} disabled={off} onChange={(e) => change(c.key, e.target.checked)} />
+                : c.kind === "range" ? <Range label={c.label} value={c.value ?? c.min!} min={c.min!} max={c.max!} unit={c.unit} disabled={!!c.admin && !isAdmin} onCommit={(v) => change(c.key, v)} />
+                : <Select label={c.label} disabled={off} value={String(c.value)} onChange={(v) => { const o = c.options!.find((x) => String(x.value) === v); o && change(c.key, o.value); }} options={[...(c.options!.some((o) => o.value === c.value) ? [] : [{ value: String(c.value), label: String(c.value) }]), ...c.options!.map((o) => ({ value: String(o.value), label: String(o.label) }))]} />}
+            </Row>); })}</div>
         </Section></div>
       ))}
     </div>

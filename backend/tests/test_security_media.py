@@ -129,7 +129,7 @@ def test_link_holder_cannot_enrol_foreign_faces(boss, monkeypatch, engine):  # n
     assert frame(phone, tok, 150).status_code == 404
     assert phone.get(f"/api/enroll/{tok}").status_code == 404
     rows = audit_rows("enroll_link_revoked")
-    assert rows and rows[-1].user == "enroll-link" and rows[-1].target == "Paul"
+    assert rows and rows[-1].user == "enroll-link" and rows[-1].target == f"person #{pid}"
     assert engine.identify(np.full((200, 200, 3), 90, np.uint8)) is None
     with session() as db:
         assert db.scalar(select(func.count(FaceSample.id)).where(FaceSample.person_id == pid, FaceSample.source == "phone")) == 0
@@ -307,7 +307,7 @@ def test_phone_link_actions_are_logged_as_the_link_with_ip(boss):  # noqa: F811
     tok = link(boss, pid)
     client().post(f"/api/enroll/{tok}/consent", json={"consent": True, "signature": sig()})
     row = audit_rows("face_consent")[-1]
-    assert row.user == "enroll-link" and row.target == "Paul" and row.ip
+    assert row.user == "enroll-link" and row.target.startswith("person #") and row.ip
 
 
 def test_revoking_a_link_needs_fresh_admin_and_is_logged(boss):  # noqa: F811
@@ -319,7 +319,7 @@ def test_revoking_a_link_needs_fresh_admin_and_is_logged(boss):  # noqa: F811
     with session() as db:
         db.query(AuthSession).update({"auth_at": time.time()})
     assert boss.delete(f"/api/people/{pid}/enroll-link").status_code == 200
-    assert [r.target for r in audit_rows("enroll_link_revoked")] == ["Paul"]
+    assert [r.target for r in audit_rows("enroll_link_revoked")] == [f"person #{pid}"]
 
 
 # ---------------------------------------------------------------- 8. Ratenbegrenzung beim Einlernen
@@ -374,8 +374,9 @@ def test_configure_only_user_cannot_shrink_what_retention_keeps(boss):  # noqa: 
                    {"detect_motion_events": True}, {"zones": [{"name": "z", "points": [[0, 0], [1, 0], [1, 1]]}]}):
         r = tech.put(f"/api/cameras/{cid}", json={**body, **change})
         assert r.status_code == 403, change
-    # Erlaubt bleibt das Feintuning.
-    assert tech.put(f"/api/cameras/{cid}", json={**body, "detect_threshold": 0.7}).status_code == 200
+    # Seit Runde 2 auch das Feintuning nicht mehr: ganz hoch eingestellt entsteht kein Ereignis (test_security_round2_media.py).
+    assert tech.put(f"/api/cameras/{cid}", json={**body, "detect_threshold": 0.7}).status_code == 403
+    assert tech.put(f"/api/cameras/{cid}", json={**body, "location": "Hof"}).status_code == 200
 
 
 def test_event_keeps_its_own_pre_and_post_roll(boss):  # noqa: F811
@@ -528,7 +529,9 @@ def test_review_user_cannot_release_events_kept_by_others(boss):  # noqa: F811
     assert rev.patch(f"/api/events/{eid}", json={"locked": False}).status_code == 403
     with session() as db:
         assert db.get(Event, eid).locked is True
-    assert boss_of_exports.patch(f"/api/events/{eid}", json={"locked": False}).json()["locked"] is False
+    # Freigeben dürfen reicht nicht mehr (Runde 2): Regel-Sicherungen löst nur ein Administrator.
+    assert boss_of_exports.patch(f"/api/events/{eid}", json={"locked": False}).status_code == 403
+    assert boss.patch(f"/api/events/{eid}", json={"locked": False}).json()["locked"] is False
     # Die eigene Sicherung darf man wieder lösen.
     assert rev.patch(f"/api/events/{eid}", json={"locked": True}).json()["locked"] is True
     assert rev.patch(f"/api/events/{eid}", json={"locked": False}).json()["locked"] is False

@@ -4,6 +4,7 @@
 #   sudo ./install.sh            einrichten oder aktualisieren, mit Dialogfenstern (whiptail), sonst mit Textfragen
 #   sudo ./install.sh --update   nur neu bauen und starten, ohne Rückfragen (so läuft auch die monatliche Aktualisierung)
 #   sudo ./install.sh --probe    Probelauf: alle Dialoge, aber nichts wird installiert oder geändert
+#   sudo ./install.sh --check-folder   nur prüfen, ob dieser Ordner und die Ordner aus .env sicher sind (für update.sh), ändert nichts
 #   OPHANIM_PLAIN=1              Textfragen statt Dialogfenstern
 # Neue Versionen holt update.sh (Knopf unter System oder sudo ./update.sh), siehe README.
 # Sprache: Der erste Dialog fragt Englisch oder Deutsch. Die Wahl landet als OPHANIM_LANG in .env.
@@ -11,9 +12,10 @@ set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
 DIR=$PWD
 ZIEL=/opt/ophanim
-UPDATE=0 PROBE=0
+UPDATE=0 PROBE=0 PRUEFEN=0
 [[ ${1:-} == --update ]] && UPDATE=1
 [[ ${1:-} == --probe ]] && PROBE=1
+[[ ${1:-} == --check-folder ]] && UPDATE=1 PRUEFEN=1
 LOG=/var/log/ophanim-install.log
 # Probelauf: eigene, neue Dateien in /tmp. Ein fester Name dort könnte schon ein Link eines anderen Benutzers sein.
 [[ $PROBE == 1 ]] && LOG=$(mktemp /tmp/ophanim-probe.XXXXXX)
@@ -146,6 +148,10 @@ frei() {
   while [[ ! -d $d ]]; do d=$(dirname "$d"); done
   df -h --output=avail "$d" 2>/dev/null | tail -1 | tr -d ' '
 }
+# Wahr, wenn keiner der beiden Ordner im anderen liegt (und sie nicht gleich sind).
+getrennt() { [[ $1 != "$2" && $1 != "$2"/* && $2 != "$1"/* ]]; }
+# Absoluter Pfad ohne Leer- und Sonderzeichen, ohne . und .. und ohne / am Ende
+PFAD='^(/[A-Za-z0-9_][A-Za-z0-9._-]*)+$'
 # Fragt so lange, bis die Antwort zum Muster passt. Text, Vorgabe, Muster, Fehlermeldung
 fragen_bis() {
   local antwort
@@ -190,6 +196,9 @@ ordner_sicher() { # Ordner (ohne Links im Pfad) → wahr, wenn nur root ihn änd
 if [[ $PROBE == 0 ]] && ! ordner_sicher "$DIR"; then
   [[ $DIR == "$ZIEL" ]] && abbruch "$(L "$ZIEL, a folder above it or a file in it is not owned by root, is writable by others, or a link in it points outside. Please check: chown -R root:root $ZIEL && chmod -R go-w $ZIEL" \
     "$ZIEL, ein Ordner darüber oder eine Datei darin gehört nicht root, ist für andere schreibbar, oder ein Link darin zeigt nach draußen. Bitte prüfen: chown -R root:root $ZIEL && chmod -R go-w $ZIEL")"
+  # Mit --update nie umziehen: update.sh läuft gerade aus diesem Ordner, und sein Fortschritt in ./ops bliebe hier liegen.
+  [[ $UPDATE == 1 ]] && abbruch "$(L "$DIR (or a folder above it, or a file in it) can be changed by users other than root, so it is not safe for automatic updates. Nothing was changed. Run this once on the server: sudo $DIR/install.sh   It moves Ophanim to $ZIEL." \
+    "$DIR (oder ein Ordner darüber oder eine Datei darin) lässt sich auch von anderen als root ändern und ist deshalb für automatische Updates nicht sicher. Es wurde nichts geändert. Führe auf dem Server einmal aus: sudo $DIR/install.sh   Es zieht Ophanim nach $ZIEL um.")"
   L "== This folder (or one above it) can be changed by users other than root. Ophanim is copied to $ZIEL and runs from there." \
     "== Diesen Ordner (oder einen darüber) können auch andere als root ändern. Ophanim wird nach $ZIEL kopiert und läuft von dort."
   mkdir -p "$ZIEL"
@@ -207,9 +216,11 @@ if [[ $PROBE == 0 ]] && ! ordner_sicher "$DIR"; then
   exec "$ZIEL/install.sh" "$@"
 fi
 
-: >>"$LOG"
-chmod 600 "$LOG"
-echo "---- $(date '+%F %T') install.sh ${1:-}" >>"$LOG"
+if [[ $PRUEFEN == 0 ]]; then
+  : >>"$LOG"
+  chmod 600 "$LOG"
+  echo "---- $(date '+%F %T') install.sh ${1:-}" >>"$LOG"
+fi
 
 IP=$(hostname -I | awk '{print $1}')
 ENV=.env
@@ -267,17 +278,27 @@ Pfeiltasten wählen, Leertaste hakt an, Enter bestätigt.")"
   esac
 
   while true; do
-    MEDIA=$(fragen_bis "$(L "Folder for recordings (about 55 GB per camera and day)" "Ordner für Aufnahmen (rund 55 GB je Kamera und Tag)")" "/var/lib/ophanim/media" '^/[A-Za-z0-9._/-]+$' \
+    MEDIA=$(fragen_bis "$(L "Folder for recordings (about 55 GB per camera and day)" "Ordner für Aufnahmen (rund 55 GB je Kamera und Tag)")" "/var/lib/ophanim/media" "$PFAD" \
       "$(L "Absolute path without spaces or special characters, such as /var/lib/ophanim/media" "Absoluter Pfad ohne Leer- und Sonderzeichen, etwa /var/lib/ophanim/media")")
     # Der Ordner bekommt gleich einen neuen Besitzer. Ein fremder, schon benutzter Ordner wäre danach für alles andere gesperrt.
     if [[ -d $MEDIA && -n $(ls -A "$MEDIA" 2>/dev/null | grep -vx "lost+found") && $(stat -c %u "$MEDIA") != 10001 ]]; then
       hinweis "$(L "Please check" "Bitte prüfen")" "$(L "$MEDIA contains other data. Use a subfolder, such as $MEDIA/ophanim." "$MEDIA enthält fremde Daten. Nimm einen Unterordner, etwa $MEDIA/ophanim.")"
       continue
     fi
+    if ! getrennt "$MEDIA" /var/lib/ophanim/data || ! getrennt "$MEDIA" "$DIR"; then
+      hinweis "$(L "Please check" "Bitte prüfen")" "$(L "Recordings need their own folder, not inside /var/lib/ophanim/data or $DIR and not above them." \
+        "Aufnahmen brauchen einen eigenen Ordner, nicht in /var/lib/ophanim/data oder $DIR und nicht darüber.")"
+      continue
+    fi
     break
   done
-  BACKUP=$(fragen_bis "$(L "Folder for the nightly backup (ideally another disk or a NAS)" "Ordner für die nächtliche Sicherung (am besten andere Platte oder NAS)")" \
-    "/var/lib/ophanim/backup" '^/[A-Za-z0-9._/-]+$' "$(L "Absolute path without spaces or special characters" "Absoluter Pfad ohne Leer- und Sonderzeichen")")
+  while true; do
+    BACKUP=$(fragen_bis "$(L "Folder for the nightly backup (ideally another disk or a NAS)" "Ordner für die nächtliche Sicherung (am besten andere Platte oder NAS)")" \
+      "/var/lib/ophanim/backup" "$PFAD" "$(L "Absolute path without spaces or special characters" "Absoluter Pfad ohne Leer- und Sonderzeichen")")
+    getrennt "$BACKUP" /var/lib/ophanim/data && getrennt "$BACKUP" "$DIR" && { [[ $BACKUP == "$MEDIA" ]] || getrennt "$BACKUP" "$MEDIA"; } && break
+    hinweis "$(L "Please check" "Bitte prüfen")" "$(L "The backup needs its own folder, not inside the data, recordings or install folder and not above them." \
+      "Die Sicherung braucht einen eigenen Ordner, nicht im Daten-, Aufnahme- oder Installationsordner und nicht darüber.")"
+  done
   [[ $BACKUP == "$MEDIA" ]] && hinweis "$(L "Note" "Hinweis")" "$(L "Backup and recordings in the same folder: one broken disk takes both." "Sicherung und Aufnahmen im selben Ordner: Eine defekte Platte nimmt beides mit.")"
   TZ_NAME=$(fragen_bis "$(L "Time zone" "Zeitzone")" "$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo Europe/Berlin)" \
     '^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+)*$' "$(L "Time zone such as Europe/Vienna or Europe/Berlin" "Zeitzone wie Europe/Vienna oder Europe/Berlin")")
@@ -368,7 +389,7 @@ fi
 
 wert() { grep -E "^$1=" "$ENV" | head -1 | cut -d= -f2-; }
 # Ältere Installationen kennen manche Einstellungen noch nicht.
-if [[ $PROBE == 0 ]]; then
+if [[ $PROBE == 0 && $PRUEFEN == 0 ]]; then
   chown root:root .env
   chmod 600 .env
   grep -q '^BACKUP_PATH=' .env || echo "BACKUP_PATH=/var/lib/ophanim/backup" >>.env
@@ -386,6 +407,7 @@ fi
 DATA_PATH=$(wert DATA_PATH)
 MEDIA_PATH=$(wert MEDIA_PATH)
 BACKUP_PATH=$(wert BACKUP_PATH)
+[[ -n $BACKUP_PATH ]] || BACKUP_PATH=/var/lib/ophanim/backup # nur mit --check-folder: Sonst steht es oben schon in .env
 [[ $DATA_PATH == /* && $MEDIA_PATH == /* && $BACKUP_PATH == /* ]] || abbruch "$(L "DATA_PATH, MEDIA_PATH and BACKUP_PATH in .env must be absolute paths." "DATA_PATH, MEDIA_PATH und BACKUP_PATH in .env müssen absolute Pfade sein.")"
 
 # ---------------------------------------------------------------- Installieren
@@ -393,6 +415,86 @@ BACKUP_PATH=$(wert BACKUP_PATH)
 # DATA_PATH gehört dem Container. Was root dort liest oder anlegt, läuft als Benutzer der App (10001):
 # Ein Link, den der Container dort hinlegt, führt dann nirgendwohin, wo die App nicht ohnehin schon hinkommt.
 als_app() { setpriv --reuid=10001 --regid=10001 --clear-groups -- "$@"; }
+
+# DATA_PATH, MEDIA_PATH und BACKUP_PATH bekommt der Benutzer der App. Dabei folgt root keinem Link: Sonst gehörte etwa
+# /etc danach dem Container, wenn jemand auf der NAS den Sicherungsordner gegen einen Link auf /etc tauscht.
+# Deshalb: kein Link im Pfad, und jeder Ordner darüber gehört root und ist nur für root schreibbar. Ausnahme NAS:
+# Die Freigabe (und was darin liegt) darf dem Benutzer der App gehören. Darin legt nur noch dieser Benutzer an,
+# root ändert dort höchstens den Besitzer des Ordners direkt in der Freigabe, und das ohne einem Link zu folgen.
+APP_AB=""
+pfad_pruefen() { # Pfad → wahr, wenn sicher, sonst der Grund auf stdout. APP_AB: oberster Ordner der App darüber, oder leer
+  local p=$1 a=/ u i teile
+  APP_AB=""
+  if [[ $p != /?* || -L $p || $(realpath -m -- "$p") != "$p" ]]; then
+    L "$p is a link, lies behind a link, or is not a plain path. Put the real folder into .env, without a / at the end." \
+      "$p ist ein Link, liegt hinter einem Link oder ist kein einfacher Pfad. Trage den echten Ordner in .env ein, ohne / am Ende."
+    return 1
+  fi
+  IFS=/ read -ra teile <<<"${p#/}"
+  for ((i = 0; i < ${#teile[@]}; i++)); do
+    [[ -e $a || -L $a ]] || break # Was es noch nicht gibt, wird angelegt.
+    u=$(stat -c %u -- "$a")
+    if [[ -d $a && ! -L $a && -z $APP_AB && $u == 0 ]] && ! (( 8#$(stat -c %a -- "$a") & 8#022 )); then
+      :
+    elif [[ -d $a && ! -L $a && $u == 10001 ]]; then
+      [[ -n $APP_AB ]] || APP_AB=$a
+    else
+      L "The folder $a above $p is not owned by root or can be changed by others than root. Ophanim does not hand over $p from there." \
+        "Der Ordner $a über $p gehört nicht root oder lässt sich auch von anderen als root ändern. Von dort übergibt Ophanim $p nicht."
+      return 1
+    fi
+    a=${a%/}/${teile[i]}
+  done
+}
+pfade_pruefen() { # alle drei, dazu: keiner liegt in einem anderen oder im Installationsordner
+  local p q
+  for p in DATA_PATH MEDIA_PATH BACKUP_PATH; do
+    pfad_pruefen "${!p}" || return 1
+    for q in DATA_PATH MEDIA_PATH BACKUP_PATH DIR; do
+      [[ $p == "$q" ]] && continue
+      getrennt "${!p}" "${!q}" && continue
+      # Aufnahmen und Sicherung im selben Ordner lässt die Einrichtung mit einem Hinweis zu.
+      [[ $p != DATA_PATH && $q != DATA_PATH && $q != DIR && ${!p} == "${!q}" ]] && continue
+      L "${!p} and ${!q} lie inside one another. Data, recordings, backup and the install folder must be separate folders (.env)." \
+        "${!p} und ${!q} liegen ineinander. Daten, Aufnahmen, Sicherung und der Installationsordner müssen getrennte Ordner sein (.env)."
+      return 1
+    done
+  done
+}
+ordner_anlegen() { # Pfad: anlegen oder übernehmen, für den Benutzer der App, nur für ihn lesbar
+  local p=$1
+  pfad_pruefen "$p" || return 1
+  if [[ -z $APP_AB ]]; then
+    # Alles darüber kann nur root ändern: Hier tauscht niemand etwas unter der Hand.
+    mkdir -p -- "$p" || return 1
+    [[ $(stat -c %u -- "$p") == 10001 ]] || chown -h 10001:10001 -- "$p" || return 1
+    chmod 700 -- "$p" 2>/dev/null || als_app chmod 700 -- "$p" || return 1
+  else
+    # In der Freigabe legt der Benutzer der App selbst an. Folgt er einem Link, kommt er nur hin, wo er ohnehin hinkommt.
+    [[ -e $p || -L $p ]] || als_app mkdir -p -- "$p" || return 1
+    if [[ $(stat -c %u -- "$p") != 10001 ]]; then
+      # Nur direkt in der Freigabe: Den Ordner darüber kann dann niemand tauschen, und chown -h folgt keinem Link.
+      [[ $(dirname "$p") == "$APP_AB" ]] || {
+        L "$p does not belong to the app's user (10001), and Ophanim does not change that inside $APP_AB. Please: chown 10001:10001 $p" \
+          "$p gehört nicht dem Benutzer der App (10001), und innerhalb von $APP_AB ändert Ophanim das nicht. Bitte: chown 10001:10001 $p"
+        return 1
+      }
+      chown -h 10001:10001 -- "$p" || return 1
+    fi
+    als_app chmod 700 -- "$p" || return 1
+  fi
+  # Zum Schluss noch einmal: genau hier ein echter Ordner des Benutzers der App.
+  if ! [[ -d $p && ! -L $p && $(stat -c %u -- "$p") == 10001 && $(realpath -e -- "$p") == "$p" ]]; then
+    L "$p changed while it was being set up. Nothing more was changed. Please check the folder." \
+      "$p hat sich beim Einrichten verändert. Weiter wurde nichts geändert. Bitte den Ordner prüfen."
+    return 1
+  fi
+}
+if [[ $PROBE == 0 ]]; then
+  GRUND=$(pfade_pruefen) || abbruch "$GRUND"
+fi
+# --check-folder: Installationsordner und die drei Ordner aus .env sind geprüft, geändert wurde nichts.
+[[ $PRUEFEN == 1 ]] && exit 0
 
 docker_installieren() {
   . /etc/os-release
@@ -580,9 +682,8 @@ installieren() {
   [[ $PROBE == 1 ]] || docker compose version >/dev/null 2>&1 || { L "Docker Compose 2 is still missing." "Docker Compose 2 fehlt weiterhin."; return 1; }
   balken 25 "$(L "Preparing folders" "Ordner werden vorbereitet")"
   if [[ $PROBE == 0 ]]; then
-    mkdir -p "$DATA_PATH" "$MEDIA_PATH" "$BACKUP_PATH"
-    chown 10001:10001 "$DATA_PATH" "$MEDIA_PATH" "$BACKUP_PATH"
-    chmod 700 "$DATA_PATH" "$MEDIA_PATH" "$BACKUP_PATH"
+    tun pfade_pruefen || return 1
+    for p in "$DATA_PATH" "$MEDIA_PATH" "$BACKUP_PATH"; do tun ordner_anlegen "$p" || return 1; done
     # Hier legt die App Update-Anfragen ab. Den Ordner legt der Benutzer der App selbst an: Tauscht der Container ihn
     # zwischendurch gegen einen Link, folgt dem dann niemand mit den Rechten von root.
     als_app sh -c '[ -L "$1" ] && rm -f -- "$1"; mkdir -p -- "$1" && chmod 700 -- "$1"' sh "$DATA_PATH/ops"
@@ -608,8 +709,10 @@ installieren() {
 
 if [[ $TUI == 1 ]]; then
   # Der Balken liest aus einer Röhre. Solange sie offen ist, bleibt er stehen.
-  FIFO=$(mktemp -u)
-  mkfifo "$FIFO"
+  # In einem eigenen, neuen Ordner (0700): Einen festen oder erratenen Namen in /tmp könnte ein anderer Benutzer belegen.
+  FIFODIR=$(mktemp -d)
+  FIFO=$FIFODIR/fortschritt
+  mkfifo -m 600 "$FIFO"
   whiptail --backtitle "$BACK" --title "$(L "Installing Ophanim" "Ophanim wird installiert")" --gauge "$(L "Preparing" "Vorbereiten")" 8 $W 0 <"$FIFO" &
   GAUGE=$!
   exec 4>"$FIFO"
@@ -620,7 +723,7 @@ if [[ $TUI == 1 ]]; then
   set -e
   exec 4>&-
   wait $GAUGE 2>/dev/null || true
-  rm -f "$FIFO"
+  rm -rf -- "$FIFODIR"
   if [[ $STATUS != 0 ]]; then
     ENDE=$(tail -25 "$LOG")
     wt --title "$(L "Installation failed" "Installation fehlgeschlagen")" --scrolltext --msgbox "$(L "End of $LOG:

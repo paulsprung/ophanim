@@ -18,6 +18,10 @@ const facePath = (p: Person, sid: number) => apiPath`/people/${p.id}/samples/${s
 // Der Zeitpunkt im Pfad lädt das Bild neu, wenn die Person erneut unterschreibt. Der Server beachtet ihn nicht.
 const sigPath = (p: Person) => apiPath`/people/${p.id}/signature.png?v=${Math.round(p.self_consent_at ?? 0)}`;
 const Pending = () => <span className="state"><i className="lamp warn" aria-hidden />{t("Waiting for signature")}</span>;
+// Fotos vom Handy-Link erkennen erst nach der Freigabe durch einen Administrator. Ältere Server kennen das Feld nicht: dann gilt alles als freigegeben.
+type Sample = Person["samples"][number] & { approved?: boolean };
+const approvedOf = (p: Person) => (p.samples as Sample[]).filter((s) => s.approved !== false);
+const waitingOf = (p: Person) => (p.samples as Sample[]).filter((s) => s.approved === false);
 
 export default function PeoplePage() {
   const { cams } = useApp();
@@ -73,19 +77,23 @@ export default function PeoplePage() {
         ) : (
           <div className="scroll-x"><table className="list people">
             <thead><tr><th>{t("Name")}</th><th>{t("Photos")}</th><th className="opt">{t("Last recognised")}</th><th /></tr></thead>
-            <tbody>{data.people.map((p) => (
+            <tbody>{data.people.map((p) => {
+              const ok = approvedOf(p), wait = waitingOf(p);
+              return (
               <tr key={p.id} className="click" tabIndex={0} onClick={() => setOpenId(p.id)} onKeyDown={(e) => e.key === "Enter" && e.target === e.currentTarget && setOpenId(p.id)}>
                 <td><b>{p.name}</b><div className="muted small">{p.consent_pending ? <Pending /> : consentLine(p)}</div></td>
-                <td>{p.consent_pending ? <span className="muted small">{t("No photos yet")}</span> : p.samples.length ? (
+                <td>{p.consent_pending ? <span className="muted small">{t("No photos yet")}</span> : ok.length || wait.length ? (
                   <span className="thumbs">
-                    {p.samples.slice(0, 5).map((s) => <Img key={s.id} path={facePath(p, s.id)} alt="" />)}
-                    <span className="muted small num">{plural(p.samples.length, "{n} photo", "{n} photos")}</span>
+                    {ok.slice(0, 5).map((s) => <Img key={s.id} path={facePath(p, s.id)} alt="" />)}
+                    {!!ok.length && <span className="muted small num">{plural(ok.length, "{n} photo", "{n} photos")}</span>}
+                    {!!wait.length && <span className="tag yellow num">{plural(wait.length, "{n} photo waiting for approval", "{n} photos waiting for approval")}</span>}
                   </span>
                 ) : <span className="tag yellow">{t("No photos yet")}</span>}</td>
                 <td className="opt num">{p.last_seen ? <><span className="nowrap">{fDateTime(p.last_seen, { seconds: false })}</span>{p.last_camera && <div className="muted small">{p.last_camera}</div>}</> : <span className="muted">{t("Never")}</span>}</td>
                 <td><div className="row end"><button className="btn quiet danger" onClick={(e) => { e.stopPropagation(); remove(p); }}>{t("Delete")}</button></div></td>
               </tr>
-            ))}</tbody>
+              );
+            })}</tbody>
           </table></div>
         )}
       </Section>
@@ -187,6 +195,12 @@ function PersonDialog({ p, first, phone, onClose, onChanged, onDelete }: { p: Pe
     if (ok) toast(plural(ok, "{n} photo added.", "{n} photos added."));
   };
   const drop = (sid: number) => run(async () => { await api(apiPath`/people/${p.id}/samples/${sid}`, "DELETE"); await onChanged(); toast(t("Photo removed.")); });
+  const ok = approvedOf(p), wait = waitingOf(p);
+  const approve = () => run(async () => {
+    await api(apiPath`/people/${p.id}/samples/approve`, "POST", {});
+    await onChanged();
+    toast(plural(wait.length, "{n} photo approved.", "{n} photos approved."));
+  });
 
   return (
     <Dialog wide title={p.name} onClose={onClose}>
@@ -199,15 +213,38 @@ function PersonDialog({ p, first, phone, onClose, onChanged, onDelete }: { p: Pe
         </div>
 
         <div className="dlg-group photos-head">
-          <h3>{t("Photos")}{!!p.samples.length && <span className="muted num"> {p.samples.length}</span>}</h3>
+          <h3>{t("Photos")}{!!ok.length && <span className="muted num"> {ok.length}</span>}</h3>
           {phone && !showLink && <button type="button" className="btn" disabled={busy} onClick={newLink}><Smartphone size={18} aria-hidden />{t("Teach with phone")}</button>}
         </div>
         {showLink && <PhoneLink p={p} link={link} since={since} busy={busy} onNew={newLink} onChanged={onChanged}
           onClose={() => { setLinkOpen(false); setLink(null); }}
           onRevoke={() => run(async () => { await api(apiPath`/people/${p.id}/enroll-link`, "DELETE"); await onChanged(); setLinkOpen(false); setLink(null); toast(t("Link revoked.")); })} />}
         {!pending && <>
+        {!!wait.length && (
+          // Fotos vom Handy warten, bis du sie angesehen hast. Erst die Freigabe macht sie zum Maßstab für die Erkennung.
+          <section className="phone-link" aria-labelledby="waiting-head">
+            <header>
+              <h4 id="waiting-head">{t("Photos from the phone")}</h4>
+              <span className="state"><i className="lamp warn" aria-hidden />{t("Waiting for approval")}</span>
+            </header>
+            <div className="phone-link-end">
+              <div className="face-grid grow">
+                {wait.map((s, i) => (
+                  <figure key={s.id} className={`face ${s.created_at >= since ? "fresh" : ""}`}>
+                    <Img path={facePath(p, s.id)} alt={t("Photo from the phone {n}", { n: i + 1 })} />
+                    <button type="button" className="face-x" disabled={busy} aria-label={t("Reject photo {n}", { n: i + 1 })} title={t("Reject photo")} onClick={() => drop(s.id)}><X size={14} /></button>
+                  </figure>
+                ))}
+              </div>
+            </div>
+            <div className="phone-link-end">
+              <span className="grow muted small">{t("Recognition uses them only after you approve. Remove any photo that does not show {name}.", { name: p.name })}</span>
+              <button type="button" className="btn" disabled={busy} onClick={approve}><Tick size={18} aria-hidden />{plural(wait.length, "Approve photo", "Approve photos")}</button>
+            </div>
+          </section>
+        )}
         <div className="face-grid">
-          {p.samples.map((s, i) => (
+          {ok.map((s, i) => (
             <figure key={s.id} className={`face ${s.source === "phone" && s.created_at >= since ? "fresh" : ""}`}>
               <Img path={facePath(p, s.id)} alt={t("Face photo {n}", { n: i + 1 })} />
               {s.source !== "upload" && <span className="src">{s.source === "phone" ? t("Phone") : t("From event")}</span>}
@@ -248,6 +285,7 @@ function PhoneLink({ p, link, since, busy, onNew, onChanged, onClose, onRevoke }
   const expires = p.enroll?.expires_at ?? link?.expires_at ?? since + LINK_SECONDS;
   const left = Math.max(0, Math.ceil(expires - now));
   const added = p.samples.filter((s) => s.source === "phone" && s.created_at >= since).length;
+  const waiting = waitingOf(p).filter((s) => s.created_at >= since).length;
   const state = p.enroll && left > 0 ? "open" : added && left > 0 ? "done" : "closed";
   // Hat inzwischen jemand anderes einen neuen Link erzeugt, gilt der eigene QR-Code nicht mehr.
   const qr = link && (!p.enroll || p.enroll.expires_at === link.expires_at) ? link : null;
@@ -281,7 +319,7 @@ function PhoneLink({ p, link, since, busy, onNew, onChanged, onClose, onRevoke }
               : <><p>{t("The code is only shown when the link is created.")}</p><button type="button" className="btn" disabled={busy} onClick={onNew}>{t("New link")}</button></>}
           </div>
           <div className="phone-info">
-            <p className="muted small">{t("Open on the person's phone. They sign the consent there.")}</p>
+            <p className="muted small">{t("Open on the person's phone. They sign the consent there. You approve the photos afterwards.")}</p>
             {qr && (
               <div className="copy-row">
                 <input ref={url} className="input" readOnly value={qr.url} aria-label={t("Link")} onFocus={(e) => e.target.select()} />
@@ -302,7 +340,8 @@ function PhoneLink({ p, link, since, busy, onNew, onChanged, onClose, onRevoke }
         // Abgeschlossen oder abgelaufen: eine Zeile mit dem Ergebnis, kein leerer Platz für den Code.
         <div className="phone-link-end">
           {state === "done" && <Tick size={20} aria-hidden />}
-          <span className="grow">{p.consent_pending ? t("Not signed yet.") : added ? plural(added, "{n} photo from the phone added.", "{n} photos from the phone added.") : t("No photos came from the phone.")}</span>
+          <span className="grow">{p.consent_pending ? t("Not signed yet.") : waiting ? plural(waiting, "{n} photo from the phone, approve it below.", "{n} photos from the phone, approve them below.")
+            : added ? plural(added, "{n} photo from the phone added.", "{n} photos from the phone added.") : t("No photos came from the phone.")}</span>
           {!p.consent_pending && <button type="button" className="btn quiet" onClick={onClose}>{t("Close")}</button>}
           <button type="button" className="btn" disabled={busy} onClick={onNew}>{t("New link")}</button>
         </div>

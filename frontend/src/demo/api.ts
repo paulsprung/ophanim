@@ -90,21 +90,29 @@ let exportsList: ExportRow[] = SITE ? [
 // Erfundene Personen. Ihre "Fotos" sind gezeichnete Umrisse, keine Gesichter echter Menschen, die Unterschriften Kritzeleien.
 const FACE_CAMS = SITE ? [6] : [1, 5];
 let sampleId = 100;
-const sample = (source: Person["samples"][number]["source"], ago = 0) => ({ id: ++sampleId, source, created_at: now() - ago });
+// Fotos vom Handy-Link warten wie beim Server auf die Freigabe, alle anderen zählen sofort.
+const sample = (source: Person["samples"][number]["source"], ago = 0, approved = source !== "phone") => ({ id: ++sampleId, source, created_at: now() - ago, approved });
+type Sample = ReturnType<typeof sample>;
+const approvedOf = (p: Person) => (p.samples as Sample[]).filter((s) => s.approved !== false);
+// Im Protokoll steht eine Person nur mit Nummer, wie beim Server. Der Handy-Link schreibt als "enroll-link".
+const ref = (p: Person | number) => `person #${typeof p === "number" ? p : p.id}`;
+const LINK_USER = "enroll-link";
 let people: Person[] = [
   { id: 1, name: "Paul Kramer", consent_at: now() - 41 * 86400, consent_by: "admin", consent_note: t("Signed form, privacy folder 2026"), created_at: now() - 41 * 86400, last_seen: null, last_camera: "", self_consent_at: null, consent_pending: false, signed: false, enroll: null, samples: [sample("upload", 41 * 86400), sample("upload", 41 * 86400), sample("event", 9 * 86400)] },
   // Lena Ott hat ihr Gesicht selbst mit dem Handy eingelernt und dort unterschrieben.
-  { id: 2, name: "Lena Ott", consent_at: now() - 12 * 86400, consent_by: "admin", consent_note: t("Employment contract, annex 3"), created_at: now() - 12 * 86400, last_seen: null, last_camera: "", self_consent_at: now() - 12 * 86400 + 240, consent_pending: false, signed: true, enroll: null, samples: ["center", "left", "right", "up", "down"].map(() => sample("phone", 12 * 86400 - 300)) },
+  { id: 2, name: "Lena Ott", consent_at: now() - 12 * 86400, consent_by: "admin", consent_note: t("Employment contract, annex 3"), created_at: now() - 12 * 86400, last_seen: null, last_camera: "", self_consent_at: now() - 12 * 86400 + 240, consent_pending: false, signed: true, enroll: null, samples: ["center", "left", "right", "up", "down"].map(() => sample("phone", 12 * 86400 - 300, true)) },
   // Jonas Becker soll am Handy unterschreiben und hat es noch nicht getan. Die Handy-Seite der Vorführung (#enroll) gehört ihm.
   { id: 3, name: "Jonas Becker", consent_at: now() - 7200, consent_by: "", consent_note: "", created_at: now() - 7200, last_seen: null, last_camera: "", self_consent_at: null, consent_pending: true, signed: false, enroll: null, samples: [] },
+  // Mira Sommer hat heute am Handy unterschrieben und eingelernt. Ihre Fotos warten auf die Freigabe.
+  { id: 4, name: "Mira Sommer", consent_at: now() - 3000, consent_by: "", consent_note: t("Signed on their own phone"), created_at: now() - 3600, last_seen: null, last_camera: "", self_consent_at: now() - 3000, consent_pending: false, signed: true, enroll: null, samples: ["center", "left", "right", "up", "down"].map(() => sample("phone", 2900)) },
 ];
 /** Unterschriften als Bild-URL: vom Handy der Vorführung ein echtes PNG, sonst eine gezeichnete Kritzelei. */
-const sigs: Record<number, string> = { 2: scribble("Lena Ott") };
+const sigs: Record<number, string> = { 2: scribble("Lena Ott"), 4: scribble("Mira Sommer") };
 /** Unterschrift am Handy, wie beim Server: Wer noch ausstand, gilt ab jetzt als eingewilligt. */
 function signed(p: Person, png: string) {
   sigs[p.id] = png; p.signed = true; p.self_consent_at = now();
   if (p.consent_pending) Object.assign(p, { consent_pending: false, consent_at: p.self_consent_at, consent_note: t("Signed on their own phone") });
-  log("face_consent", p.name, t("Signed on their own device"), p.name, now(), "10.0.30.57");
+  log("face_consent", ref(p), t("Signed on their own device"), LINK_USER, now(), "10.0.30.57");
 }
 /** Schreibschrift aus Schleifen (Trochoide) mit wechselnder Höhe, leicht schräg, mit einem Schwung darunter. */
 function scribble(name: string) {
@@ -144,7 +152,7 @@ faces.of = (a: Actor) => {
   if (a.label !== "person" || Date.now() / 1000 - a.start < 3) return NONE;
   const on = a.start < T0 ? FACE_CAMS.includes(a.cam) : conf.faces_enabled && full[a.cam]?.face_recognition;
   const bucket = Math.floor(a.seed * 10), pid = bucket < 2 ? 1 : bucket < 4 ? 2 : bucket === 4 ? 3 : 0;
-  const p = on && pid ? people.find((x) => x.id === pid && x.samples.length) : undefined;
+  const p = on && pid ? people.find((x) => x.id === pid && approvedOf(x).length) : undefined;
   return p ? { person: { id: p.id, name: p.name }, person_score: Math.round((0.58 + ((a.seed * 97) % 1) * 0.34) * 100) / 100 } : NONE;
 };
 /** Wie der Server: zuletzt erkannt, Zahl der Fotos und Personen. */
@@ -181,7 +189,7 @@ function learn(p: Person, poses: Pose[], ip: string) {
   p.samples.push(sample("phone"));
   if (p.enroll) p.enroll.poses = [...poses];
   const done = poses.length === POSES.length;
-  if (done) { p.enroll = null; log("face_added", p.name, t("Phone, {n} directions", { n: POSES.length }), p.name, now(), ip); }
+  if (done) { p.enroll = null; log("face_added", ref(p), t("Phone, {n} directions, waiting for approval", { n: POSES.length }), LINK_USER, now(), ip); }
   return { pose, done };
 }
 function simulatePhone(p: Person) {
@@ -197,7 +205,7 @@ function simulatePhone(p: Person) {
     if (learn(p, poses, "10.0.30.57").done) clearInterval(phoneSim[p.id]);
   }, 1000);
 }
-const faceEngine = () => ({ available: true, error: "", samples: people.reduce((n, p) => n + p.samples.length, 0), people: people.filter((p) => p.samples.length).length, compare_ms: 0.4 });
+const faceEngine = () => ({ available: true, error: "", samples: people.reduce((n, p) => n + approvedOf(p).length, 0), people: people.filter((p) => approvedOf(p).length).length, compare_ms: 0.4 });
 /** Neutraler Umriss als Bild: Kopf und Schultern, je Person ein Farbton, je Foto leicht gedreht. */
 function silhouette(pid: number, sid: number) {
   const hue = [205, 28, 160, 265, 340, 95][pid % 6], dx = (((sid * 7) % 5) - 2) * 6, dy = ((sid * 3) % 3) - 1;
@@ -209,10 +217,11 @@ const auditLog: any[] = [];
 const log = (action: string, target = "", detail = "", user = current, ts = now(), ip = "10.0.10.24") => auditLog.unshift({ id: 1000 + auditLog.length, ts, user, ip, action, target, detail });
 const keyOf = (user: string, args: string) => t("Key owned by {user}. {args}", { user, args }).trim();
 const reasonOf = (id: number, reason: string) => t("Export {id}. Reason: {reason}", { id, reason });
-const SITE_LOG: any[] = [["login", "", "Passkey", "admin", 5200], ["live_view", "Serverraum", "", "technik", 6100], ["alarm", "Serverraum", t("Rule “{name}”", { name: t("Person outside working hours") }), "system", 8990], ["playback", "Serverraum", "", "bereitschaft", 8700], ["export_requested", "Serverraum", reasonOf(1, t("Unclear entry in the evening, ticket 4711")), "admin", 1400], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 6"), `KI:${AI_KEY}`, 900], ["user_created", "klima", t("Role user. Access ends in 2 days"), "admin", 90000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000], ["face_recognized", "Serverraum", t("{name}, event {id}, {score} % match", { name: "Lena Ott", id: 9120, score: 68 }), "system", 3100]];
+const SITE_LOG: any[] = [["login", "", "Passkey", "admin", 5200], ["live_view", "Serverraum", "", "technik", 6100], ["alarm", "Serverraum", t("Rule “{name}”", { name: t("Person outside working hours") }), "system", 8990], ["playback", "Serverraum", "", "bereitschaft", 8700], ["export_requested", "Serverraum", reasonOf(1, t("Unclear entry in the evening, ticket 4711")), "admin", 1400], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 6"), `KI:${AI_KEY}`, 900], ["user_created", "klima", t("Role user. Access ends in 2 days"), "admin", 90000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000], ["face_recognized", "Serverraum", t("person #{pid}, event {id}, {score} % match", { pid: 2, id: 9120, score: 68 }), "system", 3100]];
 (SITE ? SITE_LOG : [["login", "", "Passkey", "admin", 5200], ["live_view", "Hof", "", "wache", 6100], ["mcp_call", "ophanim_security_check", keyOf("admin", ""), `KI:${AI_KEY}`, 940], ["mcp_call", "ophanim_diagnose_camera", keyOf("admin", "camera_id 4"), `KI:${AI_KEY}`, 900], ["export_requested", "Hof", reasonOf(2, t("Damage at ramp 3, case 2291")), "leitung", 2400], ["playback", "Hof", "", "leitung", 2700], ["login_failed", "", t("Second factor"), "praktikum", 7300], ["export_approved", "Tor Nord", t("Export {id} by {user}", { id: 1, user: "admin" }), "leitung", 87000], ["settings_changed", "", "four_eyes_export=True", "admin", 180000],
-  ["face_recognized", "Empfang", t("{name}, event {id}, {score} % match", { name: "Paul Kramer", id: 48213, score: 71 }), "system", 1900], ["face_recognized", "Tor Nord", t("{name}, event {id}, {score} % match", { name: "Lena Ott", id: 48190, score: 64 }), "system", 6900],
-  ["face_added", "Lena Ott", t("Phone, {n} directions", { n: 5 }), "Lena Ott", 12 * 86400 - 300], ["face_consent", "Lena Ott", t("Signed on their own device"), "Lena Ott", 12 * 86400 - 240], ["person_created", "Jonas Becker", t("Consent pending, the person signs on their phone"), "admin", 7200], ["enroll_link_created", "Jonas Becker", t("Valid for {n} minutes", { n: 15 }), "admin", 7195], ["enroll_link_created", "Lena Ott", t("Valid for {n} minutes", { n: 15 }), "admin", 12 * 86400 - 120], ["person_created", "Lena Ott", t("Consent: {note}", { note: t("Employment contract, annex 3") }), "admin", 12 * 86400], ["settings_changed", "", "faces_enabled=True", "admin", 41 * 86400 + 600]]).sort((a, b) => (b[4] as number) - (a[4] as number)).forEach(([a, t, d, u, s]) => log(a as string, t as string, d as string, u as string, now() - (s as number)));
+  ["face_recognized", "Empfang", t("person #{pid}, event {id}, {score} % match", { pid: 1, id: 48213, score: 71 }), "system", 1900], ["face_recognized", "Tor Nord", t("person #{pid}, event {id}, {score} % match", { pid: 2, id: 48190, score: 64 }), "system", 6900],
+  ["face_added", ref(2), t("Phone, {n} directions", { n: 5 }), LINK_USER, 12 * 86400 - 300], ["faces_approved", ref(2), t("{n} photos from the phone", { n: 5 }), "admin", 12 * 86400 - 200], ["face_consent", ref(2), t("Signed on their own device"), LINK_USER, 12 * 86400 - 240], ["person_created", ref(3), t("Consent pending, the person signs on their phone"), "admin", 7200], ["enroll_link_created", ref(3), t("Valid for {n} minutes", { n: 15 }), "admin", 7195], ["enroll_link_created", ref(2), t("Valid for {n} minutes", { n: 15 }), "admin", 12 * 86400 - 120], ["person_created", ref(2), t("Consent: {note}", { note: t("Employment contract, annex 3") }), "admin", 12 * 86400],
+  ["person_created", ref(4), t("Consent pending, the person signs on their phone"), "admin", 3600], ["enroll_link_created", ref(4), t("Valid for {n} minutes", { n: 15 }), "admin", 3590], ["face_consent", ref(4), t("Signed on their own device"), LINK_USER, 3000], ["face_added", ref(4), t("Phone, {n} directions, waiting for approval", { n: 5 }), LINK_USER, 2900], ["person_deleted", ref(5), "", "admin", 20 * 86400], ["settings_changed", "", "faces_enabled=True", "admin", 41 * 86400 + 600]]).sort((a, b) => (b[4] as number) - (a[4] as number)).forEach(([a, t, d, u, s]) => log(a as string, t as string, d as string, u as string, now() - (s as number)));
 
 // ---------------------------------------------------------------- Rechte
 
@@ -385,7 +394,7 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       return {};
     case "mcp":
       adminOnly();
-      if (method === "GET") return { enabled: conf.mcp_enabled, url: "https://ophanim.nordlicht.example/mcp", scopes: { read: t("Read status, cameras, events, storage and security check"), people: t("Read the user list and audit log"), images: t("View snapshots and event images") }, tokens: [...tokens] };
+      if (method === "GET") return { enabled: conf.mcp_enabled, url: "https://ophanim.nordlicht.example/mcp", scopes: { read: t("Read status, cameras, events, storage and security check"), people: t("Read the user list and audit log, never names of recognised people"), images: t("View snapshots and event images") }, tokens: [...tokens] };
       if (method === "DELETE") { tokens = tokens.filter((t) => t.id !== +seg[2]); return {}; }
       tokens.push({ id: Date.now(), name: body.name, hint: "oph_DEMO", owner: current, scopes: body.scopes, allowed_nets: body.allowed_nets, expires_at: body.days ? now() + body.days * 86400 : null, created_at: now(), last_used: null, last_ip: "", calls: 0 });
       log("mcp_token_created", body.name);
@@ -399,7 +408,7 @@ export async function demoApi(path: string, method: string, body: any): Promise<
         if (!body.consent && !sign) throw new ApiError(400, t("Confirm that this person has explicitly consented."));
         const p: Person = { id: Math.max(0, ...people.map((x) => x.id)) + 1, name: String(body.name).trim().slice(0, 120), consent_at: now(), consent_by: sign ? "" : current, consent_note: sign ? "" : String(body.consent_note ?? "").trim(), created_at: now(), last_seen: null, last_camera: "", self_consent_at: null, consent_pending: sign, signed: false, enroll: null, samples: [] };
         people = [...people, p].sort((a, b) => a.name.localeCompare(b.name));
-        log("person_created", p.name, sign ? t("Consent pending, the person signs on their phone") : t("Consent: {note}", { note: p.consent_note || "-" }));
+        log("person_created", ref(p), sign ? t("Consent pending, the person signs on their phone") : t("Consent: {note}", { note: p.consent_note || "-" }));
         return personView(p);
       }
       const p = people.find((x) => x.id === id);
@@ -408,25 +417,37 @@ export async function demoApi(path: string, method: string, body: any): Promise<
         clearInterval(phoneSim[p.id]);
         if (method === "DELETE") { p.enroll = null; return personView(p); }
         p.enroll = { expires_at: now() + LINK_SECONDS, poses: [] };
-        log("enroll_link_created", p.name, t("Valid for {n} minutes", { n: LINK_SECONDS / 60 }));
+        log("enroll_link_created", ref(p), t("Valid for {n} minutes", { n: LINK_SECONDS / 60 }));
         simulatePhone(p);
         return { url: "https://ophanim.nordlicht.example/enroll/demo-link", qr: demoQr(), expires_at: p.enroll.expires_at };
       }
       if (seg[2] === "samples") {
-        if (method === "DELETE") { p.samples = p.samples.filter((s) => s.id !== parseInt(seg[3])); log("face_removed", p.name); return personView(p); }
+        if (method === "DELETE") {
+          const gone = (p.samples as Sample[]).find((s) => s.id === parseInt(seg[3]));
+          p.samples = p.samples.filter((s) => s !== gone);
+          log("face_removed", ref(p), gone && !gone.approved ? t("Not approved") : "");
+          return personView(p);
+        }
+        if (seg[3] === "approve") {
+          const wait = (p.samples as Sample[]).filter((s) => !s.approved && (!body?.ids || body.ids.includes(s.id)));
+          if (!wait.length) throw new ApiError(400, t("No photos are waiting for approval."));
+          wait.forEach((s) => { s.approved = true; });
+          log("faces_approved", ref(p), t("{n} photos from the phone", { n: wait.length }));
+          return personView(p);
+        }
         if (p.consent_pending) throw new ApiError(409, t("This person has not signed the consent yet."));
         if (p.samples.length >= 20) throw new ApiError(400, t("A person can have at most {n} photos. Remove one first.", { n: 20 }));
         await wait(420);
-        if (seg[3] === "from-event") { p.samples.push(sample("event")); log("face_added", p.name, t("Event {id}", { id: seg[4] })); return personView(p); }
+        if (seg[3] === "from-event") { p.samples.push(sample("event")); log("face_added", ref(p), t("Event {id}", { id: seg[4] })); return personView(p); }
         // Sehr kleine Dateien enthalten kein brauchbares Gesicht. So zeigt die Vorführung auch die Ablehnung eines Fotos.
         if (body instanceof Blob && body.size < 4000) throw new ApiError(400, t("No face found in this image. Use a photo where the face is clearly visible."));
         p.samples.push(sample("upload"));
-        log("face_added", p.name, t("Photo"));
+        log("face_added", ref(p), t("Photo"));
         return personView(p);
       }
-      if (method === "DELETE") { clearInterval(phoneSim[p.id]); people = people.filter((x) => x.id !== id); log("person_deleted", p.name); return { ok: true }; }
+      if (method === "DELETE") { clearInterval(phoneSim[p.id]); people = people.filter((x) => x.id !== id); log("person_deleted", ref(p)); return { ok: true }; }
       Object.assign(p, { name: String(body.name).trim().slice(0, 120), consent_note: String(body.consent_note ?? "").trim() });
-      log("person_updated", p.name);
+      log("person_updated", ref(p));
       return personView(p);
     }
     case "enroll": {
@@ -453,7 +474,7 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       } else if (seg[2] === "finish") {
         if (!["center", "left", "right"].every((x) => v.poses.includes(x as Pose))) throw new ApiError(400, t("Look straight ahead and turn your head to both sides first."));
         v.used = true;
-        log("face_added", p.name, t("Phone, {n} directions", { n: v.poses.length }), p.name, now(), "10.0.30.57");
+        log("face_added", ref(p), t("Phone, {n} directions, waiting for approval", { n: v.poses.length }), LINK_USER, now(), "10.0.30.57");
         return { done: true };
       }
       return visitState(v);

@@ -1,6 +1,6 @@
 import { Eye, EyeOff, Plus, X } from "lucide-react";
-import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, rootCertFingerprint, type Sched } from "./api";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { api, ApiError, type Sched } from "./api";
 import { NumInput, TimeInput } from "./fields";
 import { t } from "./i18n";
 
@@ -157,12 +157,12 @@ export function Check({ checked, onChange, label, hint, disabled }: { checked: b
 }
 
 /** Schieberegler mit Wert daneben. label: Name für Bildschirmleser, wenn keine sichtbare Beschriftung das Feld umschließt. */
-export function Range({ value, min, max, step = 1, onCommit, unit = "", live, label }: { value: number; min: number; max: number; step?: number; onCommit: (v: number) => void; unit?: string; live?: boolean; label?: string }) {
+export function Range({ value, min, max, step = 1, onCommit, unit = "", live, label, disabled }: { value: number; min: number; max: number; step?: number; onCommit: (v: number) => void; unit?: string; live?: boolean; label?: string; disabled?: boolean }) {
   const [v, set] = useState(value);
   useEffect(() => set(value), [value]);
   return (
     <div className="rangewrap">
-      <input type="range" aria-label={label} aria-valuetext={unit ? `${v}${unit}` : undefined} min={min} max={max} step={step} value={v} onChange={(e) => { set(+e.target.value); if (live) onCommit(+e.target.value); }} onPointerUp={() => v !== value && onCommit(v)} onKeyUp={() => v !== value && onCommit(v)} />
+      <input type="range" aria-label={label} disabled={disabled} aria-valuetext={unit ? `${v}${unit}` : undefined} min={min} max={max} step={step} value={v} onChange={(e) => { set(+e.target.value); if (live) onCommit(+e.target.value); }} onPointerUp={() => v !== value && onCommit(v)} onKeyUp={() => v !== value && onCommit(v)} />
       <span className="num">{v}{unit}</span>
     </div>
   );
@@ -232,9 +232,9 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   return <div className="empty"><strong>{title}</strong>{children}</div>;
 }
 
-/** Fingerabdruck des Stammzertifikats neben dem Link zum Herunterladen. Ohne https oder bei einem Fehler: nichts. */
-export function CertFingerprint() {
-  const [fp, setFp] = useState("");
-  useEffect(() => { let off = false; rootCertFingerprint().then((f) => !off && setFp(f)); return () => { off = true; }; }, []);
-  return fp ? <p className="muted small certfp">{t("Compare with the fingerprint shown at installation.")}<br />SHA-256 <code className="hint">{fp.split(":").map((b, i) => <Fragment key={i}>{i > 0 && <>:<wbr /></>}{b}</Fragment>)}</code></p> : null;
+/** Hinweis neben jedem Link zum Stammzertifikat. Einen Fingerabdruck rechnet die Seite bewusst nicht selbst aus: Wer die
+ * Seite nach einer weggeklickten Zertifikatswarnung sieht, könnte von einem Angreifer stammen, der zu seinem gefälschten
+ * Zertifikat den echten Fingerabdruck anzeigt. Verlässlich ist nur, was das Gerät beim Installieren zeigt. */
+export function CertHint() {
+  return <span className="muted small certhint">{t("When installing, your device shows a fingerprint. It must match the one shown at the end of the installation.")}</span>;
 }

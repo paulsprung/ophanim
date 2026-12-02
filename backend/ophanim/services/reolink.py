@@ -15,6 +15,8 @@ from urllib.parse import urlparse
 import aiohttp
 from reolink_aio.api import SSL_CONTEXT as REOLINK_SSL
 from reolink_aio.api import Host
+from reolink_aio.baichuan.base_protocol import BaichuanBaseClientProtocol
+from reolink_aio.baichuan.util import HEADER_MAGIC
 from reolink_aio.enums import (
     AntiFlickerEnum, DayNightEnum, ExposureEnum, HDREnum, SpotlightModeEnum, TrackMethodEnum,
 )
@@ -217,6 +219,17 @@ CONTROLS: list[Control] = [
             lambda h, c, v: h.set_ftp(c, v)),
 ]
 
+# Damit ließe sich verhindern, dass überhaupt etwas aufgezeichnet wird: Privatmodus, SD-Aufnahme, Stream-Einstellungen,
+# die die Aufnahme abbrechen oder unbrauchbar machen, und die Erkennung der Kamera, von der Ereignisaufnahmen abhängen.
+# Das schaltet wie die entsprechenden Felder der Kamera (api/cameras.py, ADMIN_FIELDS) nur ein Administrator.
+ADMIN_CONTROLS = {"privacy_mode", "sd_recording", "encoding", "bitrate_main", "fps_main", "bitrate_sub", "fps_sub", "md_sensitivity"}
+_ADMIN_CONTROL_PREFIXES = ("ai_sens:", "ai_delay:")
+
+
+def admin_control(key: str) -> bool:
+    return key in ADMIN_CONTROLS or key.startswith(_ADMIN_CONTROL_PREFIXES)
+
+
 _AI_NAMES = {"person": "People", "vehicle": "Vehicles", "animal": "Animals", "face": "Faces", "package": "Packages"}
 
 
@@ -258,6 +271,45 @@ class _CappedResponse(aiohttp.ClientResponse):
                 raise
             self._body = bytes(buf)
         return await super().read()
+
+
+# Größte Nachricht, die Ophanim über Baichuan (Port 9000) annimmt. reolink_aio glaubt der Länge im Kopf jeder Nachricht
+# (bis 4 GB) und hängt bis dahin alles an einen Puffer an, auf der Ereignisschleife des ganzen Servers. Eine manipulierte
+# Kamera könnte so Speicher und Rechenzeit aufzehren. Echte Nachrichten sind klein: Befehle und Antworten sind XML von
+# wenigen KB, Aufnahmen von der SD-Karte kommen als Folge vieler Nachrichten mit je einem Stück des Datenstroms. Selbst
+# ein ganzes Schlüsselbild einer 4K-Kamera (1 bis 3 MB) passt mit Abstand hinein, deshalb 8 MB statt knapper 4 MB.
+MAX_BAICHUAN_MESSAGE = 8 * 1024 * 1024
+_BC_MAGIC = bytes.fromhex(HEADER_MAGIC)
+_bc_warned: set[str] = set()
+
+
+def _cap_baichuan() -> None:
+    """Begrenzt den Empfangspuffer von reolink_aio. Wird beim Laden einmal eingesetzt und gilt für TCP und UDP."""
+    orig = BaichuanBaseClientProtocol.bc_data_received
+    if getattr(orig, "_ophanim_capped", False):
+        return
+
+    def bc_data_received(self, data: bytes) -> None:
+        fresh = data[:4] == _BC_MAGIC  # eine neue Nachricht ersetzt bei reolink_aio den Puffer
+        size = len(data) if fresh else len(self._data) + len(data)
+        head = data[:12] if fresh else (self._data[:12] + data[:12])[:12]
+        announced = int.from_bytes(head[8:12], "little") if len(head) >= 12 and head[:4] == _BC_MAGIC else 0
+        if size <= MAX_BAICHUAN_MESSAGE and announced <= MAX_BAICHUAN_MESSAGE:
+            orig(self, data)
+            return
+        self._data = b""
+        if self._host not in _bc_warned:
+            _bc_warned.add(self._host)
+            log.warning("Camera %s announced or sent a Baichuan message over %d MB, connection closed", self._host, MAX_BAICHUAN_MESSAGE >> 20)
+        # Wartende Anfragen bekommen über connection_lost einen Fehler, reolink_aio verbindet sich später neu.
+        if self._transport is not None:
+            self._transport.close()
+
+    bc_data_received._ophanim_capped = True  # type: ignore[attr-defined]
+    BaichuanBaseClientProtocol.bc_data_received = bc_data_received  # type: ignore[method-assign]
+
+
+_cap_baichuan()
 
 
 def make_host(host: str, username: str, password: str) -> Host:
@@ -501,7 +553,7 @@ class ReolinkLink:
                     continue
                 # Beschriftungen stehen englisch in CONTROLS und werden erst hier übersetzt.
                 item = {"key": c.key, "section": _(c.section), "group": _slug(c.section), "label": _(c.label), "kind": c.kind, "value": c.get(h, self.ch),
-                        "hint": _(c.hint) if c.hint else ""}
+                        "hint": _(c.hint) if c.hint else "", "admin": admin_control(c.key)}
                 if c.kind == "range":
                     item |= {"min": c.lo, "max": c.hi, "unit": c.unit}
                 if c.options:

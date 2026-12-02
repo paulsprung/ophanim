@@ -1,7 +1,8 @@
 import { locale, t, who } from "../i18n";
 import { Download, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, fDateTime, fromLocalInput } from "../api";
+import { api, fDateTime, fromLocalInput, type PeopleData } from "../api";
+import { useApp } from "../app";
 import { Download as DownloadLink } from "../media";
 import { Empty, Field, toastError, Section, useLoad } from "../ui";
 import { DateTime, Select } from "../fields";
@@ -13,7 +14,7 @@ const A: Record<string, string> = {
   group_created: t("Group created"), group_updated: t("Group changed"), group_deleted: t("Group deleted"), camera_created: t("Camera added"), camera_updated: t("Camera changed"), camera_deleted: t("Camera deleted"), camera_action: t("Camera controlled"), camera_setting: t("Camera setting changed"), preset_saved: t("Position saved"), preset_deleted: t("Position deleted"), manual_alarm: t("Alarm triggered"),
   rule_created: t("Alarm rule created"), rule_updated: t("Alarm rule changed"), rule_deleted: t("Alarm rule deleted"), alarm: t("Alarm rule triggered"), armed: t("Armed"), disarmed: t("Disarmed"), settings_changed: t("Settings changed"),
   event_updated: t("Event edited"), events_reviewed: t("Events acknowledged"), export_requested: t("Export requested"), export_approved: t("Export approved"), export_rejected: t("Export rejected"), export_done: t("Export finished"), export_failed: t("Export failed"), export_downloaded: t("Export downloaded"), export_deleted: t("Export deleted"), audit_exported: t("Audit log exported"), backup_downloaded: t("Backup downloaded"), disk_pressure: t("Storage low"), bookmark: t("Bookmark added"), plan_created: t("Site plan created"), plan_updated: t("Site plan changed"), plan_deleted: t("Site plan deleted"), mcp_call: t("AI query"), mcp_denied: t("AI access denied"), mcp_token_created: t("AI key created"), mcp_token_deleted: t("AI key deleted"), metrics_key_created: t("Metrics key created"), metrics_disabled: t("Metrics turned off"), update_started: t("Update started"),
-  person_created: t("Known person added"), person_updated: t("Known person changed"), person_deleted: t("Known person deleted"), face_added: t("Face photo added"), face_removed: t("Face photo removed"), face_recognized: t("Person recognised"),
+  person_created: t("Known person added"), person_updated: t("Known person changed"), person_deleted: t("Known person deleted"), face_added: t("Face photo added"), face_removed: t("Face photo removed"), faces_approved: t("Face photos approved"), face_recognized: t("Person recognised"),
   user_unlocked: t("Sign-in unblocked"), push_device_removed: t("Push device removed"), enroll_link_created: t("Phone link created"), enroll_link_revoked: t("Phone link revoked"), face_consent: t("Consent confirmed by the person"),
 };
 
@@ -31,7 +32,16 @@ const SETTINGS: Record<string, string> = {
   max_disk_percent: t("Delete oldest recordings at"), audit_days: t("Keep audit log for"), arm_schedule: t("Arming"), smtp_host: t("Mail server"), smtp_port: t("Port"),
   smtp_security: t("Encryption"), smtp_user: t("User"), smtp_password: t("Password"), smtp_from: t("Sender"), webhook_url: t("Webhook"), key_saved: t("I have backed up secret.key separately"), mcp_enabled: t("MCP access"), faces_enabled: t("Face recognition"),
 };
-const target = (r: Row) => (r.action.startsWith("mcp_") && r.target.startsWith("ophanim_") ? TOOLS[r.target.slice(8)] ?? r.target : r.target);
+// Bekannte Personen stehen im Protokoll nur mit Nummer ("person #12"). Administratoren sehen den heutigen Namen dazu,
+// alle anderen und gelöschte Personen bleiben bei der Nummer. Einträge von vor dem Anlegen gehören zu einer früheren
+// Person mit derselben Nummer und bekommen keinen Namen.
+type Names = Record<number, { name: string; since: number }>;
+const PERSON = /\b[Pp]erson #(\d+)/g;
+const people = (r: Row, s: string, names: Names) => s.replace(PERSON, (_m, id: string) => {
+  const p = names[+id];
+  return p && r.ts >= p.since - 1 ? p.name : t("Person #{id}", { id });
+});
+const target = (r: Row, names: Names) => (r.action.startsWith("mcp_") && r.target.startsWith("ophanim_") ? TOOLS[r.target.slice(8)] ?? r.target : people(r, r.target, names));
 /** Ein Wert eines KI-Aufrufs, so wie ein Mensch ihn liest: camera_id 4 wird "Tor Nord", event_id 12 wird "Ereignis 12". */
 const arg = (k: string, v: string, cams: Record<number, string>) => {
   if (k === "camera_id") return cams[+v] ?? t("Camera {id}", { id: v });
@@ -54,7 +64,7 @@ const args = (raw: string, cams: Record<number, string>) => {
   }
   return pairs.map(([k, v]) => arg(k, v, cams)).join(", ");
 };
-const detail = (r: Row, cams: Record<number, string>) => {
+const detail = (r: Row, cams: Record<number, string>, names: Names) => {
   const d = r.detail;
   if (r.action === "settings_changed" && /^[a-z0-9_]+=/.test(d)) {
     return d.split(/, (?=[a-z0-9_]+=)/).map((p) => {
@@ -70,13 +80,17 @@ const detail = (r: Row, cams: Record<number, string>) => {
     if (m) { const a = args(m[2], cams); return a ? `${m[1]} ${a}` : m[1]; }
   }
   // Ältere Einträge beginnen klein ("second factor").
-  return /^(second factor|zweiter Faktor)$/.test(d) ? d[0].toUpperCase() + d.slice(1) : d;
+  return /^(second factor|zweiter Faktor)$/.test(d) ? d[0].toUpperCase() + d.slice(1) : r.action === "face_recognized" ? people(r, d, names) : d;
 };
 
 export default function AuditPage() {
   // Namen der Kameras für die Angaben der KI-Aufrufe. Ohne Zugriff bleibt es bei "Kamera 4".
   const { data: camList } = useLoad<{ id: number; name: string }[]>("/cameras");
   const cams = Object.fromEntries((camList ?? []).map((c) => [c.id, c.name]));
+  // Namen bekannter Personen nur für Administratoren. Prüfer fragen gar nicht erst.
+  const { me } = useApp();
+  const { data: ppl } = useLoad<PeopleData>(me.role === "admin" ? "/people" : null);
+  const names: Names = Object.fromEntries((ppl?.people ?? []).map((p) => [p.id, { name: p.name, since: p.created_at }]));
   const [f, set] = useState({ user: "", action: "", from: "", to: "" });
   const [rows, setRows] = useState<Row[] | null>(null);
   const [more, setMore] = useState(false);
@@ -108,7 +122,7 @@ export default function AuditPage() {
       </div></Section>
       <Section flush>
       {rows && !rows.length ? <Empty title={t("No entries found")}>{filtered && <button className="btn" onClick={() => set({ user: "", action: "", from: "", to: "" })}>{t("Clear filters")}</button>}</Empty> : <div className="scroll-x"><table className="list audit"><thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th className="opt">{t("Details")}</th></tr></thead><tbody>{rows?.map((r) => (
-        <tr key={r.id}><td className="num nowrap">{fDateTime(r.ts)}</td><td className="nowrap">{who(r.user)}<div className="muted small">{r.ip}</div></td><td>{A[r.action] ?? r.action}</td><td>{target(r)}</td><td className="opt detail">{detail(r, cams)}</td></tr>))}</tbody></table></div>}
+        <tr key={r.id}><td className="num nowrap">{fDateTime(r.ts)}</td><td className="nowrap">{who(r.user)}<div className="muted small">{r.ip}</div></td><td>{A[r.action] ?? r.action}</td><td>{target(r, names)}</td><td className="opt detail">{detail(r, cams, names)}</td></tr>))}</tbody></table></div>}
       </Section>
       {more && rows && <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => load(rows.at(-1)!.id)}>{t("Load older")}</button></div>}
     </div>

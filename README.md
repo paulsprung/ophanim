@@ -41,7 +41,13 @@ the `ophanim` service and shows the setup code. Then open `https://<name>`. Setu
 enter the code, create the administrator, set up the second factor, connect a camera. The code is valid exactly once.
 
 If the unpacked folder is in a user's home directory, the script copies itself to `/opt/ophanim` and runs from there. The
-service starts as root from this folder, so no normal user may be able to change it.
+service starts as root from this folder, so no normal user may be able to change it. `install.sh --update` and the Update
+button never move the folder: they stop with `unsafe_folder`, and `sudo ./install.sh` run once by hand moves it.
+
+`DATA_PATH`, `MEDIA_PATH` and `BACKUP_PATH` are real folders (no links, no `/` at the end), none inside another or inside the
+install folder (recordings and backup in the same folder is allowed). Every folder above them belongs to root and only root
+may write to it. A NAS share may belong to the app's user (uid 10001, e.g. `uid=10001,gid=10001` for CIFS); inside it the
+script creates folders only as that user. Otherwise `install.sh` stops and says which folder to fix.
 
 - **Name instead of IP:** Passkeys are bound to a domain name and need HTTPS. Add an entry in your router or DNS that points to the server. IPv4 only, no AAAA record, no rootless Docker: otherwise the server cannot see which address a request comes from.
 - **Certificate:** Best is one from your company's certificate authority (two PEM files, the script asks for them).

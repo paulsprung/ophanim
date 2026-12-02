@@ -514,6 +514,7 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .savebar span { flex: 1; min-width: 160px; font-weight: 600; }
 .rangewrap { display: grid; grid-template-columns: 1fr 56px; gap: 10px; align-items: center; }
 .rangewrap .num { text-align: right; white-space: nowrap; }
+.rangewrap input:disabled, .rangewrap input:disabled + .num { opacity: 0.5; cursor: default; }
 .days { display: inline-flex; gap: 3px; }
 .days button { min-width: 34px; height: 34px; padding: 0 6px; border: 1px solid var(--line); background: transparent; border-radius: var(--r2); cursor: pointer; font-size: 14px; font-weight: 600; color: var(--ink-2); transition: background-color 0.11s, color 0.11s, border-color 0.11s; }
 .days button[aria-pressed="true"] { background: var(--chip-on); border-color: var(--chip-on); color: var(--chip-on-ink); }
@@ -562,8 +563,8 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .uplog { margin: 0; max-height: 260px; overflow: auto; font: 12.5px/1.5 var(--mono); background: var(--bg); border: 1px solid var(--line); border-radius: var(--r2); padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .certnote { display: grid; gap: 8px; margin-top: 14px; }
 .certnote p { margin: 0; color: var(--ink-2); font-size: 15px; max-width: 70ch; }
-.certfp { margin: 0; }
-.certnote p.certfp { font-size: 14px; }
+.certhint { display: block; margin: 0; max-width: 70ch; }
+.line .certhint { margin-top: 4px; }
 .bars { display: flex; align-items: flex-end; gap: 2px; height: 46px; }
 .bars i { flex: 1; background: var(--ink-2); border-radius: 1px 1px 0 0; min-height: 2px; }
 

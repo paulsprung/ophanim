@@ -37,6 +37,7 @@ from ..security import (
     Ctx, auth_challenges, challenges, check_password_policy, client_ip, consume_second_factor, create_session, ctx, ctx_enrolling, decrypt, encrypt,
     end_session, fresh, generate_recovery_codes, hash_password, known_device, login_limiter, lookup_session, mfa_daily, mfa_limiter, mfa_user_daily,
     needs_enrollment, net_key, pair_failures, reauth_failures, sha256, tickets, user_active, user_failures, verify_password, verify_totp,
+    delete_device_cookie, new_device_salt, set_device_cookie,
 )
 
 router = APIRouter(prefix="/api/auth")
@@ -52,13 +53,17 @@ def shown_name(name: str) -> str:
 
 
 def revoke_everything(db: Session, uid: int) -> None:
-    """Nach Sperre oder Zurücksetzen: Sitzungen, Push-Geräte und KI-Schlüssel eines Benutzers entfernen."""
+    """Nach Sperre oder Zurücksetzen: Sitzungen, Push-Geräte und KI-Schlüssel eines Benutzers entfernen.
+    Auch kein Browser gilt danach mehr als bekannt (neues Salz im Gerätenachweis)."""
     for model in (AuthSession, PushSubscription, McpToken):
         db.execute(delete(model).where(model.user_id == uid))
+    user = db.get(User, uid)
+    if user:
+        new_device_salt(user)
 
 
 def new_user(username: str, **kw) -> User:
-    return User(username=username.strip().lower(), webauthn_id=secrets.token_bytes(32), recovery_codes=[], **kw)
+    return User(username=username.strip().lower(), webauthn_id=secrets.token_bytes(32), recovery_codes=[], device_salt=secrets.token_hex(8), **kw)
 
 
 def me_payload(c: Ctx) -> dict:
@@ -143,20 +148,24 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
     pair = f"{name}|{net_key(ip)}"
     # Die Sperre des ganzen Kontos gilt nicht für Browser, in denen sich der Benutzer schon angemeldet hat.
     # Je Adresse bleibt es bei fünf Versuchen.
-    known = bool(user) and known_device(request, user.id)
-    locked = pair_failures.full(pair) or (user_failures.full(name) and not known)
+    known = bool(user) and known_device(request, user)
+    # Jeder Versuch belegt seinen Platz als Fehlversuch, bevor das Passwort geprüft wird, und gibt ihn zurück, wenn es
+    # stimmt. So kommen gleichzeitige Versuche nicht alle an der Sperre vorbei, bevor der erste gezählt ist.
+    # Eine Adresse, die schon gesperrt ist, zählt nicht weiter zur Sperre des ganzen Kontos.
+    # Sonst könnte jemand von zwei Rechnern aus den echten Besitzer dauerhaft aussperren.
+    pair_slot = pair_failures.take(pair)
+    user_slot = user_failures.take(name) if pair_slot is not None else None
+    locked = pair_slot is None or (user_slot is None and not known)
     ok = verify_password(user.password_hash if user else None, body.password)
+    if ok:
+        # Ein richtiges Passwort zählt nie als Fehlversuch, auch wenn die Anmeldung gesperrt bleibt.
+        pair_failures.give_back(pair, pair_slot)
+        user_failures.give_back(name, user_slot)
     if not user or locked or not ok or not user_active(user):
-        if not ok:
-            # Eine Adresse, die schon gesperrt ist, zählt nicht weiter zur Sperre des ganzen Kontos.
-            # Sonst könnte jemand von zwei Rechnern aus den echten Besitzer dauerhaft aussperren.
-            if not pair_failures.full(pair):
-                user_failures.add(name)
-            pair_failures.add(pair)
-            if user and not locked:
-                user.failed_logins += 1
-                user.locked_until = now() + 900 if pair_failures.full(pair) or user_failures.full(user.username) else 0
-                db.commit()
+        if not ok and user and not locked:
+            user.failed_logins += 1
+            user.locked_until = now() + 900 if pair_failures.full(pair) or user_failures.full(user.username) else 0
+            db.commit()
         audit.log(shown_name(body.username), ip, "login_failed", detail=_("locked") if locked else "")
         raise HTTPException(401, _("Wrong username or password. After too many attempts, sign-in is blocked for 15 minutes."))
     pair_failures.clear(pair)
@@ -464,6 +473,9 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db, s
         db.commit()
         audit.log(found[1].username, client_ip(request), "logout")
     response.delete_cookie(settings.cookie_name, path="/", secure=settings.secure, httponly=True, samesite="strict")
+    # Auch der Gerätenachweis verschwindet aus diesem Browser. Ein neues Salz gibt es dafür nicht, das meldete auch alle
+    # anderen bekannten Browser des Benutzers ab.
+    delete_device_cookie(response)
     # Nichts Gesehenes bleibt im Zwischenspeicher des Browsers liegen, wichtig an geteilten Arbeitsplätzen.
     response.headers["Clear-Site-Data"] = '"cache"'
     return {"ok": True}
@@ -475,7 +487,7 @@ class PasswordIn(BaseModel):
 
 
 @router.post("/password")
-def change_password(body: PasswordIn, c: Ctx = Depends(fresh)):
+def change_password(body: PasswordIn, response: Response, c: Ctx = Depends(fresh)):
     """Verlangt eine frische Anmeldung, also auch den zweiten Faktor. Das Passwort allein reicht nicht."""
     _limit_reauth(c)
     if not verify_password(c.user.password_hash, body.current):
@@ -489,7 +501,10 @@ def change_password(body: PasswordIn, c: Ctx = Depends(fresh)):
     c.db.execute(delete(McpToken).where(McpToken.user_id == c.user.id))
     c.db.execute(delete(PushSubscription).where(
         PushSubscription.user_id == c.user.id, (PushSubscription.session_id != c.session.id) | PushSubscription.session_id.is_(None)))
+    # Andere Browser gelten nicht mehr als bekannt, dieser bekommt einen neuen Nachweis.
+    new_device_salt(c.user)
     c.db.commit()
+    set_device_cookie(response, c.user)
     audit.by(c, "password_changed", c.user.username)
     return {"ok": True}
 

@@ -2,8 +2,10 @@
 
 import hashlib
 import json
+import os
 import shutil
 import sqlite3
+import stat
 
 import pytest
 from sqlalchemy import select
@@ -52,8 +54,9 @@ def _refused(path, match: str, **kw) -> None:
 
 def test_backup_writes_a_keyed_manifest(backup):
     m = json.loads((backup / MANIFEST).read_text())
-    assert set(m["files"]) == {"ophanim.db", "plans/1.png"}
+    assert set(m["files"]) == {"ophanim.db", "plans/", "plans/1.png"}
     assert m["files"]["plans/1.png"] == hashlib.sha256(b"plan").hexdigest()
+    assert m["files"]["plans/"] == "dir" and m["version"] == 2
     assert m["name"] == backup.name and len(m["mac"]) == 64
     assert check_manifest(backup, backup.name) == ""
 
@@ -135,3 +138,56 @@ def test_resigned_manifest_matches_digest(backup):
     assert check_manifest(backup, backup.name) == "plans/1.png"
     write_manifest(backup, backup.name)
     assert check_manifest(backup, backup.name) == ""
+
+
+def test_added_empty_folder_is_refused(backup):
+    # Eine Sicherung ohne Lagepläne: Ein leerer plans/ von der NAS hätte die Pläne auf dem Server ersetzt.
+    shutil.rmtree(backup / "plans")
+    write_manifest(backup, backup.name)
+    (backup / "plans").mkdir()
+    _refused(backup, "changed after it was made")
+    assert (settings.plans_dir / "1.png").read_bytes() == b"plan"
+    (backup / "plans").rmdir()
+    (backup / "leer").mkdir()
+    _refused(backup, "changed after it was made")
+
+
+def test_manifest_of_version_1_is_refused(backup):
+    m = json.loads((backup / MANIFEST).read_text())
+    m["version"] = 1
+    (backup / MANIFEST).write_text(json.dumps(m))
+    _refused(backup, "changed after it was made")
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_special_files_are_never_read(backup, force, monkeypatch):
+    read = []
+    real_read = os.read
+    monkeypatch.setattr(os, "read", lambda fd, n: read.append(os.fstat(fd).st_mode) or real_read(fd, n))
+    os.mkfifo(backup / "plans" / "pipe")  # eine Röhre ohne Schreiber: Lesen bliebe hängen
+    _refused(backup, "special file", force_unsigned=force)
+    (backup / "plans" / "pipe").unlink()
+    if os.geteuid() == 0:
+        os.mknod(backup / "plans" / "zero", 0o644 | stat.S_IFCHR, os.makedev(1, 5))  # /dev/zero
+        _refused(backup, "special file", force_unsigned=force)
+    assert all(stat.S_ISREG(m) for m in read)
+
+
+def test_copy_is_capped(backup, monkeypatch):
+    from ophanim import restore as r
+
+    monkeypatch.setattr(r, "MAX_COPY", 1000)
+    _refused(backup, "could not be copied")
+
+
+def test_names_from_the_backup_are_printed_escaped(backup):
+    name = "\x1b]0;PWNED\x07\x1b[2J.png"
+    (backup / "plans" / name).write_bytes(b"x")
+    with pytest.raises(SystemExit) as e:
+        restore(backup)
+    assert "\\x1b" in str(e.value) and not any(ord(c) < 32 for c in str(e.value))
+    (backup / "plans" / name).unlink()
+    (backup / "plans" / name).symlink_to("/etc/passwd")
+    with pytest.raises(SystemExit) as e:
+        restore(backup, force_unsigned=True)
+    assert "link" in str(e.value) and not any(ord(c) < 32 for c in str(e.value))

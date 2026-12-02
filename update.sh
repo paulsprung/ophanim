@@ -76,16 +76,21 @@ if [[ $FROM_AGENT == 1 ]]; then
   cd "$DIR" || exit 1
   [[ -n $body ]] || exit 0
   [[ $body =~ \"action\":\ *\"check\" ]] && ACTION=check
-  # At most one update every ten minutes and one check every 20 seconds, however often the container asks.
-  # The stamp lies in ./ops, which belongs to root.
-  stamp=$OPS/.agent-$ACTION pause=600
-  [[ $ACTION == check ]] && pause=20
+fi
+
+# At most one update every ten minutes and one check every 20 seconds, however often the container asks.
+# Counted only once the lock is held and the run starts. The stamp lies in ./ops, which belongs to root.
+too_soon() { # action: true if the container asked again too soon, otherwise the run starts now
+  local stamp=$OPS/.agent-$1 pause=600
+  [[ $FROM_AGENT == 1 ]] || return 1
+  [[ $1 == check ]] && pause=20
   if [[ -f $stamp ]] && (($(date +%s) - $(stat -c %Y "$stamp") < pause)); then
-    echo "update.sh: last $ACTION started less than $pause seconds ago, request ignored." >&2
-    exit 0
+    echo "update.sh: last $1 started less than $pause seconds ago, request ignored." >&2
+    return 0
   fi
   touch "$stamp"
-fi
+  return 1
+}
 
 json_escape() { printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 
@@ -222,6 +227,7 @@ case $ACTION in
     exit $? ;;
   check)
     flock -n 9 || exit 0
+    too_soon check && exit 0
     if check_updates; then L "Checked for a new version." "Nach einer neuen Version gesehen."; else L "Could not check for a new version." "Konnte nicht nach einer neuen Version sehen."; exit 1; fi
     exit 0 ;;
 esac
@@ -255,6 +261,12 @@ refuse() { # reason, text: ends before anything changed
 }
 
 flock -n 9 || { echo "    ! $(L "Another update is running. Wait until it has finished." "Ein anderes Update läuft. Warte, bis es fertig ist.")"; rm -f "$LOG"; exit 1; }
+if too_soon update; then
+  # The page shows why nothing happened. The log of the last run stays.
+  rm -f "$LOG"
+  write_ops update.result "{\"finished_at\": $(date +%s), \"started_at\": $STARTED, \"status\": \"error\", \"reason\": \"rate_limited\", \"stage\": \"\", \"rolled_back\": 0, \"from_version\": \"$(json_escape "$FROM_VERSION")\", \"from_commit\": \"$FROM\", \"version\": \"$(json_escape "$FROM_VERSION")\", \"commit\": \"$FROM\", \"backup\": \"\"}"
+  exit 0
+fi
 stage download
 exec > >(tee -a "$LOG") 2>&1
 
@@ -262,6 +274,13 @@ L "==> Updating Ophanim $FROM_VERSION" "==> Ophanim $FROM_VERSION wird aktualisi
 [[ -d .git ]] || refuse not_connected "$(L "This folder is not connected to its repository yet. Run once: sudo $DIR/update.sh --connect https://github.com/OWNER/NAME" \
   "Dieser Ordner ist noch nicht mit seinem Repository verbunden. Einmal ausführen: sudo $DIR/update.sh --connect https://github.com/BESITZER/NAME")"
 [[ -f .env ]] || refuse no_env "$(L "There is no .env here. Install Ophanim with install.sh first." "Hier liegt keine .env. Zuerst Ophanim mit install.sh einrichten.")"
+# install.sh never moves the folder in the middle of an update, and never hands over a data folder it cannot trust.
+# If either would stop it, stop here, before anything changes.
+if ! out=$(bash ./install.sh --check-folder 2>&1); then
+  printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | sed 's/^/      /'
+  refuse unsafe_folder "$(L "This folder or one of the folders in .env is not safe for automatic updates (see above). Nothing was changed. Run this once on the server: sudo $DIR/install.sh" \
+    "Dieser Ordner oder einer der Ordner aus .env ist für automatische Updates nicht sicher (siehe oben). Es wurde nichts geändert. Führe auf dem Server einmal aus: sudo $DIR/install.sh")"
+fi
 command -v docker >/dev/null && docker compose version >/dev/null 2>&1 || refuse no_docker "$(L "Docker Compose is missing." "Docker Compose fehlt.")"
 
 app_running() { [[ -n $(docker compose ps -q --status running app 2>/dev/null) ]]; }

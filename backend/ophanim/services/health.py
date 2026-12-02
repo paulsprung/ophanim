@@ -77,8 +77,9 @@ def storage(db: Session) -> dict:
     }
 
 
-def security_findings(db: Session) -> list[dict]:
-    """Was ein Admin sich ansehen sollte. severity: high | medium | low."""
+def security_findings(db: Session, names: bool = True) -> list[dict]:
+    """Was ein Admin sich ansehen sollte. severity: high | medium | low.
+    names=False zählt betroffene Benutzer nur, statt sie aufzuzählen (KI-Schlüssel ohne den Bereich „people“)."""
     out: list[dict] = []
     add = lambda sev, text, where="": out.append({"severity": sev, "text": text, "where": where})  # noqa: E731
     conf = appsettings.all_settings()
@@ -103,12 +104,15 @@ def security_findings(db: Session) -> list[dict]:
         add("medium", _("secret.key has not been backed up separately."), "system")
     users = list(db.scalars(select(User)))
     missing = [u.username for u in users if user_active(u) and u.password_hash and not u.has_2fa]
-    if missing:
-        names = ", ".join(missing)
-        add("medium", _("{names} has no second factor.", names=names) if len(missing) == 1 else _("{names} have no second factor.", names=names), "users")
+    if missing and not names:
+        add("medium", _("1 user has no second factor.") if len(missing) == 1 else _("{n} users have no second factor.", n=len(missing)), "users")
+    elif missing:
+        who = ", ".join(missing)
+        add("medium", _("{names} has no second factor.", names=who) if len(missing) == 1 else _("{names} have no second factor.", names=who), "users")
     stale = [u.username for u in users if user_active(u) and u.last_login and now() - u.last_login > 90 * 86400]
     if stale:
-        add("medium", _("Not signed in for 90 days: {names}.", names=", ".join(stale)), "users")
+        add("medium", _("Not signed in for 90 days: {names}.", names=", ".join(stale)) if names
+            else _("Not signed in for 90 days: {n} users.", n=len(stale)), "users")
     admins = [u for u in users if u.role == "admin" and user_active(u)]
     if len(admins) == 1:
         add("medium", _("There is only one administrator."), "users")

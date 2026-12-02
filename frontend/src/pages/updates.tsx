@@ -24,6 +24,8 @@ const reasonText = (r: string) => ({
   download: t("The new version could not be downloaded."), backup: t("The backup before the update failed."),
   build: t("Building the new version failed."), restart: t("The new version did not start."),
   verify: t("The new version did not answer."),
+  rate_limited: t("Another update ran a few minutes ago. Try again in 10 minutes."),
+  unsafe_folder: t("The install folder is not safe for automatic updates. Run sudo ./install.sh once on the server."),
 }[r] ?? r);
 
 /** "vor 56 Min." bzw. "56 min ago", gemessen an der Uhr des Servers. */
