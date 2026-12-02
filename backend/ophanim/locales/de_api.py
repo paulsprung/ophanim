@@ -176,4 +176,13 @@ DE: dict[str, str] = {
     "This event has no image.": "Dieses Ereignis hat kein Bild.",
     "The event image cannot be read.": "Das Bild des Ereignisses lässt sich nicht lesen.",
     "This photo does not exist.": "Dieses Foto gibt es nicht.",
+    # Einlernen mit dem Handy
+    "Valid for {n} minutes": "Gültig für {n} Minuten",
+    "Confirmed on their own device": "Auf dem eigenen Gerät bestätigt",
+    "Phone, {n} directions": "Handy, {n} Blickrichtungen",
+    "Without your consent nothing is stored.": "Ohne deine Einwilligung wird nichts gespeichert.",
+    "Confirm your consent first.": "Bestätige zuerst deine Einwilligung.",
+    "The image can be at most 4 MB.": "Das Bild darf höchstens 4 MB groß sein.",
+    "Hold still for a moment.": "Halte kurz still.",
+    "Look straight ahead and turn your head to both sides first.": "Schau zuerst geradeaus und dreh den Kopf zu beiden Seiten.",
 }

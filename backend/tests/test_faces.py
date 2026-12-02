@@ -326,3 +326,86 @@ def test_rules_still_run_when_recognition_is_off(boss):  # noqa: F811
 
     asyncio.run(go())
     assert told == [eid]
+
+
+# ---------------------------------------------------------------- Einlernen mit dem Handy
+
+# Die fünf Punkte eines Gesichts, das geradeaus schaut (Vorlage aus ArcFace, 112 x 112 Pixel).
+STRAIGHT = np.array([0, 0, 112, 112, 38.3, 51.7, 73.5, 51.5, 56.0, 71.7, 41.5, 92.4, 70.7, 92.2, 0.99], np.float32)
+
+
+def turned(dx=0.0, dy=0.0) -> np.ndarray:
+    f = STRAIGHT.copy()
+    f[8] += dx
+    f[9] += dy
+    return f
+
+
+def test_head_pose_from_five_points():
+    assert faces_mod.pose(STRAIGHT) == "center"
+    assert faces_mod.pose(turned(dx=14)) == "left" and faces_mod.pose(turned(dx=-14)) == "right"
+    assert faces_mod.pose(turned(dy=-6)) == "up" and faces_mod.pose(turned(dy=10)) == "down"
+    # Halb gedreht zählt nicht, so landet kein unklares Bild in einer Richtung.
+    assert faces_mod.pose(turned(dx=7)) is None
+
+
+def jpeg(value: int) -> bytes:
+    return cv2.imencode(".jpg", face(value, 300))[1].tobytes()
+
+
+def test_phone_enrollment_flow(boss, monkeypatch):  # noqa: F811
+    from ophanim.api import people as people_api
+
+    pid = person(boss)
+    link = boss.post(f"/api/people/{pid}/enroll-link").json()
+    assert link["qr"].startswith("data:image/svg+xml") and "/enroll/" in link["url"]
+    token = link["url"].rsplit("/", 1)[1]
+    phone = client()  # ohne Anmeldung
+    info = phone.get(f"/api/enroll/{token}").json()
+    assert info["name"] == "Paul" and info["consented"] is False and info["needed"] == ["center", "left", "right", "up", "down"]
+    assert phone.post(f"/api/enroll/{token}/frame", files={"file": ("f.jpg", jpeg(50), "image/jpeg")}).status_code == 403
+    assert phone.post(f"/api/enroll/{token}/consent", json={"consent": False}).status_code == 400
+    assert phone.post(f"/api/enroll/{token}/consent", json={"consent": True}).json()["consented"] is True
+    sequence = iter(["center", "center", "left", "right", "up", "down"])
+    monkeypatch.setattr(people_api, "pose", lambda _face: next(sequence))
+    results = [phone.post(f"/api/enroll/{token}/frame", files={"file": ("f.jpg", jpeg(50), "image/jpeg")}).json() for _ in range(6)]
+    assert [r["accepted"] for r in results] == [True, False, True, True, True, True]
+    assert results[-1]["done"] is True
+    # Der Link ist verbraucht, die Fotos sind da, die Einwilligung der Person steht im Protokoll.
+    assert phone.get(f"/api/enroll/{token}").status_code == 404
+    p = next(x for x in boss.get("/api/people").json()["people"] if x["id"] == pid)
+    assert [s["source"] for s in p["samples"]].count("phone") == 5 and p["self_consent_at"] and p["enroll"] is None
+    assert actions("face_consent") and actions("enroll_link_created")
+
+
+def test_phone_enrollment_can_finish_after_three_directions(boss, monkeypatch):  # noqa: F811
+    from ophanim.api import people as people_api
+
+    pid = person(boss)
+    token = boss.post(f"/api/people/{pid}/enroll-link").json()["url"].rsplit("/", 1)[1]
+    phone = client()
+    phone.post(f"/api/enroll/{token}/consent", json={"consent": True})
+    sequence = iter(["center", "left", "right"])
+    monkeypatch.setattr(people_api, "pose", lambda _face: next(sequence))
+    phone.post(f"/api/enroll/{token}/frame", files={"file": ("f.jpg", jpeg(50), "image/jpeg")})
+    assert phone.post(f"/api/enroll/{token}/finish").status_code == 400  # erst geradeaus und beide Seiten
+    for _ in range(2):
+        phone.post(f"/api/enroll/{token}/frame", files={"file": ("f.jpg", jpeg(50), "image/jpeg")})
+    assert phone.post(f"/api/enroll/{token}/finish").json() == {"done": True}
+    assert phone.get(f"/api/enroll/{token}").status_code == 404
+
+
+def test_enrollment_links_expire_and_are_replaced(boss):  # noqa: F811
+    pid = person(boss)
+    old = boss.post(f"/api/people/{pid}/enroll-link").json()["url"].rsplit("/", 1)[1]
+    new = boss.post(f"/api/people/{pid}/enroll-link").json()["url"].rsplit("/", 1)[1]
+    assert client().get(f"/api/enroll/{old}").status_code == 404
+    with session() as db:
+        db.get(Person, pid).enroll_expires = now() - 1
+    assert client().get(f"/api/enroll/{new}").status_code == 404
+    assert client().get("/api/enroll/quatsch").status_code == 404
+
+
+def test_page_may_use_the_camera_only_itself(boss):  # noqa: F811
+    policy = boss.get("/api/health").headers["permissions-policy"]
+    assert "camera=(self)" in policy and "geolocation=()" in policy

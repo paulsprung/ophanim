@@ -4,22 +4,33 @@ Eine Person lässt sich nur mit bestätigter Einwilligung anlegen. Wer sie best�
 im Protokoll. Gesichter kommen aus hochgeladenen Fotos oder aus dem Standbild eines Ereignisses."""
 
 import asyncio
+import base64
+import io
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+import qrcode
+import qrcode.image.svg
+from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
+from sqlalchemy.orm import Session
 
 from .. import appsettings, audit
 from ..config import settings
+from ..db import get_db, now
 from ..i18n import _
 from ..models import Camera, Event, FaceSample, Person
-from ..security import Ctx, admin, fresh_admin
-from ..services.faces import FaceError
+from ..security import Ctx, RateLimiter, admin, client_ip, fresh_admin, net_key, new_token, sha256
+from ..services.faces import POSES, FaceError, pose
 from ..services.faces import engine as faces
 from ..services.media import decode_image
 
 router = APIRouter(prefix="/api/people")
+# Einlernen mit dem Handy: ohne Anmeldung, nur mit dem Einmal-Link.
+enroll_router = APIRouter(prefix="/api/enroll")
+ENROLL_MINUTES = 15
+enroll_limiter = RateLimiter(400, 900)  # je Netz: ein Handy schickt etwa zwei Bilder pro Sekunde, solange es sucht
+MAX_FRAME = 4 * 1024 * 1024
 
 MAX_SAMPLES = 20  # mehr Fotos machen die Erkennung nicht besser, nur den Vergleich langsamer
 MAX_UPLOAD = 12 * 1024 * 1024
@@ -35,8 +46,9 @@ def _person(c: Ctx, pid: int) -> Person:
 def _dict(p: Person) -> dict:
     return {
         "id": p.id, "name": p.name, "consent_at": p.consent_at, "consent_by": p.consent_by, "consent_note": p.consent_note,
-        "created_at": p.created_at, "last_seen": p.last_seen, "last_camera": p.last_camera,
+        "created_at": p.created_at, "last_seen": p.last_seen, "last_camera": p.last_camera, "self_consent_at": p.self_consent_at,
         "samples": [{"id": s.id, "source": s.source, "created_at": s.created_at} for s in p.samples],
+        "enroll": {"expires_at": p.enroll_expires, "poses": list(p.enroll_poses or [])} if p.enroll_hash and p.enroll_expires > now() else None,
     }
 
 
@@ -168,3 +180,115 @@ def delete_sample(pid: int, sid: int, c: Ctx = Depends(fresh_admin)):
     faces.reload()
     audit.by(c, "face_removed", p.name)
     return _dict(p)
+
+
+# ---------------------------------------------------------------- Einlernen mit dem Handy
+
+
+@router.post("/{pid}/enroll-link")
+def create_enroll_link(pid: int, c: Ctx = Depends(fresh_admin)):
+    """Einmal-Link für das Handy der Person, als Adresse und QR-Code. Ein neuer Link ersetzt den alten."""
+    p = _person(c, pid)
+    if not faces.available:
+        raise HTTPException(409, faces.error or _("Face recognition is not available on this server."))
+    token = new_token()
+    p.enroll_hash, p.enroll_expires, p.enroll_poses = sha256(token), now() + ENROLL_MINUTES * 60, []
+    c.db.commit()
+    url = f"{settings.public_url}/enroll/{token}"
+    buf = io.BytesIO()
+    qrcode.make(url, image_factory=qrcode.image.svg.SvgPathImage, box_size=12, border=2).save(buf)
+    audit.by(c, "enroll_link_created", p.name, _("Valid for {n} minutes", n=ENROLL_MINUTES))
+    return {"url": url, "qr": "data:image/svg+xml;base64," + base64.b64encode(buf.getvalue()).decode(), "expires_at": p.enroll_expires}
+
+
+@router.delete("/{pid}/enroll-link")
+def revoke_enroll_link(pid: int, c: Ctx = Depends(admin)):
+    p = _person(c, pid)
+    p.enroll_hash, p.enroll_expires = "", 0
+    c.db.commit()
+    return _dict(p)
+
+
+def _enrolling(db: Session, token: str, request: Request) -> Person:
+    enroll_limiter.check(net_key(client_ip(request)))
+    p = db.scalar(select(Person).where(Person.enroll_hash == sha256(token))) if token else None
+    if not p or p.enroll_expires < now():
+        raise HTTPException(404, _("The link has expired or has already been used. Ask an administrator for a new one."))
+    return p
+
+
+def _enroll_state(p: Person) -> dict:
+    # Die Einwilligung gilt für diesen Link: Ein neuer Link fragt erneut.
+    consented = bool(p.self_consent_at and p.self_consent_at >= p.enroll_expires - ENROLL_MINUTES * 60)
+    return {"name": p.name, "org": appsettings.get("org_name"), "consented": consented,
+            "poses": list(p.enroll_poses or []), "needed": list(POSES), "expires_at": p.enroll_expires}
+
+
+@enroll_router.get("/{token}")
+def enroll_info(token: str, request: Request, db: Session = Depends(get_db, scope="function")):
+    return _enroll_state(_enrolling(db, token, request))
+
+
+class ConsentIn(BaseModel):
+    consent: bool
+
+
+@enroll_router.post("/{token}/consent")
+def enroll_consent(token: str, body: ConsentIn, request: Request, db: Session = Depends(get_db, scope="function")):
+    """Die Person bestätigt selbst, auf ihrem eigenen Gerät. Das steht neben der Bestätigung des Administrators."""
+    p = _enrolling(db, token, request)
+    if not body.consent:
+        raise HTTPException(400, _("Without your consent nothing is stored."))
+    p.self_consent_at = now()
+    db.commit()
+    audit.log(p.name, client_ip(request), "face_consent", p.name, _("Confirmed on their own device"))
+    return _enroll_state(p)
+
+
+@enroll_router.post("/{token}/frame")
+async def enroll_frame(token: str, file: UploadFile, request: Request, db: Session = Depends(get_db, scope="function")):
+    """Ein Bild aus der Frontkamera. Gelernt wird es nur, wenn das Gesicht groß genug ist und aus einer neuen Richtung kommt."""
+    p = _enrolling(db, token, request)
+    state = _enroll_state(p)
+    if not state["consented"]:
+        raise HTTPException(403, _("Confirm your consent first."))
+    raw = await file.read(MAX_FRAME + 1)
+    if len(raw) > MAX_FRAME:
+        raise HTTPException(400, _("The image can be at most 4 MB."))
+    img = await asyncio.to_thread(decode_image, raw, ("jpeg", "png"))
+    if img is None:
+        raise HTTPException(400, _("The file is not a readable image. PNG and JPEG are allowed."))
+    try:
+        vec, thumb, face = await asyncio.to_thread(faces.enroll_face, img, 80)
+    except FaceError as e:
+        return {**state, "accepted": False, "pose": None, "hint": str(e)}
+    seen = pose(face)
+    if seen is None:
+        return {**state, "accepted": False, "pose": None, "hint": _("Hold still for a moment.")}
+    if seen in state["poses"]:
+        return {**state, "accepted": False, "pose": seen, "hint": ""}
+    if len(p.samples) >= MAX_SAMPLES:
+        raise HTTPException(400, _("A person can have at most {n} photos. Remove one first.", n=MAX_SAMPLES))
+    db.add(FaceSample(person_id=p.id, embedding=vec, thumb=thumb, source="phone"))
+    p.enroll_poses = [*state["poses"], seen]
+    done = set(p.enroll_poses) >= set(POSES)
+    if done:
+        p.enroll_hash, p.enroll_expires = "", 0
+    db.commit()
+    faces.reload()
+    if done:
+        audit.log(p.name, client_ip(request), "face_added", p.name, _("Phone, {n} directions", n=len(POSES)))
+    return {**_enroll_state(p), "accepted": True, "pose": seen, "hint": "", "done": done}
+
+
+@enroll_router.post("/{token}/finish")
+def enroll_finish(token: str, request: Request, db: Session = Depends(get_db, scope="function")):
+    """Vorzeitig fertig, sobald geradeaus und beide Seiten erfasst sind. Der Link gilt danach nicht mehr."""
+    p = _enrolling(db, token, request)
+    have = set(p.enroll_poses or [])
+    if not {"center", "left", "right"} <= have:
+        raise HTTPException(400, _("Look straight ahead and turn your head to both sides first."))
+    p.enroll_hash, p.enroll_expires = "", 0
+    db.commit()
+    audit.log(p.name, client_ip(request), "face_added", p.name, _("Phone, {n} directions", n=len(have)))
+    return {"done": True}

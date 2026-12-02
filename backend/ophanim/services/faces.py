@@ -37,6 +37,35 @@ MIN_ENROLL = 64
 MAX_SIDE = 1920
 
 
+# Blickrichtungen beim Einlernen mit dem Handy, wie der Ring bei Face ID. Geradeaus muss dabei sein.
+POSES = ("center", "left", "right", "up", "down")
+
+
+def pose(face: np.ndarray) -> str | None:
+    """Grobe Kopfhaltung aus den fünf Punkten von YuNet (Augen, Nase, Mundwinkel). None, wenn sie zwischen zwei Richtungen liegt.
+
+    Seitlich: Wie weit liegt die Nasenspitze neben der Mitte zwischen den Augen, gemessen am Augenabstand.
+    Hoch und runter: Wo liegt die Nase zwischen Augenlinie und Mund. Wer nach oben schaut, rückt die Nase optisch zu den Augen."""
+    re, le, nose = face[4:6], face[6:8], face[8:10]
+    mouth = (face[10:12] + face[12:14]) / 2
+    eyes = (re + le) / 2
+    span = float(np.linalg.norm(le - re))
+    down = float(mouth[1] - eyes[1])
+    if span < 1 or down < 1:
+        return None
+    yaw = float(nose[0] - eyes[0]) / span
+    pitch = float(nose[1] - eyes[1]) / down
+    if abs(yaw) >= 0.28:
+        return "left" if yaw > 0 else "right"
+    if abs(yaw) > 0.14:
+        return None
+    if pitch <= 0.38:
+        return "up"
+    if pitch >= 0.72:
+        return "down"
+    return "center" if 0.45 <= pitch <= 0.65 else None
+
+
 class FaceError(Exception):
     """Ein Bild taugt nicht zum Einlernen. Der Text erklärt, warum."""
 
@@ -154,6 +183,11 @@ class FaceEngine:
 
     def enroll(self, img: np.ndarray) -> tuple[bytes, bytes]:
         """Merkmalsvektor und Vorschaubild für das größte Gesicht im Bild. Wirft FaceError mit einem lesbaren Grund."""
+        vec, thumb, _face = self.enroll_face(img)
+        return vec, thumb
+
+    def enroll_face(self, img: np.ndarray, min_width: int = MIN_ENROLL) -> tuple[bytes, bytes, np.ndarray]:
+        """Wie enroll, liefert zusätzlich die Zeile von YuNet mit den fünf Gesichtspunkten."""
         if not self.available:
             raise FaceError(self.error or _("Face recognition is not available on this server."))
         img = self._shrink(img)
@@ -162,14 +196,14 @@ class FaceEngine:
             if not faces:
                 raise FaceError(_("No face found in this image. Use a photo where the face is clearly visible."))
             face = faces[0]
-            if face[2] < MIN_ENROLL:
+            if face[2] < min_width:
                 raise FaceError(_("The face is too small ({px} pixels wide). Use a closer photo, at least {min} pixels.",
-                                  px=int(face[2]), min=MIN_ENROLL))
+                                  px=int(face[2]), min=min_width))
             vec, aligned = self._vector(img, face)
         ok, jpg = cv2.imencode(".jpg", aligned, [cv2.IMWRITE_JPEG_QUALITY, 88])
         if not ok:
             raise FaceError(_("The face could not be saved."))
-        return vec.astype(np.float32).tobytes(), jpg.tobytes()
+        return vec.astype(np.float32).tobytes(), jpg.tobytes(), face
 
     def status(self) -> dict:
         return {"available": self.available, "error": self.error, "samples": int(len(self._ids)),

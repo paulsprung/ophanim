@@ -279,6 +279,11 @@ class Person(Base):
     created_at: Mapped[float] = mapped_column(Float, default=now)
     last_seen: Mapped[float | None] = mapped_column(Float, nullable=True)
     last_camera: Mapped[str] = mapped_column(String(120), default="")
+    # Einlernen mit dem Handy: Einmal-Link (nur die Prüfsumme liegt hier), gültig bis, schon erfasste Blickrichtungen.
+    enroll_hash: Mapped[str] = mapped_column(String(64), default="")
+    enroll_expires: Mapped[float] = mapped_column(Float, default=0)
+    enroll_poses: Mapped[list] = mapped_column(JSON, default=list)
+    self_consent_at: Mapped[float | None] = mapped_column(Float, nullable=True)  # Einwilligung von der Person selbst bestätigt
 
     samples: Mapped[list["FaceSample"]] = relationship(cascade="all, delete-orphan", lazy="selectin", order_by="FaceSample.id")
 

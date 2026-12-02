@@ -74,7 +74,8 @@ SECURITY_HEADERS = [
     (b"cross-origin-opener-policy", b"same-origin"),
     # Andere Seiten im selben Firmennetz dürfen weder Bilder noch Video von hier einbetten.
     (b"cross-origin-resource-policy", b"same-origin"),
-    (b"permissions-policy", b"camera=(), geolocation=(), microphone=(self), publickey-credentials-get=(self), publickey-credentials-create=(self)"),
+    # Kamera nur für die eigene Seite: Damit lernt eine Person ihr Gesicht mit der Frontkamera ihres Handys ein.
+    (b"permissions-policy", b"camera=(self), geolocation=(), microphone=(self), publickey-credentials-get=(self), publickey-credentials-create=(self)"),
     *([(b"strict-transport-security", b"max-age=31536000")] if settings.secure else []),
 ]
 
@@ -107,6 +108,7 @@ app.include_router(cameras.router)
 app.include_router(media.router)
 app.include_router(metrics.router)
 app.include_router(people.router)
+app.include_router(people.enroll_router)
 
 
 @app.get("/api/health")
