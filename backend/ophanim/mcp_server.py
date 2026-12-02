@@ -322,8 +322,11 @@ def search_audit_log(user: str = "", action: str = "", hours: float = 24, limit:
         if action:
             q = q.where(AuditEntry.action == action)
         n = max(1, min(limit, 300))
-        return _js(_page([{"id": e.id, "time": audit.when(e.ts), "user": e.user, "ip": e.ip, "action": e.action, "target": e.target, "detail": e.detail}
-                          for e in db.scalars(q.limit(n + 1))], n, "entries"))
+        rows = []
+        for e in db.scalars(q.limit(n + 1)):
+            user_, target, detail = audit.redact(e.user, e.action, e.target, e.detail)  # nie Namen bekannter Personen
+            rows.append({"id": e.id, "time": audit.when(e.ts), "user": user_, "ip": e.ip, "action": e.action, "target": target, "detail": detail})
+        return _js(_page(rows, n, "entries"))
 
 
 @tool("people", "Verify audit log")

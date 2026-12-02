@@ -155,12 +155,16 @@ class RateLimiter:
         self._hits: dict[str, deque] = defaultdict(deque)
         self._lock = threading.Lock()
 
+    def _prune(self, t: float) -> None:
+        """Vergisst abgelaufene Schlüssel, sobald es viele werden. Nur unter self._lock aufrufen."""
+        if len(self._hits) > 10000:
+            for k in [k for k, q in self._hits.items() if not q or q[-1] < t - self.window]:
+                del self._hits[k]
+
     def check(self, key: str) -> None:
         t = time.monotonic()
         with self._lock:
-            if len(self._hits) > 10000:
-                for k in [k for k, q in self._hits.items() if not q or q[-1] < t - self.window]:
-                    del self._hits[k]
+            self._prune(t)
             q = self._hits[key]
             while q and q[0] < t - self.window:
                 q.popleft()
@@ -190,6 +194,7 @@ class RateLimiter:
             if len(q) >= self.limit:
                 return None
             q.append(t)
+            self._prune(t)
             return t
 
     def give_back(self, key: str, slot: float | None) -> None:

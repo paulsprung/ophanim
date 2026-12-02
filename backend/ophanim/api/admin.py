@@ -615,7 +615,11 @@ def audit_list(user: str = "", action: str = "", start: float = 0, end: float = 
     if before:
         q = q.where(AuditEntry.id < before)
     rows = c.db.scalars(q.limit(100)).all()
-    return [{"id": e.id, "ts": e.ts, "user": e.user, "ip": e.ip, "action": e.action, "target": e.target, "detail": e.detail} for e in rows]
+    out = []
+    for e in rows:
+        user_, target, detail = (e.user, e.target, e.detail) if c.is_admin else audit.redact(e.user, e.action, e.target, e.detail)
+        out.append({"id": e.id, "ts": e.ts, "user": user_, "ip": e.ip, "action": e.action, "target": target, "detail": detail})
+    return out
 
 
 @router.get("/audit/verify")
@@ -636,7 +640,8 @@ def audit_csv(user: str = "", action: str = "", start: float = 0, end: float = 0
     w = csv.writer(buf, delimiter=";")
     w.writerow(["id", _("time_unix"), _("user"), "ip", _("action"), _("target"), "detail", "hash"])
     for e in c.db.scalars(_audit_query(user, action, start, end)):
-        w.writerow([e.id, e.ts, _csv_safe(e.user), e.ip, e.action, _csv_safe(e.target), _csv_safe(e.detail), e.hash])
+        user_, target, detail = (e.user, e.target, e.detail) if c.is_admin else audit.redact(e.user, e.action, e.target, e.detail)
+        w.writerow([e.id, e.ts, _csv_safe(user_), e.ip, e.action, _csv_safe(target), _csv_safe(detail), e.hash])
     return StreamingResponse(iter(["﻿" + buf.getvalue()]), media_type="text/csv",
                              headers={"Content-Disposition": "attachment; filename=" + _("ophanim-audit-log.csv")})
 

@@ -197,7 +197,8 @@ function PersonDialog({ p, first, phone, onClose, onChanged, onDelete }: { p: Pe
   const drop = (sid: number) => run(async () => { await api(apiPath`/people/${p.id}/samples/${sid}`, "DELETE"); await onChanged(); toast(t("Photo removed.")); });
   const ok = approvedOf(p), wait = waitingOf(p);
   const approve = () => run(async () => {
-    await api(apiPath`/people/${p.id}/samples/approve`, "POST", {});
+    // Nur die Fotos, die hier zu sehen sind. Was danach vom Handy kommt, wartet weiter.
+    await api(apiPath`/people/${p.id}/samples/approve`, "POST", { ids: wait.map((s) => s.id) });
     await onChanged();
     toast(plural(wait.length, "{n} photo approved.", "{n} photos approved."));
   });

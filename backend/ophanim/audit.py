@@ -4,6 +4,7 @@ Jeder Eintrag trägt eine Prüfsumme über sich und seinen Vorgänger. Die Prüf
 Wer nur die Datenbank ändern kann, kann die Kette also nicht neu berechnen. Der Stand des letzten Eintrags wird
 zusätzlich festgehalten, damit abgeschnittene Einträge auffallen. Wer Root auf dem Server hat, hat auch den Schlüssel."""
 
+import re
 import threading
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -73,3 +74,29 @@ def verify() -> dict:
         if (h or last) and (not h or not last or (h["id"], h["hash"]) != (last.id, last.hash)):
             return {"ok": False, "count": count, "broken_at": (last.id if last else 0), "reason": "truncated"}
     return {"ok": True, "count": count, "broken_at": None, "reason": ""}
+
+
+# ---------------------------------------------------------------- Namen bekannter Personen
+
+PERSON_ACTIONS = ("person_", "face_", "faces_", "enroll_link_")
+_REF = re.compile(r"person #\d+")
+
+
+def redact(user: str, action: str, target: str, detail: str) -> tuple[str, str, str]:
+    """Blendet Namen bekannter Personen aus Einträgen aus, die vor dem Update geschrieben wurden. Damals standen Namen im
+    Protokoll, heute nur die Nummer. Umschreiben lässt sich das alte Protokoll nicht, ohne die Hash-Kette zu brechen.
+    Gilt für alle außer Administratoren: Prüfer, Export, KI-Schlüssel."""
+    if not action.startswith(PERSON_ACTIONS):
+        return user, target, detail
+    if action == "face_recognized":
+        # Früher "Name, event 12, 91 % match". Hinten stehen immer Ereignis und Wert, alles davor ist der Name.
+        if not _REF.match(detail):
+            parts = detail.rsplit(", ", 2)
+            detail = ", ".join(["person", *parts[1:]]) if len(parts) == 3 else ""
+        return user, target, detail
+    if not _REF.fullmatch(target):
+        target = "person"
+    # Vom Handy kamen Einträge früher unter dem Namen der Person statt unter "enroll-link".
+    if action == "face_consent" or (action == "face_added" and detail.startswith(("Phone", "Handy"))):
+        user = "enroll-link"
+    return user, target, detail

@@ -468,7 +468,9 @@ ordner_anlegen() { # Pfad: anlegen oder übernehmen, für den Benutzer der App, 
     # Alles darüber kann nur root ändern: Hier tauscht niemand etwas unter der Hand.
     mkdir -p -- "$p" || return 1
     [[ $(stat -c %u -- "$p") == 10001 ]] || chown -h 10001:10001 -- "$p" || return 1
-    chmod 700 -- "$p" 2>/dev/null || als_app chmod 700 -- "$p" || return 1
+    # Erst als Benutzer der App: Wäre der Ordner gerade gegen einen Link getauscht, käme chmod nur dorthin, wo die App
+    # ohnehin hinkommt. Als root nur, wenn die App nicht hinkommt, und nur auf einen echten Ordner.
+    als_app chmod 700 -- "$p" 2>/dev/null || { [[ -d $p && ! -L $p ]] && chmod 700 -- "$p"; } || return 1
   else
     # In der Freigabe legt der Benutzer der App selbst an. Folgt er einem Link, kommt er nur hin, wo er ohnehin hinkommt.
     [[ -e $p || -L $p ]] || als_app mkdir -p -- "$p" || return 1

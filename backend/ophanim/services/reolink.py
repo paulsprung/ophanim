@@ -4,6 +4,7 @@ Alles läuft direkt zwischen Server und Kamera. Die Reolink-Cloud wird nicht ben
 
 import asyncio
 import contextlib
+import ipaddress
 import logging
 import re
 from collections.abc import AsyncIterator, Callable
@@ -16,6 +17,7 @@ import aiohttp
 from reolink_aio.api import SSL_CONTEXT as REOLINK_SSL
 from reolink_aio.api import Host
 from reolink_aio.baichuan.base_protocol import BaichuanBaseClientProtocol
+from reolink_aio.baichuan.udp_protocol import MAGIC_UDP_BC, MAGICS_UDP, BaichuanUdpClientProtocol
 from reolink_aio.baichuan.util import HEADER_MAGIC
 from reolink_aio.enums import (
     AntiFlickerEnum, DayNightEnum, ExposureEnum, HDREnum, SpotlightModeEnum, TrackMethodEnum,
@@ -221,8 +223,10 @@ CONTROLS: list[Control] = [
 
 # Damit ließe sich verhindern, dass überhaupt etwas aufgezeichnet wird: Privatmodus, SD-Aufnahme, Stream-Einstellungen,
 # die die Aufnahme abbrechen oder unbrauchbar machen, und die Erkennung der Kamera, von der Ereignisaufnahmen abhängen.
+# Dazu alles, was das Bild schwarz oder unbrauchbar macht: Privatzonen, Helligkeit, Kontrast, Infrarot, Tag/Nacht, Belichtung.
 # Das schaltet wie die entsprechenden Felder der Kamera (api/cameras.py, ADMIN_FIELDS) nur ein Administrator.
-ADMIN_CONTROLS = {"privacy_mode", "sd_recording", "encoding", "bitrate_main", "fps_main", "bitrate_sub", "fps_sub", "md_sensitivity"}
+ADMIN_CONTROLS = {"privacy_mode", "sd_recording", "encoding", "bitrate_main", "fps_main", "bitrate_sub", "fps_sub", "md_sensitivity",
+                  "privacy_mask", "brightness", "contrast", "ir", "day_night", "exposure"}
 _ADMIN_CONTROL_PREFIXES = ("ai_sens:", "ai_delay:")
 
 
@@ -309,7 +313,63 @@ def _cap_baichuan() -> None:
     BaichuanBaseClientProtocol.bc_data_received = bc_data_received  # type: ignore[method-assign]
 
 
+# UDP hat in reolink_aio eigene Puffer vor dem obigen: Stücke einer Nachricht werden bis zur angekündigten Länge
+# aneinandergehängt, Pakete außer der Reihe ohne Grenze aufbewahrt. Der UDP-Socket ist nicht verbunden und nähme
+# Pakete von jedem Gerät im Netz an. Echte Pakete sind kleiner als ein Ethernet-Rahmen, 1 MB ist reichlich.
+MAX_BAICHUAN_UDP = 1024 * 1024
+# So viele Pakete außer der Reihe hebt Ophanim auf. Eine Kamera schickt nur wenige, bevor sie auf die Bestätigung wartet.
+MAX_BAICHUAN_UDP_PENDING = 256
+_UDP_MAGICS = {bytes.fromhex(m) for m in MAGICS_UDP}
+_UDP_BC = bytes.fromhex(MAGIC_UDP_BC)
+
+
+def _same_host(addr: str, host: str) -> bool:
+    """Kommt das Paket von der Kamera? Ist die Kamera per Name eingetragen, lässt sich das hier nicht prüfen."""
+    try:
+        a, h = ipaddress.ip_address(addr.split("%")[0]), ipaddress.ip_address(host.strip("[]").split("%")[0])
+    except ValueError:
+        return True
+    if isinstance(a, ipaddress.IPv6Address) and a.ipv4_mapped:
+        a = a.ipv4_mapped
+    return a == h
+
+
+def _cap_baichuan_udp() -> None:
+    orig = BaichuanUdpClientProtocol.datagram_received
+    if getattr(orig, "_ophanim_capped", False):
+        return
+
+    def datagram_received(self, data: bytes, addr: tuple) -> None:
+        if not _same_host(str(addr[0]), self._host):
+            return  # fremdes Gerät
+        fresh = data[:4] in _UDP_MAGICS  # eine neue Nachricht ersetzt bei reolink_aio den Puffer
+        size = len(data) if fresh else len(self._udp_data) + len(data)
+        head = data[:20] if fresh else (self._udp_data[:20] + data[:20])[:20]
+        announced = int.from_bytes(head[16:20], "little") if len(head) >= 20 and head[:4] == _UDP_BC else 0
+        if size > MAX_BAICHUAN_UDP or announced > MAX_BAICHUAN_UDP:
+            self._udp_data = b""
+            _drop(self, "UDP message over %d KB" % (MAX_BAICHUAN_UDP >> 10))
+            return
+        orig(self, data, addr)
+        if len(self._seq_data) > MAX_BAICHUAN_UDP_PENDING:
+            self._seq_data.clear()
+            self._udp_data = b""
+            _drop(self, "more than %d UDP packets out of order" % MAX_BAICHUAN_UDP_PENDING)
+
+    datagram_received._ophanim_capped = True  # type: ignore[attr-defined]
+    BaichuanUdpClientProtocol.datagram_received = datagram_received  # type: ignore[method-assign]
+
+
+def _drop(proto, why: str) -> None:
+    if proto._host not in _bc_warned:
+        _bc_warned.add(proto._host)
+        log.warning("Camera %s sent %s over Baichuan, connection closed", proto._host, why)
+    if proto._transport is not None:
+        proto._transport.close()
+
+
 _cap_baichuan()
+_cap_baichuan_udp()
 
 
 def make_host(host: str, username: str, password: str) -> Host:

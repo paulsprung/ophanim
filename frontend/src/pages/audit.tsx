@@ -36,11 +36,16 @@ const SETTINGS: Record<string, string> = {
 // alle anderen und gelöschte Personen bleiben bei der Nummer. Einträge von vor dem Anlegen gehören zu einer früheren
 // Person mit derselben Nummer und bekommen keinen Namen.
 type Names = Record<number, { name: string; since: number }>;
-const PERSON = /\b[Pp]erson #(\d+)/g;
-const people = (r: Row, s: string, names: Names) => s.replace(PERSON, (_m, id: string) => {
-  const p = names[+id];
-  return p && r.ts >= p.since - 1 ? p.name : t("Person #{id}", { id });
-});
+// Nur Einträge über Personen. Andere Ziele (Kameras, Gruppen) wählen Benutzer selbst, "Person #2" darf dort keinen Namen zeigen.
+const PERSON_ACTION = /^(person_|faces?_|enroll_link_)/;
+const REF = /^person #(\d+)/;
+const people = (r: Row, s: string, names: Names, inDetail = false) => {
+  // Das Ziel ist genau "person #12". Bei face_recognized ist das Ziel die Kamera, die Person steht vorn im Detail.
+  const m = PERSON_ACTION.test(r.action) && inDetail === (r.action === "face_recognized") ? REF.exec(s) : null;
+  if (!m || (!inDetail && m[0] !== s)) return s;
+  const p = names[+m[1]];
+  return (p && r.ts >= p.since - 1 ? p.name : t("Person #{id}", { id: m[1] })) + s.slice(m[0].length);
+};
 const target = (r: Row, names: Names) => (r.action.startsWith("mcp_") && r.target.startsWith("ophanim_") ? TOOLS[r.target.slice(8)] ?? r.target : people(r, r.target, names));
 /** Ein Wert eines KI-Aufrufs, so wie ein Mensch ihn liest: camera_id 4 wird "Tor Nord", event_id 12 wird "Ereignis 12". */
 const arg = (k: string, v: string, cams: Record<number, string>) => {
@@ -80,7 +85,7 @@ const detail = (r: Row, cams: Record<number, string>, names: Names) => {
     if (m) { const a = args(m[2], cams); return a ? `${m[1]} ${a}` : m[1]; }
   }
   // Ältere Einträge beginnen klein ("second factor").
-  return /^(second factor|zweiter Faktor)$/.test(d) ? d[0].toUpperCase() + d.slice(1) : r.action === "face_recognized" ? people(r, d, names) : d;
+  return /^(second factor|zweiter Faktor)$/.test(d) ? d[0].toUpperCase() + d.slice(1) : r.action === "face_recognized" ? people(r, d, names, true) : d;
 };
 
 export default function AuditPage() {

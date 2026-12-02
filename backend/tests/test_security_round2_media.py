@@ -188,8 +188,9 @@ def test_configure_user_cannot_switch_off_recording_in_the_camera(boss):  # noqa
 
 
 def test_admin_only_controls_are_marked():
-    assert all(reolink.admin_control(k) for k in ("privacy_mode", "sd_recording", "encoding", "fps_sub", "ai_sens:vehicle"))
-    assert not any(reolink.admin_control(k) for k in ("ir", "status_led", "brightness", "osd_time", "cloud_push"))
+    assert all(reolink.admin_control(k) for k in ("privacy_mode", "sd_recording", "encoding", "fps_sub", "ai_sens:vehicle",
+                                                  "privacy_mask", "brightness", "contrast", "ir", "day_night", "exposure"))
+    assert not any(reolink.admin_control(k) for k in ("status_led", "osd_time", "cloud_push", "saturation"))
 
 
 # ---------------------------------------------------------------- 3. und 4. Sicherungen lösen nur Administratoren und wer sie gesetzt hat
