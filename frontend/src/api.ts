@@ -36,8 +36,9 @@ export interface CameraFull extends Camera {
 export interface Ev {
   id: number; camera_id: number; label: string; sources: string[]; start: number; end: number | null; score: number; zone: string;
   box: [number, number, number, number] | null; has_snapshot: boolean; reviewed_by: string; locked: boolean; note: string;
-  /** Erkannte bekannte Person. Kommt oft erst einige Sekunden nach dem Beginn mit event_update. */
-  person?: { id: number; name: string } | null; person_score?: number | null;
+  /** Erkannte bekannte Person. Kommt oft erst einige Sekunden nach dem Beginn mit event_update.
+   *  Nummer und Name nur für Administratoren, alle anderen bekommen { known: true }. */
+  person?: { id: number; name: string } | { known: true; id?: undefined; name?: undefined } | null; person_score?: number | null;
 }
 /** Bekannte Person für die Gesichtserkennung. Nur Administratoren sehen sie. */
 export interface Person {
@@ -178,9 +179,11 @@ export const LABELS: Record<string, string> = {
 };
 export const labelName = (l: string) => LABELS[l] ?? l;
 /** Was ein Ereignis auf seinem Etikett trägt: den Namen einer erkannten Person, sonst die Art. */
-export const evTitle = (e: { label: string; person?: Ev["person"] }) => e.person?.name ?? labelName(e.label);
+export const evTitle = (e: { label: string; person?: Ev["person"] }) => (e.person ? personName(e.person) : labelName(e.label));
+/** Name einer erkannten Person. Wer kein Administrator ist, erfährt nur, dass sie bekannt ist. */
+export const personName = (p: NonNullable<Ev["person"]>) => p.name ?? t("Known person");
 /** Übereinstimmung in Prozent, wie sie Ereignis und Protokoll zeigen. */
-export const matchText = (e: Pick<Ev, "person" | "person_score">) => e.person ? t("{name}, {p} % match", { name: e.person.name, p: Math.round((e.person_score ?? 0) * 100) }) : "";
+export const matchText = (e: Pick<Ev, "person" | "person_score">) => e.person ? t("{name}, {p} % match", { name: personName(e.person), p: Math.round((e.person_score ?? 0) * 100) }) : "";
 export const evColor = (l: string) =>
   ["person", "vehicle", "animal", "motion"].includes(l) ? `var(--ev-${l})` : ["offline", "alarm", "intrusion"].includes(l) ? "var(--ev-alarm)" : "var(--ev-other)";
 

@@ -1,5 +1,5 @@
 import { Eye, EyeOff, Plus, X } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, ApiError, rootCertFingerprint, type Sched } from "./api";
 import { NumInput, TimeInput } from "./fields";
 import { t } from "./i18n";
@@ -236,5 +236,5 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
 export function CertFingerprint() {
   const [fp, setFp] = useState("");
   useEffect(() => { let off = false; rootCertFingerprint().then((f) => !off && setFp(f)); return () => { off = true; }; }, []);
-  return fp ? <p className="muted small certfp">SHA-256 <code className="hint">{fp}</code> {t("Compare with the fingerprint shown at installation.")}</p> : null;
+  return fp ? <p className="muted small certfp">{t("Compare with the fingerprint shown at installation.")}<br />SHA-256 <code className="hint">{fp.split(":").map((b, i) => <Fragment key={i}>{i > 0 && <>:<wbr /></>}{b}</Fragment>)}</code></p> : null;
 }

@@ -26,7 +26,7 @@ from ..models import Camera, Event, Export, PushSubscription, Segment, User
 from ..security import Ctx, RateLimiter, alarm_limiter, ctx, feed_slots, live_slots, lookup_session, needs_enrollment, talk_limiter
 from ..services import notify
 from ..services.bus import bus
-from ..services.events import event_dict
+from ..services.events import event_dict, person_dict
 from ..services.export import segments as export_segments
 from ..services.manager import manager
 from ..services.media import run_ffmpeg
@@ -325,15 +325,19 @@ def timeline(start: float, end: float, cameras: str = "", c: Ctx = Depends(ctx))
 def playlist(cid: int, start: float, end: float, q: str = "sub", c: Ctx = Depends(ctx)):
     finite(start, end)
     cam, a = permissions.get_camera(c.db, c.user, cid, "playback")
-    start = max(start, a.earliest())
+    earliest = a.earliest()
+    start = max(start, earliest)
     if q not in ("sub", "main") or end - start > 6 * 3600:
         raise HTTPException(400, _("This period is too long."))
+    # Ein Segment, das vor der erlaubten Rückschau beginnt, gibt es nur ganz oder gar nicht. Also gar nicht.
     segs = c.db.scalars(
-        select(Segment).where(Segment.camera_id == cid, Segment.stream == q, Segment.end > start, Segment.start < end).order_by(Segment.start)
+        select(Segment).where(Segment.camera_id == cid, Segment.stream == q, Segment.end > start, Segment.start < end,
+                              Segment.start >= earliest).order_by(Segment.start)
     ).all()
     if not segs and q == "sub":
         segs = c.db.scalars(
-            select(Segment).where(Segment.camera_id == cid, Segment.stream == "main", Segment.end > start, Segment.start < end).order_by(Segment.start)
+            select(Segment).where(Segment.camera_id == cid, Segment.stream == "main", Segment.end > start, Segment.start < end,
+                                  Segment.start >= earliest).order_by(Segment.start)
         ).all()
     # Nachträglich übernommene Segmente können sich mit anderen überschneiden.
     clean: list[Segment] = []
@@ -382,22 +386,33 @@ def _trim_mute_cache() -> None:
         total -= size
 
 
+def _cache_key(seg: Segment) -> str:
+    """Name im Zwischenspeicher. Nummer allein reicht nicht: Ältere Datenbanken vergeben die Nummer eines gelöschten
+    Segments neu, dann gehörte ein altes Vorschaubild plötzlich zu einer anderen Kamera."""
+    import hashlib
+
+    return f"{seg.camera_id}-{seg.id}-{hashlib.sha256(seg.path.encode()).hexdigest()[:16]}"
+
+
 async def _segment_file(sid: int, c: Ctx):
     seg = c.db.get(Segment, sid)
     if not seg:
         raise HTTPException(404)
     a = permissions.require(c.db, c.user, seg.camera_id, "playback")
-    if seg.end < a.earliest():
+    # Das ganze Segment muss in der erlaubten Rückschau liegen. Sonst brächte ein langes Segment (SD-Import), das kurz
+    # nach der Grenze endet, beliebig ältere Aufnahmen mit.
+    if seg.start < a.earliest():
         raise HTTPException(403, _("You are not allowed to look back this far."))
     _media_limiter.check(str(c.user.id))
     cam_name = c.db.get(Camera, seg.camera_id).name
     path, init, start, codec = settings.recordings_dir / seg.path, seg.init_size, seg.start, seg.codec
     mute = seg.has_audio and "audio" not in a.permissions
+    key = _cache_key(seg)
     c.db.close()  # die Datenbank nicht festhalten, während ffmpeg arbeitet oder der Empfänger langsam liest
     await asyncio.to_thread(_log_once, c.user.username, c.ip, "playback", cam_name, 600, _("from {time}", time=audit.when(int(start) // 3600 * 3600)))
     if mute:
         # Ohne Tonrecht wird die Tonspur entfernt, nicht nur stumm geschaltet.
-        muted = settings.cache_dir / f"mute-{sid}.mp4"
+        muted = settings.cache_dir / f"mute-{key}.mp4"
         async with _variant_locks[f"m{sid}"]:
             if not muted.exists():
                 await asyncio.to_thread(_trim_mute_cache)
@@ -461,7 +476,7 @@ async def frame(cid: int, t: float, w: int = 320, c: Ctx = Depends(ctx)):
     if not seg:
         raise HTTPException(404)
     off = max(0.0, min(t, seg.end - 0.5) - seg.start)
-    cache = settings.cache_dir / f"thumb-{seg.id}-{int(off / 2)}-{w}.jpg"
+    cache = settings.cache_dir / f"thumb-{_cache_key(seg)}-{int(off / 2)}-{w}.jpg"
     source, cam_name = settings.recordings_dir / seg.path, cam.name
     c.db.close()
     await asyncio.to_thread(_log_once, c.user.username, c.ip, "playback", cam_name, 600, _("Preview images"))
@@ -503,9 +518,12 @@ def events(cameras: str = "", labels: str = "", start: float = 0, end: float = 0
     if min_score:
         q = q.where(Event.score >= min_score)
     # person: "unknown" für Personen, die niemand erkannt hat, sonst Nummern bekannter Personen mit Komma.
+    # Nach einer bestimmten Person suchen darf nur ein Administrator: Wer erkannt wurde, sehen nur sie.
     if person == "unknown":
         q = q.where(Event.label == "person", Event.person_id.is_(None))
     elif person:
+        if not c.is_admin:
+            raise HTTPException(403, _("Only administrators can search for known people."))
         q = q.where(Event.person_id.in_({int(x) for x in person.split(",") if x.isdigit()}))
     limit = max(1, min(limit, 200))
     rect = None
@@ -520,7 +538,7 @@ def events(cameras: str = "", labels: str = "", start: float = 0, end: float = 0
     for e in c.db.scalars(q.limit(5000 if rect else limit)):
         if e.start < acc[e.camera_id].earliest() or (rect and not _touches(e.box, rect)):
             continue
-        out.append(event_dict(e))
+        out.append(event_dict(e, c.is_admin))
         if len(out) >= limit:
             break
     return out
@@ -543,7 +561,8 @@ def bookmark(body: BookmarkIn, c: Ctx = Depends(ctx)):
     if "playback" not in a.permissions or body.t < a.earliest() or body.t > now() + 5:
         raise HTTPException(403, _("This time is not available."))
     alarm_limiter.check(f"mark{c.user.id}")
-    e = Event(camera_id=cam.id, label="bookmark", sources=["manual"], start=body.t, end=body.t + 1, note=body.note, reviewed_by=c.user.username)
+    e = Event(camera_id=cam.id, label="bookmark", sources=["manual"], start=body.t, end=body.t + 1, note=body.note, reviewed_by=c.user.username,
+              pre_seconds=cam.pre_seconds, post_seconds=cam.post_seconds)
     c.db.add(e)
     c.db.commit()
     audit.by(c, "bookmark", cam.name, f"{audit.when(body.t)} {body.note}")
@@ -574,12 +593,15 @@ async def event_stream(request: Request, c: Ctx = Depends(ctx)):
     if not feed_slots.take(slot):
         raise HTTPException(429, _("Too many open connections. Close other tabs."))
 
+    admin_now = {"v": c.is_admin}
+
     def rights() -> dict[int, permissions.CamAccess] | None:
         with SessionLocal() as db:
             # Der Meldungskanal ist in jedem Tab offen. Er allein hält die Sitzung nicht am Leben.
             found = lookup_session(db, token, touch=False)
             if not found or needs_enrollment(found[1]):
                 return None
+            admin_now["v"] = found[1].role == "admin"
             return permissions.access_map(db, found[1])
 
     async def gen():
@@ -608,6 +630,10 @@ async def event_stream(request: Request, c: Ctx = Depends(ctx)):
                         continue
                 if "user_id" in msg and msg["user_id"] != uid:
                     continue
+                # Meldungen tragen nie den Namen einer erkannten Person. Ein Administrator bekommt ihn hier nachgereicht.
+                ev = msg.get("event")
+                if admin_now["v"] and isinstance(ev, dict) and isinstance(ev.get("person"), dict) and ev["person"].get("known"):
+                    msg = {**msg, "event": {**ev, "person": await asyncio.to_thread(_named_person, ev["id"])}}
                 yield f"data: {json.dumps(msg)}\n\n"
         finally:
             bus.unsubscribe(sub)
@@ -616,9 +642,15 @@ async def event_stream(request: Request, c: Ctx = Depends(ctx)):
     return StreamingResponse(gen(), media_type="text/event-stream", headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
+def _named_person(eid: int) -> dict:
+    with SessionLocal() as db:
+        e = db.get(Event, eid)
+        return (person_dict(e, True) if e else None) or {"known": True}
+
+
 @router.get("/events/{eid}")
 def get_event(eid: int, c: Ctx = Depends(ctx)):
-    return event_dict(_event(c, eid, "playback"))
+    return event_dict(_event(c, eid, "playback"), c.is_admin)
 
 
 @router.get("/events/{eid}/snapshot.jpg")
@@ -644,6 +676,23 @@ def push_image(token: str):
     return FileResponse(path, media_type="image/jpeg")
 
 
+MAX_LOCKS = 200  # gesicherte Ereignisse je Person und Kamera; gesichert heißt: die Aufbewahrung löscht nie
+
+
+def _check_lock(c: Ctx, e: Event, lock: bool) -> None:
+    """Sichern schützt Beweise vor dem Löschen. Wer nur prüfen darf, kann deshalb nur eigene Sicherungen wieder lösen,
+    und nicht beliebig viele anlegen, sonst liefe die Platte mit dauerhaft geschützten Aufnahmen voll."""
+    if c.is_admin:
+        return
+    if not lock:
+        if e.locked_by != c.user.username and not permissions.has(c.db, c.user, e.camera_id, "approve"):
+            raise HTTPException(403, _("Only administrators and people who may approve exports can release events kept by someone else or by an alarm rule."))
+        return
+    n = c.db.scalar(select(func.count(Event.id)).where(Event.camera_id == e.camera_id, Event.locked.is_(True), Event.locked_by == c.user.username))
+    if n >= MAX_LOCKS:
+        raise HTTPException(429, _("You are already keeping {n} events of this camera. Release some first or ask an administrator.", n=MAX_LOCKS))
+
+
 class EventPatch(BaseModel):
     reviewed: bool | None = None
     locked: bool | None = None
@@ -653,10 +702,11 @@ class EventPatch(BaseModel):
 @router.patch("/events/{eid}")
 def patch_event(eid: int, body: EventPatch, c: Ctx = Depends(ctx)):
     e = _event(c, eid, "review")
+    if body.locked is not None and body.locked != e.locked:
+        _check_lock(c, e, body.locked)
+        e.locked, e.locked_by = body.locked, c.user.username if body.locked else ""
     if body.reviewed is not None:
         e.reviewed_by = c.user.username if body.reviewed else ""
-    if body.locked is not None and body.locked != e.locked:
-        e.locked = body.locked
     if body.note is not None:
         e.note = body.note
     c.db.commit()
@@ -664,7 +714,7 @@ def patch_event(eid: int, body: EventPatch, c: Ctx = Depends(ctx)):
     audit.by(c, "event_updated", cam.name, _("Event {id}: {changes}", id=eid, changes=json.dumps(body.model_dump(exclude_none=True), ensure_ascii=False)))
     data = event_dict(e)
     bus.publish({"type": "event_update", "camera_id": e.camera_id, "event": data})
-    return data
+    return event_dict(e, c.is_admin)
 
 
 class ReviewIn(BaseModel):
@@ -857,10 +907,11 @@ def push_subscribe(body: PushIn, c: Ctx = Depends(ctx)):
     if not s and c.db.scalar(select(func.count(PushSubscription.id)).where(PushSubscription.user_id == c.user.id)) >= 10:
         raise HTTPException(400, _("Ten devices are already registered. Remove one under Account first."))
     data = {"endpoint": body.endpoint, "keys": {k: body.keys.get(k, "") for k in ("p256dh", "auth")}}
+    # Das Gerät hängt an dieser Sitzung: Abmelden oder Beenden der Sitzung entfernt es wieder.
     if s:
-        s.user_id, s.data = c.user.id, data
+        s.user_id, s.data, s.session_id = c.user.id, data, c.session.id
     else:
-        c.db.add(PushSubscription(user_id=c.user.id, endpoint=body.endpoint, data=data))
+        c.db.add(PushSubscription(user_id=c.user.id, endpoint=body.endpoint, data=data, session_id=c.session.id))
     c.db.commit()
     if not s:  # dorthin gehen ab jetzt Alarmbilder
         from urllib.parse import urlparse

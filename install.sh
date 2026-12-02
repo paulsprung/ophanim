@@ -15,7 +15,8 @@ UPDATE=0 PROBE=0
 [[ ${1:-} == --update ]] && UPDATE=1
 [[ ${1:-} == --probe ]] && PROBE=1
 LOG=/var/log/ophanim-install.log
-[[ $PROBE == 1 ]] && LOG=/tmp/ophanim-probe.log
+# Probelauf: eigene, neue Dateien in /tmp. Ein fester Name dort könnte schon ein Link eines anderen Benutzers sein.
+[[ $PROBE == 1 ]] && LOG=$(mktemp /tmp/ophanim-probe.XXXXXX)
 
 # ---------------------------------------------------------------- Sprache
 
@@ -168,15 +169,37 @@ tun() { # Befehl, Ausgabe ins Protokoll (und ohne Dialog auch aufs Terminal)
 # ---------------------------------------------------------------- Ordner prüfen
 
 # Der Dienst startet später als root aus diesem Ordner. Kann ihn ein normaler Benutzer ändern, wird er damit root.
-# Deshalb muss der Ordner root gehören, sonst zieht die Installation nach /opt/ophanim um.
-if [[ $PROBE == 0 ]] && [[ $(stat -c %U "$DIR") != root || -n $(find "$DIR" -path "$DIR/frontend/node_modules" -prune -o ! -type l -perm /022 -print -quit) ]]; then
-  [[ $DIR == "$ZIEL" ]] && abbruch "$(L "$ZIEL is not owned by root or is writable by others. Please check: chown -R root:root $ZIEL && chmod -R go-w $ZIEL" \
-    "$ZIEL gehört nicht root oder ist für andere schreibbar. Bitte prüfen: chown -R root:root $ZIEL && chmod -R go-w $ZIEL")"
-  L "== This folder is not owned by root. Ophanim is copied to $ZIEL and runs from there." \
-    "== Dieser Ordner gehört nicht root. Ophanim wird nach $ZIEL kopiert und läuft von dort."
+# Das gilt auch für jeden Ordner darüber (wer den ändern darf, tauscht den ganzen Ordner aus) und für Links nach draußen.
+# Deshalb muss alles davon root gehören und für niemanden sonst schreibbar sein, sonst zieht die Installation nach /opt/ophanim um.
+ordner_sicher() { # Ordner (ohne Links im Pfad) → wahr, wenn nur root ihn ändern kann
+  local d=$1 l ziel
+  local aus=(-path "$1/frontend/node_modules" -o -path "$1/data" -o -path "$1/media" -o -path "$1/backup")
+  while true; do
+    [[ -d $d && ! -L $d && $(stat -c %u "$d") == 0 ]] || return 1
+    (( 8#$(stat -c %a "$d") & 8#022 )) && return 1
+    [[ $d == / ]] && break
+    d=$(dirname "$d")
+  done
+  [[ -z $(find "$1" \( "${aus[@]}" \) -prune -o \( ! -user root -o ! -type l -perm /022 \) -print -quit) ]] || return 1
+  while IFS= read -r -d '' l; do
+    ziel=$(realpath -m -- "$l")
+    [[ $ziel == "$1" || $ziel == "$1"/* ]] || return 1
+  done < <(find "$1" \( "${aus[@]}" \) -prune -o -type l -print0)
+  return 0
+}
+if [[ $PROBE == 0 ]] && ! ordner_sicher "$DIR"; then
+  [[ $DIR == "$ZIEL" ]] && abbruch "$(L "$ZIEL, a folder above it or a file in it is not owned by root, is writable by others, or a link in it points outside. Please check: chown -R root:root $ZIEL && chmod -R go-w $ZIEL" \
+    "$ZIEL, ein Ordner darüber oder eine Datei darin gehört nicht root, ist für andere schreibbar, oder ein Link darin zeigt nach draußen. Bitte prüfen: chown -R root:root $ZIEL && chmod -R go-w $ZIEL")"
+  L "== This folder (or one above it) can be changed by users other than root. Ophanim is copied to $ZIEL and runs from there." \
+    "== Diesen Ordner (oder einen darüber) können auch andere als root ändern. Ophanim wird nach $ZIEL kopiert und läuft von dort."
   mkdir -p "$ZIEL"
   tar -C "$DIR" --exclude=./frontend/node_modules --exclude=./frontend/dist --exclude=./data --exclude=./media --exclude=./.env -cf - . | tar -C "$ZIEL" -xf -
   [[ -f $DIR/.env && ! -f $ZIEL/.env ]] && cp "$DIR/.env" "$ZIEL/.env"
+  # Links nach draußen kommen nicht mit: Ihr Ziel könnte ein anderer Benutzer ändern.
+  while IFS= read -r -d '' l; do
+    ziel=$(realpath -m -- "$l")
+    [[ $ziel == "$ZIEL" || $ziel == "$ZIEL"/* ]] || rm -f -- "$l"
+  done < <(find "$ZIEL" -type l -print0)
   chown -R root:root "$ZIEL"
   chmod -R go-w "$ZIEL"
   # Die gewählte Sprache mitgeben, damit die Kopie nicht noch einmal fragt.
@@ -190,7 +213,7 @@ echo "---- $(date '+%F %T') install.sh ${1:-}" >>"$LOG"
 
 IP=$(hostname -I | awk '{print $1}')
 ENV=.env
-[[ $PROBE == 1 ]] && ENV=/tmp/ophanim-probe.env && rm -f "$ENV"
+[[ $PROBE == 1 ]] && ENV=$(mktemp -d /tmp/ophanim-probe.XXXXXX)/.env
 ERSTLAUF=0
 [[ -f $ENV ]] || ERSTLAUF=1
 [[ $ERSTLAUF == 1 && $UPDATE == 1 ]] && abbruch "$(L "There is no .env yet. Run the script without --update first." "Es gibt noch keine .env. Starte zuerst ohne --update.")"
@@ -367,6 +390,10 @@ BACKUP_PATH=$(wert BACKUP_PATH)
 
 # ---------------------------------------------------------------- Installieren
 
+# DATA_PATH gehört dem Container. Was root dort liest oder anlegt, läuft als Benutzer der App (10001):
+# Ein Link, den der Container dort hinlegt, führt dann nirgendwohin, wo die App nicht ohnehin schon hinkommt.
+als_app() { setpriv --reuid=10001 --regid=10001 --clear-groups -- "$@"; }
+
 docker_installieren() {
   . /etc/os-release
   apt-get update -q
@@ -486,6 +513,7 @@ EOF
   fi
   # Update-Knopf unter System: Die App legt DATA_PATH/ops/update.request an, systemd startet dann update.sh.
   # Fortschritt und Ergebnis schreibt update.sh nach ./ops, das die App nur lesen kann.
+  # Die Grenze fängt eine Anfrage ab, die sich nicht wegräumen lässt: Sonst startete systemd update.sh ohne Pause.
   cat >/etc/systemd/system/ophanim-upgrade.path <<EOF
 [Unit]
 Description=$(L "Wait for update requests from Ophanim" "Auf Update-Anfragen von Ophanim warten")
@@ -493,6 +521,8 @@ Description=$(L "Wait for update requests from Ophanim" "Auf Update-Anfragen von
 [Path]
 PathExists=$DATA_PATH/ops/update.request
 Unit=ophanim-upgrade.service
+TriggerLimitIntervalSec=10min
+TriggerLimitBurst=60
 
 [Install]
 WantedBy=multi-user.target
@@ -553,9 +583,9 @@ installieren() {
     mkdir -p "$DATA_PATH" "$MEDIA_PATH" "$BACKUP_PATH"
     chown 10001:10001 "$DATA_PATH" "$MEDIA_PATH" "$BACKUP_PATH"
     chmod 700 "$DATA_PATH" "$MEDIA_PATH" "$BACKUP_PATH"
-    # Hier legt die App Update-Anfragen ab. Ein Link an dieser Stelle wird ersetzt, nicht verfolgt.
-    [[ -L $DATA_PATH/ops ]] && rm -f "$DATA_PATH/ops"
-    install -d -m 700 -o 10001 -g 10001 "$DATA_PATH/ops"
+    # Hier legt die App Update-Anfragen ab. Den Ordner legt der Benutzer der App selbst an: Tauscht der Container ihn
+    # zwischendurch gegen einen Link, folgt dem dann niemand mit den Rechten von root.
+    als_app sh -c '[ -L "$1" ] && rm -f -- "$1"; mkdir -p -- "$1" && chmod 700 -- "$1"' sh "$DATA_PATH/ops"
     install -d -m 755 -o root -g root "$DIR/ops"
   fi
   # Frische Grundlagen bei jedem Lauf: neue Basis-Abbilder, einmal je Woche neue Systempakete, aktuelles Caddy.
@@ -614,8 +644,16 @@ fi
 # ---------------------------------------------------------------- Abschluss
 
 DOMAIN=$(wert DOMAIN)
-CODE=$(wert SETUP_TOKEN)
-[[ -f $DATA_PATH/setup-token ]] && CODE=$(cat "$DATA_PATH/setup-token")
+# Den Einrichtungscode nur zeigen, wenn jemand am Terminal sitzt: Mit --update landet die Ausgabe im Protokoll, das die
+# App lesen kann. setup-token liegt im Ordner des Containers: als dessen Benutzer lesen, und nur ein Code wie von der App gilt.
+CODE=""
+if [[ $UPDATE == 0 ]]; then
+  CODE=$(wert SETUP_TOKEN)
+  if [[ $PROBE == 0 && -f $DATA_PATH/setup-token ]]; then
+    CODE=$(als_app head -c 64 -- "$DATA_PATH/setup-token" 2>/dev/null | tr -d '[:space:]') || CODE=""
+  fi
+  [[ $CODE =~ ^[0-9a-f]{16}$ ]] || CODE=""
+fi
 FINGER=""
 if [[ $(wert TLS) == internal && $PROBE == 0 ]]; then
   # Das Stammzertifikat liegt danach auch hier, damit man es per scp holen kann. Zum Herunterladen im Browser: http://<Adresse>/ophanim-root.crt
@@ -631,8 +669,10 @@ TEXT=$(L "Ophanim is running.
   Address         https://$DOMAIN" "Ophanim läuft.
 
   Adresse         https://$DOMAIN")
-[[ $OFFEN == 1 ]] && TEXT+="
+[[ $OFFEN == 1 && -n $CODE ]] && TEXT+="
 $(L "  Setup code      $CODE   (valid once)" "  Einrichtungscode $CODE   (gilt einmal)")"
+[[ $OFFEN == 1 && $UPDATE == 1 ]] && TEXT+="
+$(L "  Setup           not finished yet, the code shows with: sudo $DIR/install.sh" "  Einrichtung     noch offen, den Code zeigt: sudo $DIR/install.sh")"
 TEXT+="
 $(L "  Backup          every night to $BACKUP_PATH
   Restore         sudo $DIR/restore.sh

@@ -21,7 +21,7 @@ from ..config import settings
 from ..db import now
 from ..i18n import _
 from ..models import AlarmRule, AuditEntry, Camera, CameraGroup, Event, Grant, Invite, McpToken, Segment, SitePlan, User
-from ..security import Ctx, admin, auditor, check_fresh, ctx, encrypt, fresh_admin, new_token, sha256
+from ..security import Ctx, admin, auditor, check_fresh, ctx, encrypt, fresh_admin, new_token, pair_failures, sha256, user_failures
 from ..services import health, schedule, updates
 from ..services.events import event_dict
 from ..services.faces import engine as faces
@@ -164,17 +164,34 @@ def reset_user(uid: int, request: Request, c: Ctx = Depends(fresh_admin)):
 
 
 @router.post("/users/{uid}/reset-2fa")
-def reset_2fa(uid: int, c: Ctx = Depends(fresh_admin)):
+def reset_2fa(uid: int, request: Request, c: Ctx = Depends(fresh_admin)):
+    """Entfernt zweiten Faktor und Passwort. Ein neues Passwort setzt die Person mit dem Einmal-Link,
+    sonst käme, wer das alte Passwort kennt, ohne zweiten Faktor hinein."""
     u = c.db.get(User, uid)
     if not u:
         raise HTTPException(404, _("This user does not exist."))
     if u.id == c.user.id:
         raise HTTPException(400, _("Change your own second factor under “Account”."))
-    u.totp_secret, u.recovery_codes = None, []
+    u.totp_secret, u.recovery_codes, u.password_hash = None, [], None
     u.passkeys.clear()
     revoke_everything(c.db, uid)
+    link = _invite_link(c, u, request)
     c.db.commit()
     audit.by(c, "2fa_reset", u.username)
+    return {"ok": True, "invite": link}
+
+
+@router.post("/users/{uid}/unlock")
+def unlock_user(uid: int, c: Ctx = Depends(fresh_admin)):
+    """Hebt die Sperre nach zu vielen Fehlversuchen auf, für das Konto und alle Adressen."""
+    u = c.db.get(User, uid)
+    if not u:
+        raise HTTPException(404, _("This user does not exist."))
+    user_failures.clear(u.username)
+    pair_failures.clear_prefix(f"{u.username}|")
+    u.locked_until, u.failed_logins = 0, 0
+    c.db.commit()
+    audit.by(c, "user_unlocked", u.username)
     return {"ok": True}
 
 
@@ -425,13 +442,13 @@ class TokenIn(BaseModel):
 
 @router.get("/mcp/tokens")
 def mcp_tokens(c: Ctx = Depends(admin)):
-    from ..mcp_server import SCOPES
+    from ..mcp_server import SCOPES, valid_scopes
 
     owners = dict(c.db.execute(select(User.id, User.username)).all())
     return {
         "enabled": appsettings.get("mcp_enabled"), "url": f"{settings.public_url}/mcp", "scopes": {k: _(v) for k, v in SCOPES.items()},
         "tokens": [{
-            "id": t.id, "name": t.name, "hint": t.hint, "owner": owners.get(t.user_id, "?"), "scopes": t.scopes, "allowed_nets": t.allowed_nets,
+            "id": t.id, "name": t.name, "hint": t.hint, "owner": owners.get(t.user_id, "?"), "scopes": valid_scopes(t.scopes), "allowed_nets": t.allowed_nets,
             "expires_at": t.expires_at, "created_at": t.created_at, "last_used": t.last_used, "last_ip": t.last_ip, "calls": t.calls,
         } for t in c.db.scalars(select(McpToken).order_by(McpToken.id))],
     }
@@ -439,9 +456,11 @@ def mcp_tokens(c: Ctx = Depends(admin)):
 
 @router.post("/mcp/tokens")
 def create_mcp_token(body: TokenIn, c: Ctx = Depends(fresh_admin)):
-    from ..mcp_server import SCOPES
+    from ..mcp_server import RETIRED_SCOPES, valid_scopes
 
-    scopes = [s for s in SCOPES if s in body.scopes]
+    if RETIRED_SCOPES & set(body.scopes):
+        raise HTTPException(400, _("AI keys can only read. Changing anything is not possible through AI access."))
+    scopes = valid_scopes(body.scopes)
     if not scopes:
         raise HTTPException(400, _("Choose at least one scope."))
     nets = []
@@ -535,9 +554,13 @@ class ArmIn(BaseModel):
 
 @router.post("/arm")
 def arm(body: ArmIn, c: Ctx = Depends(ctx)):
-    allowed = c.is_admin or bool(permissions.cameras_with(c.db, c.user, "arm"))
-    if not allowed:
-        raise HTTPException(403, _("You do not have permission for this."))
+    # Scharf und unscharf gelten für die ganze Anlage. Wer das darf, braucht das Recht an jeder aktiven Kamera.
+    if not c.is_admin:
+        own = set(permissions.cameras_with(c.db, c.user, "arm"))
+        active = set(c.db.scalars(select(Camera.id).where(Camera.enabled.is_(True))))
+        if not own or not active <= own:
+            raise HTTPException(403, _("Arming and disarming affect all cameras. You need the “{perm}” permission for every active camera.",
+                                       perm=_(permissions.PERMISSIONS["arm"])))
     if not body.armed:
         # Unscharf heißt: Keine Regel löst mehr aus. Dafür muss sich die Person gerade erst ausgewiesen haben.
         check_fresh(c)

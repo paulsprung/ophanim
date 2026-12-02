@@ -15,7 +15,7 @@ from ..config import settings
 from ..db import now, session
 from ..models import Event
 from .bus import bus
-from .media import decode_image
+from .media import decode_untrusted
 
 log = logging.getLogger("ophanim.events")
 COOLDOWN = 8.0  # Sekunden ohne Meldung, bis ein Ereignis endet
@@ -39,14 +39,31 @@ class Active:
     box: list[float] | None = None  # letzter Personenrahmen der Server-KI, hilft der Gesichtserkennung
 
 
-def event_dict(e: Event) -> dict:
+def person_dict(e: Event, names: bool) -> dict | None:
+    """Wer erkannt wurde. Den Namen sehen nur Administratoren, so verspricht es die Einwilligungsseite auf dem Handy.
+    Alle anderen erfahren nur, dass es eine bekannte Person war."""
+    if not e.person:
+        return None
+    return {"id": e.person.id, "name": e.person.name} if names else {"known": True}
+
+
+def event_dict(e: Event, names: bool = False) -> dict:
+    """names=True nur für Administratoren. Was über den Nachrichtenkanal geht, trägt nie einen Namen."""
     return {
         "id": e.id, "camera_id": e.camera_id, "label": e.label, "sources": e.sources, "start": e.start, "end": e.end,
         "score": round(e.score, 2), "zone": e.zone, "box": e.box, "has_snapshot": bool(e.snapshot),
         "reviewed_by": e.reviewed_by, "locked": e.locked, "note": e.note,
-        "person": {"id": e.person.id, "name": e.person.name} if e.person else None,
+        "person": person_dict(e, names),
         "person_score": round(e.person_score, 2) if e.person else None,
     }
+
+
+def keep_spans(db, cam_id: int) -> tuple[int | None, int | None]:
+    """Vor- und Nachlauf der Kamera, wie sie beim Entstehen eines Ereignisses gelten. Sie werden am Ereignis gespeichert."""
+    from ..models import Camera
+
+    cam = db.get(Camera, cam_id)
+    return (cam.pre_seconds, cam.post_seconds) if cam else (None, None)
 
 
 class EventManager:
@@ -127,7 +144,9 @@ class EventManager:
 
     def _insert(self, cam_id, label, source, score, box, zone, note="") -> int:
         with session() as db:
-            e = Event(camera_id=cam_id, label=label, sources=[source], start=now(), score=score, box=box, zone=zone, note=note)
+            pre, post = keep_spans(db, cam_id)
+            e = Event(camera_id=cam_id, label=label, sources=[source], start=now(), score=score, box=box, zone=zone, note=note,
+                      pre_seconds=pre, post_seconds=post)
             db.add(e)
             db.flush()
             return e.id
@@ -205,7 +224,7 @@ class EventManager:
             return
         data = await self.grab(a.camera_id)
         if data and not a.has_snapshot:
-            img = await asyncio.to_thread(decode_image, data)
+            img = await decode_untrusted(data)
             if img is not None:
                 a.has_snapshot = True
                 await asyncio.to_thread(self._update, a, a.score, None, None, img)

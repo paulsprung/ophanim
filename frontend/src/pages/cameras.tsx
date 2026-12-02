@@ -310,6 +310,7 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
     </> : undefined;
   return (
     <form className="stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); save(f); }}>
+      {!admin && <div className="note">{t("Only an administrator can change what triggers an event and the zones.")}</div>}
       <Section title={t("Detection")}>
         <div className="settings">
           {cam.kind === "reolink" && <Row label={t("Use camera AI")}><input type="checkbox" className="switch" role="switch" checked={f.detect_camera} onChange={(e) => set({ ...f, detect_camera: e.target.checked })} /></Row>}

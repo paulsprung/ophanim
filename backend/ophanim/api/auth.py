@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import secrets
+from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
 import pyotp
@@ -539,9 +540,46 @@ def revoke_session(sid: int, c: Ctx = Depends(ctx_enrolling)):
     s = c.db.get(AuthSession, sid)
     if not s or s.user_id != c.user.id:
         raise HTTPException(404, _("This session does not exist."))
-    c.db.delete(s)
+    end_session(c.db, s)
     c.db.commit()
     audit.by(c, "session_revoked", c.user.username)
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------- Eigene Push-Geräte
+
+
+@router.get("/push-devices")
+def push_devices(c: Ctx = Depends(ctx_enrolling)):
+    """Geräte, an die Alarme gehen. Die Adresse beim Push-Dienst bleibt auf dem Server."""
+    agents = dict(c.db.execute(select(AuthSession.id, AuthSession.user_agent).where(AuthSession.user_id == c.user.id)).all())
+    rows = c.db.scalars(select(PushSubscription).where(PushSubscription.user_id == c.user.id).order_by(PushSubscription.created_at.desc()))
+    return [{
+        "id": s.id, "created_at": s.created_at, "service": urlparse(s.endpoint).hostname or "",
+        "user_agent": agents.get(s.session_id, ""), "current": s.session_id is not None and s.session_id == c.session.id,
+    } for s in rows]
+
+
+class PushCheckIn(BaseModel):
+    endpoint: str = Field(max_length=1000)
+
+
+@router.post("/push-devices/check")
+def push_device_check(body: PushCheckIn, c: Ctx = Depends(ctx_enrolling)):
+    """Ob die Push-Anmeldung dieses Browsers zum angemeldeten Benutzer gehört. An geteilten Rechnern kann sie einem anderen gehören."""
+    s = c.db.scalar(select(PushSubscription.id).where(PushSubscription.endpoint == body.endpoint, PushSubscription.user_id == c.user.id))
+    return {"mine": s is not None}
+
+
+@router.delete("/push-devices/{pid}")
+def delete_push_device(pid: int, c: Ctx = Depends(ctx_enrolling)):
+    s = c.db.get(PushSubscription, pid)
+    if not s or s.user_id != c.user.id:
+        raise HTTPException(404, _("This device does not exist."))
+    service = urlparse(s.endpoint).hostname or ""
+    c.db.delete(s)
+    c.db.commit()
+    audit.by(c, "push_device_removed", c.user.username, service)
     return {"ok": True}
 
 

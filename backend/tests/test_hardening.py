@@ -284,17 +284,25 @@ def test_big_uploads_only_for_signed_in_admins(boss):  # noqa: F811
 # ---------------------------------------------------------------- KI-Zugang
 
 
-def test_ai_cannot_disarm_or_blind_a_camera(mcp, boss):  # noqa: F811
-    t = key(boss, ["read", "control"])
-    r = call(mcp, t, "ophanim_set_armed", armed=False)
-    assert r["result"]["isError"] and "human" in r["result"]["content"][0]["text"]
-    assert not call(mcp, t, "ophanim_set_armed", armed=True)["result"].get("isError")
-    cid = add_cam()
-    for k in ("privacy_mode", "audio", "cloud_push", "cam_ftp", "cam_email", "sd_recording"):
-        r = call(mcp, t, "ophanim_set_camera_setting", camera_id=cid, key=k, value=True)
-        assert r["result"]["isError"] and "human" in r["result"]["content"][0]["text"], k
+def test_ai_cannot_arm_disarm_or_blind_a_camera_even_with_a_legacy_control_key(mcp, boss):  # noqa: F811
+    from ophanim import appsettings
+    from ophanim.models import McpToken
+
+    t = key(boss, ["read"])
+    # Ein Schlüssel aus einer früheren Version, der noch „control“ trägt.
     with session() as db:
-        assert db.scalar(select(AuditEntry).where(AuditEntry.action == "armed", AuditEntry.user.like("KI:%")))
+        db.scalar(select(McpToken)).scopes = ["read", "control"]
+    assert boss.get("/api/mcp/tokens").json()["tokens"][0]["scopes"] == ["read"]
+    cid = add_cam()
+    for name, args in (("ophanim_set_armed", {"armed": False}), ("ophanim_set_armed", {"armed": True}),
+                       ("ophanim_set_camera_setting", {"camera_id": cid, "key": "brightness", "value": 0}),
+                       ("ophanim_reboot_camera", {"camera_id": cid}), ("ophanim_move_to_preset", {"camera_id": cid, "preset_id": 1}),
+                       ("ophanim_review_event", {"event_id": 1})):
+        r = call(mcp, t, name, **args)
+        assert r.get("error") or r["result"].get("isError"), name
+    assert appsettings.get("armed") is False
+    with session() as db:
+        assert not db.scalar(select(AuditEntry).where(AuditEntry.user.like("KI:%"), AuditEntry.action != "mcp_call"))
 
 
 def test_ai_output_has_no_control_characters():

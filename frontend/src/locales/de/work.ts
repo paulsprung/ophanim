@@ -225,6 +225,7 @@ const de: Record<string, string> = {
 
   // Erkannte Personen in Suche und Ereignis
   "{name}, {p} % match": "{name}, {p} % Übereinstimmung",
+  "Known person": "Bekannte Person",
   "Recognised": "Erkannt",
   "Recognised: {match}": "Erkannt: {match}",
   "Who": "Wer",

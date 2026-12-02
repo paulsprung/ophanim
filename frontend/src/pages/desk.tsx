@@ -248,7 +248,7 @@ function Tile({ cam, live, clock, quality, hd, sound, hot, single, fill, onOpen 
       {cam.enabled && !cam.status.online && <span className="tile-state">{t("No connection")}</span>}
       <div className="tile-name"><i className={`lamp ${cam.status.online ? "ok" : "bad"}`} title={cam.status.online ? t("Connected") : t("No connection")} /><span className="ell">{cam.name}</span></div>
       {/* Je Art ein Etikett, erkannte Personen stehen mit Namen da. */}
-      {live && !!hot.length && <div className="tile-events">{[...new Map(hot.map((e) => [e.person ? `p${e.person.id}` : e.label, e])).values()].map((e) => <span key={e.person ? `p${e.person.id}` : e.label} className={kindInk(e.label)} style={{ "--c": evColor(e.label) } as React.CSSProperties}>{evTitle(e)}</span>)}</div>}
+      {live && !!hot.length && <div className="tile-events">{[...new Map(hot.map((e) => [e.person ? `p${e.person.id ?? "known"}` : e.label, e])).values()].map((e) => <span key={e.person ? `p${e.person.id ?? "known"}` : e.label} className={kindInk(e.label)} style={{ "--c": evColor(e.label) } as React.CSSProperties}>{evTitle(e)}</span>)}</div>}
       <div className="tile-tools">{live && <Download className="glass" path={`/cameras/${cam.id}/snapshot.jpg`} name={`${cam.name}.jpg`} label={t("Save snapshot")}><CamIcon size={18} /></Download>}</div>
       {live && single && cam.info.two_way_audio && can(cam.id, "talk") && <div className="tile-talk"><button className={`glass text ${talk ? "hot" : ""}`} onClick={toggleTalk}><Mic size={18} />{talk ? t("End talk") : t("Talk")}</button></div>}
     </div>

@@ -2,6 +2,8 @@
 # Spielt eine nächtliche Sicherung zurück.
 #   sudo ./restore.sh                     zeigt die vorhandenen Sicherungen
 #   sudo ./restore.sh 2026-11-26_031500   spielt diese Sicherung zurück
+#   sudo ./restore.sh --force-unsigned 2026-11-26_031500
+#                                         auch ohne gültige manifest.json (Sicherungen älterer Versionen)
 # Sprache aus OPHANIM_LANG in .env (en oder de), sonst Englisch.
 set -euo pipefail
 cd "$(dirname "$(readlink -f "$0")")"
@@ -15,6 +17,9 @@ abbruch() { echo "$*" >&2; exit 1; }
 [[ -f .env ]] || abbruch "$(L "There is no .env here. Run the script in the installation folder (usually /opt/ophanim)." "Hier liegt keine .env. Starte das Skript im Installationsordner (meist /opt/ophanim).")"
 wert() { grep -E "^$1=" .env | head -1 | cut -d= -f2-; }
 BACKUP_PATH=$(wert BACKUP_PATH)
+# Ohne Prüfung der Prüfsummen nur auf ausdrücklichen Wunsch. Links in der Sicherung lehnt restore.py immer ab.
+FORCE=()
+[[ ${1:-} == --force-unsigned ]] && FORCE=(--force-unsigned) && shift
 [[ -n $BACKUP_PATH && -d $BACKUP_PATH ]] || abbruch "$(L "The backup folder from .env (BACKUP_PATH) is missing." "Der Sicherungsordner aus .env (BACKUP_PATH) fehlt.")"
 
 if [[ $# -eq 0 ]]; then
@@ -35,7 +40,9 @@ read -rp "$(L "Continue? Type yes: " "Fortfahren? Tippe ja: ")" ok </dev/tty
 [[ $ok == "$BESTAETIGUNG" ]] || abbruch "$(L "Cancelled." "Abgebrochen.")"
 
 docker compose stop app
-if docker compose run --rm --no-deps app python -m ophanim.restore "/backup/$NAME"; then
+[[ ${#FORCE[@]} -gt 0 ]] && L "Without checking: the backup may have been changed on the backup disk." \
+  "Ohne Prüfung: Die Sicherung könnte auf der Sicherungsplatte verändert worden sein."
+if docker compose run --rm --no-deps app python -m ophanim.restore "${FORCE[@]}" "/backup/$NAME"; then
   docker compose up -d
   L "Done. Ophanim is running again with the state of $NAME." "Fertig. Ophanim läuft wieder mit dem Stand von $NAME."
 else

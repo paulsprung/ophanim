@@ -1,6 +1,6 @@
 import { locale, t as tr } from "./i18n";
 import { useEffect, useRef, useState } from "react";
-import { fTime, labelName, tzOffset, type TimelineData } from "./api";
+import { apiPath, fTime, labelName, tzOffset, type TimelineData } from "./api";
 import { Img } from "./media";
 
 const RULER = 24;
@@ -116,7 +116,7 @@ export function Timeline({ cams, data, time, span, live, selection, onSeek, onZo
   useEffect(() => {
     setImg("");
     if (!peek) return;
-    const t = setTimeout(() => setImg(`/playback/${peek.cam}/frame.jpg?t=${peek.t.toFixed(0)}&w=240`), 220);
+    const t = setTimeout(() => setImg(apiPath`/playback/${peek.cam}/frame.jpg?t=${peek.t.toFixed(0)}&w=240`), 220);
     return () => clearTimeout(t);
   }, [peek && Math.round(peek.t / Math.max(2, span / 600)), peek?.cam]);
 

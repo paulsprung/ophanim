@@ -432,6 +432,7 @@ const de: Record<string, string> = {
   "Face photo added": "Gesichtsfoto hinzugefügt",
   "Face photo removed": "Gesichtsfoto entfernt",
   "Phone link created": "Handy-Link erstellt",
+  "Phone link revoked": "Handy-Link widerrufen",
   "Consent confirmed by the person": "Einwilligung von der Person bestätigt",
   "Person recognised": "Person erkannt",
   "model missing": "Modell fehlt",

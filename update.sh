@@ -13,6 +13,7 @@
 #
 # Settings, users and recordings stay. The backup made before the update is the newest one in BACKUP_PATH;
 # sudo ./restore.sh puts it back if ever needed.
+# With /etc/ophanim/allowed_signers or deploy/allowed_signers (owned by root) only SSH-signed versions are taken.
 set -uo pipefail
 cd "$(dirname "$(readlink -f "$0")")" || exit 1
 DIR=$PWD
@@ -32,7 +33,18 @@ OPS=$DIR/ops
 mkdir -p "$OPS" && chown root:root "$OPS" && chmod 755 "$OPS"
 DATA_PATH=$(wert DATA_PATH)
 INBOX=""
-[[ $DATA_PATH == /* ]] && INBOX=$DATA_PATH/ops
+# The real path without links: DATA_PATH itself lies in a folder of root, everything below it belongs to the container.
+[[ $DATA_PATH == /* ]] && INBOX=$(realpath -e -- "$DATA_PATH" 2>/dev/null)/ops
+[[ $INBOX == /*/ops ]] || INBOX=""
+APP_UID=10001
+# What lies in the container's folder is read and removed by the app's user, not by root.
+als_app() { setpriv --reuid=$APP_UID --regid=$APP_UID --clear-groups -- "$@"; }
+# Who may release updates: if one of these files exists (owned by root, writable only by root), every new version
+# must be signed with one of its keys. Format as for ssh-keygen -Y (allowed_signers), see README.
+SIGNERS=""
+for f in /etc/ophanim/allowed_signers "$DIR/deploy/allowed_signers"; do
+  [[ -f $f && ! -L $f && $(stat -c %u "$f") == 0 ]] && ! (( 8#$(stat -c %a "$f") & 8#022 )) && { SIGNERS=$f; break; }
+done
 KEY=/root/.ssh/ophanim_deploy
 KNOWN=/root/.ssh/ophanim_known_hosts
 # GitHub's published host key (api.github.com/meta), pinned so the first connection cannot be intercepted.
@@ -50,12 +62,29 @@ while (($#)); do
 done
 
 # The request comes from the container. Only one word is read from it, and a link is never followed.
+# The folder must be exactly DATA_PATH/ops, a real folder of the app's user; root works inside it and nowhere else.
+# Reading and removing run as the app's user, so a link or a folder named update.request leads nowhere.
 if [[ $FROM_AGENT == 1 ]]; then
-  REQ=$INBOX/update.request
-  [[ -n $INBOX && -f $REQ && ! -L $REQ ]] || { rm -f -- "$REQ" 2>/dev/null; exit 0; }
-  body=$(head -c 512 -- "$REQ" 2>/dev/null | tr -cd '[:alnum:] {}":,_.-')
-  rm -f -- "$REQ"
+  if [[ -z $INBOX ]] || ! cd -P -- "$INBOX" 2>/dev/null || [[ $(pwd -P) != "$INBOX" || $(stat -c %u .) != "$APP_UID" ]]; then
+    # Nothing is touched outside the checked folder. ophanim-upgrade.path stops after too many requests.
+    echo "update.sh: ${INBOX:-DATA_PATH/ops} is not a folder of the app, request ignored." >&2
+    exit 0
+  fi
+  body=""
+  [[ -f update.request && ! -L update.request ]] && body=$(als_app head -c 512 -- update.request 2>/dev/null | tr -cd '[:alnum:] {}":,_.-')
+  als_app rm -rf -- update.request 2>/dev/null
+  cd "$DIR" || exit 1
+  [[ -n $body ]] || exit 0
   [[ $body =~ \"action\":\ *\"check\" ]] && ACTION=check
+  # At most one update every ten minutes and one check every 20 seconds, however often the container asks.
+  # The stamp lies in ./ops, which belongs to root.
+  stamp=$OPS/.agent-$ACTION pause=600
+  [[ $ACTION == check ]] && pause=20
+  if [[ -f $stamp ]] && (($(date +%s) - $(stat -c %Y "$stamp") < pause)); then
+    echo "update.sh: last $ACTION started less than $pause seconds ago, request ignored." >&2
+    exit 0
+  fi
+  touch "$stamp"
 fi
 
 json_escape() { printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
@@ -67,6 +96,8 @@ write_ops() { # name, json. Via a new file, so the app never reads half of one.
 }
 
 git_here() { git -c safe.directory="$DIR" -C "$DIR" "$@"; }
+# true if the commit carries a valid SSH signature from SIGNERS
+signed() { git_here -c gpg.format=ssh -c gpg.ssh.allowedSignersFile="$SIGNERS" verify-commit "$1"; }
 head_commit() { git_here rev-parse --short HEAD 2>/dev/null || echo ""; }
 version_of() { sed -n 's/^__version__ = "\([0-9A-Za-z.+-]*\)".*/\1/p' | head -1; }
 version_here() { version_of <backend/ophanim/__init__.py; }
@@ -130,6 +161,11 @@ connect() {
   branch=$(git_here ls-remote --symref origin HEAD 2>/dev/null | sed -n 's|^ref: refs/heads/\([^[:space:]]*\)[[:space:]]*HEAD$|\1|p')
   branch=${branch:-main}
   git_here fetch -q origin "$branch" || return 1
+  if [[ -n $SIGNERS ]] && ! signed "origin/$branch"; then
+    L "The newest version on GitHub is not signed by a key from $SIGNERS. Nothing was changed." \
+      "Die neueste Version auf GitHub ist mit keinem Schlüssel aus $SIGNERS unterschrieben. Es wurde nichts geändert."
+    return 1
+  fi
   # Files of the running version are replaced by the ones from GitHub. .env, certificates and data are not in git and stay.
   git_here checkout -q -f -B "$branch" "origin/$branch" || return 1
   git_here branch -q -u "origin/$branch" "$branch" || return 1
@@ -228,7 +264,26 @@ app_python() { # python in the app image: in the running app, or in a one-off co
 }
 
 L "    Downloading the new version …" "    Die neue Version wird geholt …"
-if ! out=$(git_here pull --ff-only 2>&1); then
+# Fetch, check the signature of exactly this commit, then move to it. Nothing of the new version runs before the check.
+if ! out=$(git_here fetch --quiet 2>&1) || ! NEW=$(git_here rev-parse -q --verify '@{u}^{commit}' 2>&1); then
+  printf '%s\n' "$out" "${NEW:-}" | grep -v '^[[:space:]]*$' | sed 's/^/      /'
+  refuse download "$(L "Could not download the new version. Nothing was changed." "Die neue Version ließ sich nicht holen. Es wurde nichts geändert.")"
+fi
+if [[ -n $SIGNERS ]]; then
+  # The version that runs now needs no new check; a rebuild of it also works when it predates the signing.
+  if [[ $NEW != "$(git_here rev-parse HEAD 2>/dev/null)" ]]; then
+    if ! out=$(signed "$NEW" 2>&1); then
+      printf '%s\n' "$out" | sed 's/^/      /'
+      refuse download "$(L "The new version ($NEW) is not signed by a key from $SIGNERS. Nothing was changed." \
+        "Die neue Version ($NEW) ist mit keinem Schlüssel aus $SIGNERS unterschrieben. Es wurde nichts geändert.")"
+    fi
+    L "    ✓ Signature checked ($SIGNERS)." "    ✓ Unterschrift geprüft ($SIGNERS)."
+  fi
+else
+  L "    Note: new versions are not checked for a signature (no deploy/allowed_signers, see README)." \
+    "    Hinweis: Neue Versionen werden nicht auf eine Unterschrift geprüft (keine deploy/allowed_signers, siehe README)."
+fi
+if ! out=$(git_here merge --ff-only -q "$NEW" 2>&1); then
   printf '%s\n' "$out" | sed 's/^/      /'
   refuse download "$(L "Could not download the new version. Nothing was changed." "Die neue Version ließ sich nicht holen. Es wurde nichts geändert.")"
 fi

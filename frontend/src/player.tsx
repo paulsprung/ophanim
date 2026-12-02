@@ -1,6 +1,6 @@
 import Hls, { type Fragment } from "hls.js";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { api, DEMO } from "./api";
+import { api, apiPath, DEMO } from "./api";
 import { t } from "./i18n";
 
 // Der Vergleich steht hier ausgeschrieben, damit der normale Bau die Demo ganz weglässt.
@@ -42,7 +42,7 @@ function RealLivePlayer({ cam, quality, muted = true }: { cam: number; quality: 
       if ("ManagedMediaSource" in window) { (video as any).disableRemotePlayback = true; video.srcObject = ms as any; }
       else { url = URL.createObjectURL(ms); video.src = url; }
 
-      const sock = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/live/${cam}?q=${q}`);
+      const sock = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api${apiPath`/live/${cam}?q=${q}`}`);
       sock.binaryType = "arraybuffer";
       ws = sock;
       const hello = () => {
@@ -149,7 +149,7 @@ export class Talk {
     this.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     const pc = (this.pc = new RTCPeerConnection({ iceServers: [] }));
     pc.addTransceiver(this.mic.getAudioTracks()[0], { direction: "sendonly" });
-    const ws = (this.ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api/live/${this.cam}?q=talk`));
+    const ws = (this.ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/api${apiPath`/live/${this.cam}`}?q=talk`));
     const send = (type: string, value: string) => ws.readyState === WebSocket.OPEN && ws.send(JSON.stringify({ type, value }));
     pc.onicecandidate = (e) => e.candidate && send("webrtc/candidate", e.candidate.candidate);
     pc.onconnectionstatechange = () => { if (["failed", "disconnected"].includes(pc.connectionState)) { this.stop(); onEnd(t("The connection to the camera dropped.")); } };
@@ -217,7 +217,7 @@ function RealPlaybackPlayer({ cam, clock, quality, muted = true }: { cam: number
     const key = {};
     let hls: Hls | null = null, spans: Span[] = [], from = 0, to = 0, busy = false, dead = false, native = false, retryAt = 0;
 
-    const url = (a: number, b: number) => `/api/playback/${cam}/playlist.m3u8?start=${Math.floor(a)}&end=${Math.ceil(b)}&q=${quality}`;
+    const url = (a: number, b: number) => `/api${apiPath`/playback/${cam}/playlist.m3u8?start=${Math.floor(a)}&end=${Math.ceil(b)}&q=${quality}`}`;
 
     // Wiedergabeliste selbst lesen: so ist die Zuordnung Uhrzeit zu Position in jedem Browser gleich.
     const parse = (text: string) => {

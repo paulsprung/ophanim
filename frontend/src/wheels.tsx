@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { evColor, fDateTime, fTime, labelName, tzOffset, type TimelineData } from "./api";
+import { apiPath, evColor, fDateTime, fTime, labelName, tzOffset, type TimelineData } from "./api";
 import { plural, t } from "./i18n";
 import { Img } from "./media";
 
@@ -173,7 +173,7 @@ export function DayWheel({ cams, data, dayStart, now, onPick, children }: DayWhe
           : { left: `${Math.min(84, Math.max(16, tip.x))}%`, top: `${tip.y}%`, transform: dy < 0 ? "translate(-50%, calc(-100% - 14px))" : "translate(-50%, 14px)" };
         return (
           <div className="tip" style={style}>
-            {tip.top.label !== "bookmark" && tip.top.label !== "offline" && <Img path={`/events/${tip.top.id}/snapshot.jpg`} alt="" />}
+            {tip.top.label !== "bookmark" && tip.top.label !== "offline" && <Img path={apiPath`/events/${tip.top.id}/snapshot.jpg`} alt="" />}
             <div><b>{tip.cam}</b><span>{summary(tip.list)}</span><span className="muted num">{tip.list.length > 1 && fTime(tip.list[tip.list.length - 1].start) !== fTime(tip.list[0].start) ? t("{from} to {to}", { from: fTime(tip.list[0].start), to: fTime(tip.list[tip.list.length - 1].start) }) : fTime(tip.list[0].start)}</span></div>
           </div>
         );

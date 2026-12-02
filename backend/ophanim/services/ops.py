@@ -27,6 +27,7 @@ from ..config import settings
 from ..db import now, session
 from ..i18n import _
 from ..models import Camera, Event, PushSubscription, Segment, User
+from ..restore import write_manifest
 from ..security import user_active
 from . import schedule
 
@@ -142,6 +143,8 @@ def backup_now(reason: str = "nachts") -> dict:
         os.chmod(part / "ophanim.db", 0o600)
         if settings.plans_dir.is_dir():
             shutil.copytree(settings.plans_dir, part / "plans")
+        # Prüfsummen aller Dateien, beglaubigt mit secret.key. restore.py spielt nur zurück, was dazu passt.
+        write_manifest(part, name)
         final = dest / name
         part.rename(final)
         try:

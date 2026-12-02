@@ -192,9 +192,7 @@ DE: dict[str, str] = {
     "Read status, cameras, events, storage and security check": "Zustand, Kameras, Ereignisse, Speicher, Sicherheitsprüfung lesen",
     "Read the user list and audit log": "Benutzerliste und Protokoll lesen",
     "View snapshots and event images": "Standbilder und Ereignisbilder ansehen",
-    "Acknowledge events, arm, change camera settings and restart cameras": "Ereignisse quittieren, scharf schalten, Kameras einstellen und neu starten",
     "Key owned by {user}. {args}": "Schlüssel von {user}. {args}",
-    "Camera {id}": "Kamera {id}",
     "AI access is turned off.": "Der KI-Zugang ist ausgeschaltet.",
     "Invalid key.": "Ungültiger Schlüssel.",
     "The key has expired.": "Der Schlüssel ist abgelaufen.",
@@ -210,5 +208,7 @@ DE: dict[str, str] = {
     "No face found in this image. Use a photo where the face is clearly visible.": "In diesem Bild ist kein Gesicht zu finden. Nimm ein Foto, auf dem das Gesicht gut zu sehen ist.",
     "The face is too small ({px} pixels wide). Use a closer photo, at least {min} pixels.": "Das Gesicht ist zu klein ({px} Pixel breit). Nimm ein näheres Foto, mindestens {min} Pixel.",
     "Unknown person": "Unbekannte Person",
+    "Known person": "Bekannte Person",
     "{name}, event {id}, {score} % match": "{name}, Ereignis {id}, {score} % Übereinstimmung",
+    "The camera sent a response that is too large.": "Die Kamera hat eine zu große Antwort geschickt.",
 }

@@ -153,7 +153,10 @@ class Grant(Base):
 
 class Segment(Base):
     __tablename__ = "segments"
-    __table_args__ = (Index("ix_seg_lookup", "camera_id", "stream", "start"), Index("ix_seg_start", "start"))
+    # AUTOINCREMENT: Die Nummer eines gelöschten Segments wird nie neu vergeben, sonst passten zwischengespeicherte
+    # Vorschaubilder und tonlose Kopien plötzlich zu einer anderen Aufnahme. Gilt nur für neu angelegte Datenbanken,
+    # deshalb tragen die Namen im Zwischenspeicher zusätzlich Kamera und Pfad (api/media.py).
+    __table_args__ = (Index("ix_seg_lookup", "camera_id", "stream", "start"), Index("ix_seg_start", "start"), {"sqlite_autoincrement": True})
     id: Mapped[int] = mapped_column(primary_key=True)
     camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id", ondelete="CASCADE"))
     stream: Mapped[str] = mapped_column(String(8))  # main | sub
@@ -169,7 +172,7 @@ class Segment(Base):
 
 class Event(Base):
     __tablename__ = "events"
-    __table_args__ = (Index("ix_event_cam", "camera_id", "start"), Index("ix_event_start", "start"))
+    __table_args__ = (Index("ix_event_cam", "camera_id", "start"), Index("ix_event_start", "start"), {"sqlite_autoincrement": True})
     id: Mapped[int] = mapped_column(primary_key=True)
     camera_id: Mapped[int] = mapped_column(ForeignKey("cameras.id", ondelete="CASCADE"))
     label: Mapped[str] = mapped_column(String(24))
@@ -182,7 +185,13 @@ class Event(Base):
     snapshot: Mapped[str] = mapped_column(String(200), default="")
     reviewed_by: Mapped[str] = mapped_column(String(64), default="")
     locked: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Wer gesichert hat: Benutzername, "system" für Alarmregeln. Leer bei älteren Ereignissen.
+    locked_by: Mapped[str] = mapped_column(String(64), default="")
     note: Mapped[str] = mapped_column(Text, default="")
+    # Vor- und Nachlauf der Kamera beim Entstehen des Ereignisses. Die Aufbewahrung rechnet damit, damit spätere
+    # Änderungen an der Kamera vergangene Ereignisse nie verkürzen. Leer bei älteren Ereignissen: dann gilt die Kamera.
+    pre_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    post_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Erkannte bekannte Person. Leer heißt: niemand erkannt oder Gesichtserkennung aus.
     person_id: Mapped[int | None] = mapped_column(ForeignKey("people.id", ondelete="SET NULL"), nullable=True)
     person_score: Mapped[float] = mapped_column(Float, default=0)
@@ -192,6 +201,7 @@ class Event(Base):
 
 class Export(Base):
     __tablename__ = "exports"
+    __table_args__ = {"sqlite_autoincrement": True}
     id: Mapped[int] = mapped_column(primary_key=True)
     camera_id: Mapped[int | None] = mapped_column(ForeignKey("cameras.id", ondelete="SET NULL"), nullable=True)
     camera_name: Mapped[str] = mapped_column(String(120))
@@ -285,6 +295,9 @@ class Person(Base):
     enroll_hash: Mapped[str] = mapped_column(String(64), default="")
     enroll_expires: Mapped[float] = mapped_column(Float, default=0)
     enroll_poses: Mapped[list] = mapped_column(JSON, default=list)
+    # Das erste Bild geradeaus dieses Links (Merkmalsvektor). Jedes weitere Handybild muss dasselbe Gesicht zeigen.
+    enroll_anchor: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    enroll_mismatches: Mapped[int] = mapped_column(Integer, default=0)  # Bilder mit fremdem Gesicht; bei drei endet der Link
     self_consent_at: Mapped[float | None] = mapped_column(Float, nullable=True)  # Einwilligung von der Person selbst bestätigt
     # Einwilligung per Handy: Die Person unterschreibt selbst. Bis dahin gibt es weder Fotos noch Erkennung.
     consent_pending: Mapped[bool] = mapped_column(Boolean, default=False)

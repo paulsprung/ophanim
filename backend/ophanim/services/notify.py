@@ -217,8 +217,12 @@ class AlarmEngine:
     async def _run(self, r: AlarmRule, ev: Event, cam: Camera) -> None:
         acts = r.actions or {}
         when = datetime.fromtimestamp(ev.start, ZoneInfo(appsettings.get("timezone"))).strftime(_("%d/%m/%Y %H:%M:%S"))
+        # Namen erkannter Personen sehen nur Administratoren, so steht es auf der Einwilligungsseite. Alle anderen
+        # Empfänger lesen "Bekannte Person". Den Webhook richtet ein Administrator ein, er bekommt den Namen.
+        named = None
         if ev.label == "person" and ev.person:
-            title = f"{ev.person.name}: {cam.name}"
+            named = f"{ev.person.name}: {cam.name}"
+            title = f"{_('Known person')}: {cam.name}"
         elif ev.label == "person" and r.people == "unknown":
             title = f"{_('Unknown person')}: {cam.name}"
         else:
@@ -233,13 +237,19 @@ class AlarmEngine:
             snap = settings.snapshots_dir / fresh.snapshot if fresh and fresh.snapshot else None
         image = snap.read_bytes() if snap and snap.exists() else None
         jobs = []
+        # Zwei Gruppen, falls es einen Namen gibt: Administratoren mit Namen, alle anderen ohne.
+        audiences = [([u for u in users if u.role == "admin"], named), ([u for u in users if u.role != "admin"], title)] if named else [(users, title)]
         if acts.get("push"):
             img = f"{settings.public_url}/api/push-image/{image_token(ev.id)}" if image else ""
-            jobs.append(push([u.id for u in users], title, body, url, img, f"ev-{ev.id}"))
-        if acts.get("email") and (to := [u.email for u in users if u.email]):
-            jobs.append(send_mail(to, f"[Ophanim] {title}", f"{title}\n{body}\n\n{url}\n", image))
+            for group, text in audiences:
+                if group:
+                    jobs.append(push([u.id for u in group], text, body, url, img, f"ev-{ev.id}"))
+        if acts.get("email"):
+            for group, text in audiences:
+                if to := [u.email for u in group if u.email]:
+                    jobs.append(send_mail(to, f"[Ophanim] {text}", f"{text}\n{body}\n\n{url}\n", image))
         if acts.get("webhook") and appsettings.get("webhook_url"):
-            jobs.append(self._webhook(r, ev, cam, title, body, url))
+            jobs.append(self._webhook(r, ev, cam, named or title, body, url))
         if acts.get("lock"):
             jobs.append(asyncio.to_thread(self._lock, ev.id))
         link = self.link(cam.id) if self.link else None
@@ -276,4 +286,5 @@ class AlarmEngine:
     def _lock(self, eid: int) -> None:
         with session() as db:
             if e := db.get(Event, eid):
-                e.locked = True
+                # Von einer Regel gesichert: Entsperren dürfen nur Administratoren und wer Exporte freigeben darf.
+                e.locked, e.locked_by = True, "system"

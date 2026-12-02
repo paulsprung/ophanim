@@ -85,6 +85,9 @@ def test_restore_roundtrip(boss, capsys):  # noqa: F811
     con.execute("UPDATE users SET display_name='Aus der Sicherung'")
     con.commit()
     con.close()
+    from ophanim.restore import write_manifest
+
+    write_manifest(backup, backup.name)  # absichtlich geändert, also neu beglaubigen (sonst lehnt restore ab)
     # Der Dienst ist angehalten, wenn restore.sh das aufruft. Hier: alle Verbindungen schließen.
     from ophanim.db import engine
 
@@ -105,7 +108,7 @@ def test_restore_refuses_broken_backups(tmp_path):
     (tmp_path / "ophanim.db").write_bytes(b"kein sqlite")
     before = (settings.data_dir / "ophanim.db").stat().st_mtime
     with pytest.raises(Exception):
-        restore(tmp_path)
+        restore(tmp_path, force_unsigned=True)  # ohne manifest.json: Hier geht es um die kaputte Datenbank
     assert (settings.data_dir / "ophanim.db").stat().st_mtime == before
 
 

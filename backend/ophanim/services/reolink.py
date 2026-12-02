@@ -12,6 +12,8 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urlparse
 
+import aiohttp
+from reolink_aio.api import SSL_CONTEXT as REOLINK_SSL
 from reolink_aio.api import Host
 from reolink_aio.enums import (
     AntiFlickerEnum, DayNightEnum, ExposureEnum, HDREnum, SpotlightModeEnum, TrackMethodEnum,
@@ -231,8 +233,41 @@ def _ai_controls(h: Host, ch: int) -> list[Control]:
     return out
 
 
+# Größte Antwort, die Ophanim von der HTTP-API einer Kamera liest (Standbilder, JSON). Ohne Grenze läse reolink_aio
+# alles in den Speicher, was eine manipulierte Kamera schickt, bevor irgendeine Größenprüfung greift.
+MAX_HTTP_BODY = 16 * 1024 * 1024
+
+
+class _CappedResponse(aiohttp.ClientResponse):
+    """Liest den Antwortinhalt stückweise und bricht ab, sobald er MAX_HTTP_BODY überschreitet.
+    Downloads von der SD-Karte lesen reolink_aio und ffmpeg selbst stückweise, sie kommen hier nicht vorbei."""
+
+    async def read(self) -> bytes:
+        if self._body is None:
+            if (self.content_length or 0) > MAX_HTTP_BODY:
+                self.close()
+                raise ReolinkError(_("The camera sent a response that is too large."))
+            buf = bytearray()
+            try:
+                while chunk := await self.content.read(256 * 1024):
+                    buf += chunk
+                    if len(buf) > MAX_HTTP_BODY:
+                        raise ReolinkError(_("The camera sent a response that is too large."))
+            except BaseException:
+                self.close()
+                raise
+            self._body = bytes(buf)
+        return await super().read()
+
+
 def make_host(host: str, username: str, password: str) -> Host:
-    return Host(host, username, password, timeout=20)
+    timeout = 20
+    client_timeout = aiohttp.ClientTimeout(total=timeout, connect=timeout, sock_connect=min(timeout, 10), sock_read=timeout)
+    h = Host(host, username, password, timeout=timeout, aiohttp_get_session_callback=lambda: aiohttp.ClientSession(
+        timeout=client_timeout, connector=aiohttp.TCPConnector(ssl=REOLINK_SSL), response_class=_CappedResponse))
+    # Eigene Sitzung wie die von reolink_aio, nur mit Größengrenze. reolink_aio soll sie trotzdem selbst schließen.
+    h._aiohttp_session_internall = True
+    return h
 
 
 async def test_connection(host: str, username: str, password: str, channel: int = 0) -> dict:

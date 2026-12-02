@@ -1,6 +1,7 @@
 """Kleine Helfer rund um ffmpeg und MP4-Dateien."""
 
 import asyncio
+import concurrent.futures
 import contextlib
 import re
 import struct
@@ -159,17 +160,26 @@ def image_size(data: bytes) -> tuple[str, int, int] | None:
     return None
 
 
-def decode_image(data: bytes | None, kinds: tuple[str, ...] = ("jpeg",)):
-    """Packt ein fremdes Bild nur aus, wenn Art und Größe stimmen. Sonst None."""
+def decode_image(data: bytes | None, kinds: tuple[str, ...] = ("jpeg",), max_pixels: int = MAX_PIXELS):
+    """Packt ein fremdes Bild nur aus, wenn Art, Größe und Aufbau stimmen. Sonst None."""
     import cv2
     import numpy as np
 
     if not data or len(data) > 15 * 1024 * 1024:
         return None
     info = image_size(data)
-    if not info or info[0] not in kinds or not 0 < info[1] <= 10000 or not 0 < info[2] <= 10000 or info[1] * info[2] > MAX_PIXELS:
+    if not info or info[0] not in kinds or not 0 < info[1] <= 10000 or not 0 < info[2] <= 10000 or info[1] * info[2] > max_pixels:
         return None
+    if info[0] == "jpeg":
+        scans = jpeg_scans(data)
+        if scans is None or not 0 < scans <= MAX_SCANS:
+            return None
     try:
         return cv2.imdecode(np.frombuffer(data, np.uint8), cv2.IMREAD_COLOR)
     except cv2.error:
         return None
+
+
+async def decode_untrusted(data: bytes | None, kinds: tuple[str, ...] = ("jpeg",), max_pixels: int = MAX_PIXELS):
+    """decode_image im eigenen kleinen Thread-Vorrat, für alles, was von außen kommt."""
+    return await asyncio.get_running_loop().run_in_executor(decode_pool, decode_image, data, kinds, max_pixels)

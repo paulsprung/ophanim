@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties, type ImgHTMLAttributes, type ReactNode } from "react";
-import { DEMO, type Ev } from "./api";
+import { apiPath, DEMO, type Ev } from "./api";
 import { t } from "./i18n";
 import { toast } from "./ui";
 
@@ -31,7 +31,7 @@ export function Crop({ e }: { e: Ev }) {
     const x = Math.min(1 - w, Math.max(0, (x1 + x2) / 2 - w / 2)), y = Math.min(1 - h, Math.max(0, (y1 + y2) / 2 - h / 2));
     style = { width: `${100 / w}%`, height: `${100 / h}%`, left: `${(-x / w) * 100}%`, top: `${(-y / h) * 100}%` };
   }
-  return <Img path={`/events/${e.id}/snapshot.jpg`} alt="" style={style} />;
+  return <Img path={apiPath`/events/${e.id}/snapshot.jpg`} alt="" style={style} />;
 }
 
 /** Download-Link. In der Demo gibt es keine Dateien. */

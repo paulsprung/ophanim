@@ -40,9 +40,12 @@ def _covered(seg: Segment, spans: list[tuple[float, float]]) -> bool:
 
 
 def _spans(db: Session, cam: Camera, since: float, locked_only: bool) -> list[tuple[float, float]]:
-    q = select(Event.start, Event.end).where(Event.camera_id == cam.id)
+    # Vor- und Nachlauf stehen seit dem Entstehen am Ereignis. Eine spätere Änderung an der Kamera verkürzt vergangene
+    # Ereignisse nie, sie verlängert sie höchstens. Ältere Ereignisse ohne eigene Werte nehmen die der Kamera.
+    q = select(Event.start, Event.end, Event.pre_seconds, Event.post_seconds).where(Event.camera_id == cam.id)
     q = q.where(Event.locked.is_(True)) if locked_only else q.where(Event.start >= since - 1200)
-    return _merge([(s - cam.pre_seconds, (e or now()) + cam.post_seconds) for s, e in db.execute(q)])
+    return _merge([(s - max(pre or 0, cam.pre_seconds), (e or now()) + max(post or 0, cam.post_seconds))
+                   for s, e, pre, post in db.execute(q)])
 
 
 def _drop(db: Session, segs: list[Segment]) -> int:

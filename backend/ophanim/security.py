@@ -179,6 +179,11 @@ class RateLimiter:
         with self._lock:
             self._hits.pop(key, None)
 
+    def clear_prefix(self, prefix: str) -> None:
+        with self._lock:
+            for k in [k for k in self._hits if k.startswith(prefix)]:
+                del self._hits[k]
+
 
 login_limiter = RateLimiter(20, 300)
 # Zweiter Faktor: eng je Benutzer und Adresse, weit je Benutzer. So sperrt niemand mit dem Passwort eines anderen dessen Codes.

@@ -1,6 +1,6 @@
 import { Camera, Check as Tick, ScanFace } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, ApiError, DEMO, upload, type EnrollFrame, type EnrollState, type Pose } from "../api";
+import { api, ApiError, apiPath, DEMO, upload, type EnrollFrame, type EnrollState, type Pose } from "../api";
 import { applyLang, t } from "../i18n";
 import { Check } from "../ui";
 import { Mark } from "../wheels";
@@ -67,7 +67,7 @@ export default function EnrollPage({ token }: { token: string }) {
   const load = useCallback(async () => {
     setPhase("load");
     try {
-      const s = await api<EnrollState>(`/enroll/${token}`);
+      const s = await api<EnrollState>(apiPath`/enroll/${token}`);
       setSt(s);
       setPhase(s.consented ? "capture" : "consent");
     } catch (e) {
@@ -121,7 +121,7 @@ export default function EnrollPage({ token }: { token: string }) {
 
   const send = useCallback(async (blob: Blob) => {
     try {
-      const r = await upload<EnrollFrame>(`/enroll/${token}/frame`, new File([blob], "frame.jpg", { type: "image/jpeg" }));
+      const r = await upload<EnrollFrame>(apiPath`/enroll/${token}/frame`, new File([blob], "frame.jpg", { type: "image/jpeg" }));
       // Kurzes Zucken, wenn sich ein Bogen füllt. Nicht jedes Gerät kann das.
       if (r.accepted && r.pose && !live.current.have.includes(r.pose)) try { navigator.vibrate?.(20); } catch { /* egal */ }
       setSt(r);
@@ -162,14 +162,14 @@ export default function EnrollPage({ token }: { token: string }) {
     if (!signature) return;
     setBusy(true); setMsg("");
     try {
-      setSt(await api<EnrollState>(`/enroll/${token}/consent`, "POST", { consent: true, signature }));
+      setSt(await api<EnrollState>(apiPath`/enroll/${token}/consent`, "POST", { consent: true, signature }));
       setHint("");
       setPhase("capture");
     } catch (e) { if (!fail(e)) setMsg((e as Error).message); } finally { setBusy(false); }
   };
   const finish = async () => {
     setBusy(true);
-    try { await api(`/enroll/${token}/finish`, "POST"); finished(); } catch (e) { if (!fail(e)) setHint((e as Error).message); } finally { setBusy(false); }
+    try { await api(apiPath`/enroll/${token}/finish`, "POST"); finished(); } catch (e) { if (!fail(e)) setHint((e as Error).message); } finally { setBusy(false); }
   };
 
   const org = st?.org || "Ophanim";

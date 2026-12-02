@@ -4,6 +4,7 @@ import asyncio
 import copy
 import math
 import shutil
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
@@ -69,7 +70,9 @@ class CameraIn(BaseModel):
 SECRET_FIELDS = {"password", "main_url", "sub_url"}
 # Wer das ändert, kann Aufnahmen verhindern, vorzeitig löschen lassen oder Ton mitschneiden. Das bleibt Administratoren vorbehalten.
 # Gesichtserkennung verarbeitet biometrische Daten, auch sie schaltet nur ein Administrator ein.
-ADMIN_FIELDS = {"enabled", "record_mode", "record_audio", "record_schedule", "retention_hours", "event_retention_hours", "face_recognition"}
+# Vor- und Nachlauf und die Erkennung bestimmen, welche Aufnahmen bei reiner Ereignis-Aufnahme überhaupt bleiben.
+ADMIN_FIELDS = {"enabled", "record_mode", "record_audio", "record_schedule", "retention_hours", "event_retention_hours", "face_recognition",
+                "pre_seconds", "post_seconds", "detect_camera", "detect_server", "detect_labels", "detect_motion_events", "zones"}
 LONG_FIELDS = {"zones", "record_schedule", "detect_labels"}
 _import_slots = Slots(1)
 
@@ -175,7 +178,8 @@ async def update_camera(cid: int, body: CameraIn, c: Ctx = Depends(ctx)):
     new = body.model_dump(exclude={"group_ids", *SECRET_FIELDS})
     sensitive = sorted(k for k in ADMIN_FIELDS if getattr(cam, k) != new[k])
     if sensitive and not c.is_admin:
-        raise HTTPException(403, _("Only administrators can turn the camera on or off and change recording mode, schedule, retention, audio and face recognition."))
+        raise HTTPException(403, _("Only administrators can turn the camera on or off and change recording mode, schedule, retention, "
+                                   "pre- and post-event time, detection, zones, audio and face recognition."))
     if connection or sensitive:
         check_fresh(c)
     # Sonst könnte man das gespeicherte Passwort an einen fremden Host schicken lassen.
@@ -317,9 +321,13 @@ def _finite(*values: float) -> None:
 
 @router.get("/{cid}/state")
 def cam_state(cid: int, c: Ctx = Depends(ctx)):
-    permissions.require(c.db, c.user, cid, "live")
+    a = permissions.require(c.db, c.user, cid, "live")
     link = manager.links.get(cid)
-    return link.live_state() if link else {"online": manager.is_online(cid)}
+    state = link.live_state() if link else {"online": manager.is_online(cid)}
+    # Fehlertexte nennen Adressen und Ports. Die sieht nur, wer die Kamera einrichten darf, wie in _public.
+    if state.get("error") and "configure" not in a.permissions:
+        state = {**state, "error": _("Fault")}
+    return state
 
 
 class PtzIn(BaseModel):
@@ -475,12 +483,33 @@ class SdImportIn(BaseModel):
     end: float = Field(allow_inf_nan=False)
 
 
+# Grenzen für die Übernahme von der SD-Karte. Eine manipulierte Kamera könnte sonst endlos senden und die Platte füllen,
+# bis die Aufbewahrung echte Aufnahmen löscht.
+SD_IMPORT_MAX_BYTES = 4 * 1024**3
+SD_IMPORT_BYTES_PER_SECOND = 4 * 1024 * 1024  # 32 Mbit/s, großzügig über jeder Kamera-Bitrate
+SD_IMPORT_SEGMENT = 30  # Sekunden, wie die laufende Aufnahme. So greift die Rückschau-Grenze auch für Übernommenes.
+
+
+def sd_import_cap(seconds: float) -> int:
+    return min(SD_IMPORT_MAX_BYTES, int(seconds * SD_IMPORT_BYTES_PER_SECOND) + 64 * 1024 * 1024)
+
+
 @router.post("/{cid}/sd/import")
 async def sd_import(cid: int, body: SdImportIn, c: Ctx = Depends(ctx)):
     """Übernimmt eine Aufnahme der SD-Karte in das Archiv, zum Beispiel nach einem Serverausfall."""
-    cam, _acc = permissions.get_camera(c.db, c.user, cid, "configure")
+    cam, a = permissions.get_camera(c.db, c.user, cid, "configure")
+    # Wer übernimmt, holt alte Aufnahmen ins Archiv. Das darf nur, wer sie auch ansehen (und hören) darf.
+    if "playback" not in a.permissions:
+        raise HTTPException(403, _("You do not have permission to view recordings of this camera."))
+    if cam.record_audio and "audio" not in a.permissions:
+        raise HTTPException(403, _("Recordings on the SD card can contain audio. You do not have the “Listen to audio” permission."))
     if body.end <= body.start or body.end - body.start > 3600:
         raise HTTPException(400, _("You can import at most 60 minutes at a time."))
+    if body.start < a.earliest() or body.end > now() + 60:
+        raise HTTPException(403, _("You are not allowed to look back this far."))
+    # Rohdatei und fertige Stücke liegen kurz gleichzeitig auf der Platte.
+    if shutil.disk_usage(settings.media_dir).free < 2 * sd_import_cap(body.end - body.start):
+        raise HTTPException(400, _("There is not enough free space for this import."))
     link = _link(cid)
     command_limiter.check(f"sd{c.user.id}")
     if not _import_slots.take(str(cid)):
@@ -489,6 +518,47 @@ async def sd_import(cid: int, body: SdImportIn, c: Ctx = Depends(ctx)):
         return await _sd_import(cid, body, c, cam, link)
     finally:
         _import_slots.give(str(cid))
+
+
+def _pieces(listing: str, start: float, end: float) -> list[tuple[str, float, float]]:
+    """Liste der Stücke von ffmpeg (Datei, Beginn, Ende in Sekunden) auf die angefragte Zeit verteilt.
+    Die Zeitstempel der SD-Karte springen manchmal. Maßgeblich sind deshalb nur die Längen der Stücke, nicht ihre Lage."""
+    rows = []
+    for line in listing.splitlines():
+        parts = line.strip().split(",")
+        if len(parts) >= 3:
+            try:
+                rows.append((parts[0], float(parts[2]) - float(parts[1])))
+            except ValueError:
+                continue
+    if not rows:
+        return []
+    lengths = [d if math.isfinite(d) and d > 0 else 0.0 for _n, d in rows]
+    total = sum(lengths)
+    if total <= 0:
+        lengths, total = [1.0] * len(rows), float(len(rows))
+    out, t = [], start
+    for (name, _d), length in zip(rows, lengths, strict=True):
+        piece_end = min(end, t + (end - start) * length / total)
+        out.append((name, t, piece_end))
+        t = piece_end
+    return out
+
+
+async def _fetch_sd(link, body: SdImportIn, stream: str, raw) -> None:
+    """Lädt die Aufnahme herunter, höchstens so viel, wie die Zeitspanne enthalten kann, und nicht beliebig lange."""
+    seconds = body.end - body.start
+    cap, got = sd_import_cap(seconds), 0
+    try:
+        async with asyncio.timeout(2 * seconds + 300):
+            with raw.open("wb") as f:
+                async for chunk in link.sd_stream(body.start, body.end, stream):
+                    got += len(chunk)
+                    if got > cap:
+                        raise HTTPException(400, _("The camera sends more data than this period can contain. The import was stopped."))
+                    f.write(chunk)
+    except TimeoutError:
+        raise HTTPException(504, _("The camera did not deliver the recording in time.")) from None
 
 
 async def _sd_import(cid: int, body: SdImportIn, c: Ctx, cam: Camera, link) -> dict:
@@ -503,27 +573,36 @@ async def _sd_import(cid: int, body: SdImportIn, c: Ctx, cam: Camera, link) -> d
         if have[stream]:
             continue
         raw = settings.cache_dir / f"sd-{cid}-{stream}-{int(now() * 1000)}.mp4"
-        fixed = raw.with_suffix(".frag.mp4")
+        parts = raw.with_suffix(".parts")
         try:
-            with raw.open("wb") as f:
-                async for chunk in link.sd_stream(body.start, body.end, stream):
-                    f.write(chunk)
+            await _fetch_sd(link, body, stream, raw)
             info = await probe(str(raw))
             if not info:
                 continue
+            parts.mkdir()
             args = ["-i", str(raw), "-map", "0:v:0", "-c", "copy"] + (["-tag:v", "hvc1"] if info["codec"] == "h265" else [])
             if cam.record_audio:
                 args += ["-map", "0:a:0?"]
-            code, _out, _err = await run_ffmpeg(*args, "-movflags", "frag_keyframe+empty_moov+default_base_moof", str(fixed), timeout=300)
-            if code == 0 and fixed.exists():
-                sid = await asyncio.to_thread(store_segment, cid, stream, fixed, body.start, body.end, info["codec"],
-                                              bool(cam.record_audio and info["audio"]), "sd")
-                done += bool(sid)
+            # In Stücke wie die laufende Aufnahme: Ein Stück von einer Stunde gäbe es für Benutzer mit begrenzter
+            # Rückschau nur ganz oder gar nicht.
+            args += ["-f", "segment", "-segment_time", str(SD_IMPORT_SEGMENT), "-reset_timestamps", "1", "-segment_format", "mp4",
+                     "-segment_format_options", "movflags=frag_keyframe+empty_moov+default_base_moof",
+                     "-segment_list", str(parts / "list.csv"), "-segment_list_type", "csv", str(parts / "%05d.mp4")]
+            code, _out, _err = await run_ffmpeg(*args, timeout=300)
+            listing = (parts / "list.csv").read_text() if (parts / "list.csv").exists() else ""
+            if code != 0:
+                continue
+            for name, start, end in _pieces(listing, body.start, body.end):
+                piece = parts / Path(name).name
+                if piece.exists() and end - start >= 0.2:
+                    sid = await asyncio.to_thread(store_segment, cid, stream, piece, start, end, info["codec"],
+                                                  bool(cam.record_audio and info["audio"]), "sd")
+                    done += bool(sid)
         except ReolinkError as e:
             raise HTTPException(502, reolink.refusal(e)) from None
         finally:
             raw.unlink(missing_ok=True)
-            fixed.unlink(missing_ok=True)
+            await asyncio.to_thread(shutil.rmtree, parts, True)
     if not done:
         raise HTTPException(409, _("The server already has recordings for this period, or the SD card returns nothing."))
     audit.by(c, "sd_import", cam.name, _("{start} to {end}", start=audit.when(body.start), end=audit.when(body.end)))

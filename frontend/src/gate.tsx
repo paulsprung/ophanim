@@ -3,7 +3,7 @@ import { browserSupportsWebAuthn, startAuthentication, startRegistration } from 
 import { ArrowLeft, Check as Tick, KeyRound, Smartphone } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { api, ApiError, DEMO, type Me } from "./api";
+import { api, ApiError, apiPath, DEMO, type Me } from "./api";
 import { Check, Dialog, Field, PasswordInput, toast, useBusy } from "./ui";
 import { Gyro } from "./wheels";
 
@@ -243,7 +243,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: () => Pro
   const [err, setErr] = useState("");
   const [a, setA] = useState(""), [b, setB] = useState(""), [shut, setShut] = useState(false);
   const [busy, run] = useBusy();
-  useEffect(() => { api(`/auth/invite/${token}`).then(setInfo).catch((e) => setErr(e.message)); }, [token]);
+  useEffect(() => { api(apiPath`/auth/invite/${token}`).then(setInfo).catch((e) => setErr(e.message)); }, [token]);
   const home = async () => { history.replaceState(null, "", "/"); await onDone(); location.href = "/"; };
   const [pre, post] = t("From now on, you sign in as {name}. Choose a password.").split("{name}");
   return (
@@ -252,7 +252,7 @@ export function InvitePage({ token, onDone }: { token: string; onDone: () => Pro
       {err && <div className="note bad" role="alert">{err}</div>}
       {!info && err && <a className="btn wide" href="/">{t("Go to sign in")}</a>}
       {info && (
-        <form onSubmit={(e) => { e.preventDefault(); if (a !== b) { setErr(t("The passwords do not match.")); return; } setErr(""); run(async () => { await api(`/auth/invite/${token}`, "POST", { password: a }); await home(); }); }}>
+        <form onSubmit={(e) => { e.preventDefault(); if (a !== b) { setErr(t("The passwords do not match.")); return; } setErr(""); run(async () => { await api(apiPath`/auth/invite/${token}`, "POST", { password: a }); await home(); }); }}>
           <input type="text" hidden autoComplete="username" value={info.username} readOnly />
           <Field label={t("Password")}><PasswordInput id="inv-pw" autoComplete="new-password" value={a} onChange={setA} onFocusChange={setShut} /></Field>
           <Rules pw={a} user={info.username} />

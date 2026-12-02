@@ -61,9 +61,12 @@ def test_initialize_and_tools_by_scope(mcp, boss):  # noqa: F811
     tools = {x["name"]: x for x in rpc(mcp, t, "tools/list").json()["result"]["tools"]}
     assert "ophanim_get_overview" in tools and "ophanim_list_users" not in tools and "ophanim_reboot_camera" not in tools and "ophanim_camera_snapshot" not in tools
     assert tools["ophanim_get_overview"]["annotations"]["readOnlyHint"] is True
-    everything = {x["name"]: x for x in rpc(mcp, key(boss, ["read", "people", "images", "control"]), "tools/list").json()["result"]["tools"]}
-    assert everything["ophanim_reboot_camera"]["annotations"]["destructiveHint"] is True
-    assert not [n for n in everything if "delete" in n or "export" in n or "create_user" in n]
+    everything = {x["name"]: x for x in rpc(mcp, key(boss, ["read", "people", "images"]), "tools/list").json()["result"]["tools"]}
+    assert "ophanim_get_camera_settings" in everything and "ophanim_camera_snapshot" in everything
+    # Die KI liest nur: kein Werkzeug verändert etwas.
+    assert all(x["annotations"]["readOnlyHint"] is True and x["annotations"]["destructiveHint"] is False for x in everything.values())
+    write = ("review", "set_", "_armed", "reboot", "preset", "delete", "export", "create_user")
+    assert not [n for n in everything if any(w in n for w in write)], list(everything)
 
 
 def test_calls_are_limited_and_logged(mcp, boss):  # noqa: F811
@@ -71,7 +74,7 @@ def test_calls_are_limited_and_logged(mcp, boss):  # noqa: F811
     t = key(boss, ["read"])
     res = call(mcp, t, "ophanim_list_cameras")["result"]
     assert json.loads(res["content"][0]["text"])[0]["name"] == "Tor"
-    for name, args in (("ophanim_list_users", {}), ("ophanim_set_armed", {"armed": True}), ("ophanim_camera_snapshot", {"camera_id": 1})):
+    for name, args in (("ophanim_list_users", {}), ("ophanim_camera_snapshot", {"camera_id": 1})):
         assert call(mcp, t, name, **args)["result"]["isError"], name
     assert appsettings.get("armed") is False
     with session() as db:
@@ -115,16 +118,17 @@ def test_lists_come_in_pages(mcp, boss):  # noqa: F811
     assert len(first["entries"]) == 1 and first["has_more"] and first["next_before_id"] == first["entries"][0]["id"]
 
 
-def test_review_via_ai(mcp, boss):  # noqa: F811
+def test_ai_cannot_review_events(mcp, boss):  # noqa: F811
     cid = add_cam()
     with session() as db:
         e = Event(camera_id=cid, label="person", sources=[], start=time.time(), end=time.time())
         db.add(e)
         db.flush()
         eid = e.id
-    call(mcp, key(boss, ["control"]), "ophanim_review_event", event_id=eid, note="Katze")
+    r = call(mcp, key(boss, ["read", "people", "images"]), "ophanim_review_event", event_id=eid, note="Katze")
+    assert r.get("error") or r["result"].get("isError")
     ev = boss.get(f"/api/events/{eid}").json()
-    assert ev["reviewed_by"] == "KI:Lokale KI" and "[KI] Katze" in ev["note"]
+    assert not ev["reviewed_by"] and not ev["note"]
 
 
 def test_denied(mcp, boss):  # noqa: F811
@@ -151,7 +155,8 @@ def test_off_by_default_and_owner_must_stay_admin(mcp, boss):  # noqa: F811
     with session() as db:
         db.scalar(select(User).where(User.username == "chef")).role = "admin"
     appsettings.update({"mcp_enabled": False})
-    assert rpc(mcp, t, "tools/list").status_code == 401
+    # Ausgeschaltet gibt es den Zugang nicht, auch nicht im Protokoll.
+    assert rpc(mcp, t, "tools/list").status_code == 404
     assert appsettings.DEFAULTS["mcp_enabled"] is False
 
 
@@ -168,6 +173,9 @@ def test_only_admins_manage_keys(boss):  # noqa: F811
     assert u.get("/api/mcp/tokens").status_code == 403
     assert u.post("/api/mcp/tokens", json={"name": "x", "scopes": ["read"]}).status_code == 403
     assert boss.post("/api/mcp/tokens", json={"name": "x", "scopes": ["alles"]}).status_code == 400
+    # Schreibzugriff für die KI gibt es nicht mehr.
+    r = boss.post("/api/mcp/tokens", json={"name": "x", "scopes": ["read", "control"]})
+    assert r.status_code == 400 and "only read" in r.text
     assert boss.post("/api/mcp/tokens", json={"name": "x", "scopes": ["read"], "allowed_nets": ["quatsch"]}).status_code == 400
     raw = boss.get("/api/mcp/tokens").text
     key(boss, ["read"])

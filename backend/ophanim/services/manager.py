@@ -174,9 +174,9 @@ class Manager:
             data = await self.go2rtc.frame(cam_id, "main")
         if not data:
             return None
-        from .media import decode_image
+        from .media import decode_untrusted
 
-        img = await asyncio.to_thread(decode_image, data)
+        img = await decode_untrusted(data)
         if img is None:
             return None
         return await asyncio.to_thread(faces.identify, img, box)

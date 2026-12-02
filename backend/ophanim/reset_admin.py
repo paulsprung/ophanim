@@ -24,6 +24,8 @@ def main() -> None:
         if not u:
             sys.exit(_("This user does not exist."))
         u.enabled, u.expires_at, u.role, u.totp_secret, u.recovery_codes = True, None, "admin", None, []
+        # Das alte Passwort gilt nicht mehr. Sonst käme, wer es kennt, jetzt ohne zweiten Faktor hinein.
+        u.password_hash = None
         u.locked_until, u.failed_logins = 0, 0
         u.passkeys.clear()
         revoke_everything(db, u.id)

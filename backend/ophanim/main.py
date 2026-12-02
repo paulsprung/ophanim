@@ -5,6 +5,7 @@ import contextlib
 import json
 import logging
 import os
+import re
 import secrets
 from contextlib import asynccontextmanager
 from http.cookies import CookieError, SimpleCookie
@@ -143,6 +144,11 @@ def spa(path: str):
     return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
+_PEOPLE_SAMPLES = re.compile(r"/api/people/\d+/samples")
+_ENROLL_FRAME = re.compile(r"/api/enroll/[A-Za-z0-9_\-]{1,200}/frame")
+_ENROLL_CONSENT = re.compile(r"/api/enroll/[A-Za-z0-9_\-]{1,200}/consent")
+
+
 class BodyLimit:
     """Bricht zu große Anfragen ab, bevor sie im Speicher landen."""
 
@@ -153,9 +159,16 @@ class BodyLimit:
         if scope["type"] != "http":
             return await self.inner(scope, receive, send)
         limit = 1024 * 1024
-        # Große Uploads gibt es nur für Lagepläne und nur für angemeldete Administratoren. Alle anderen scheitern vor dem Einlesen.
-        if scope["path"] == "/api/plans" and scope["method"] == "POST" and await asyncio.to_thread(_is_admin, scope):
+        path, method = scope["path"], scope["method"]
+        # Große Uploads gibt es nur für Lagepläne und Fotos bekannter Personen, und nur für angemeldete Administratoren.
+        # Alle anderen scheitern vor dem Einlesen.
+        if method == "POST" and (path == "/api/plans" or _PEOPLE_SAMPLES.fullmatch(path)) and await asyncio.to_thread(_is_admin, scope):
             limit = 13 * 1024 * 1024
+        # Einlernen mit dem Handy: ohne Anmeldung, nur mit dem Link. Jedes Bild höchstens 4 MB, die Unterschrift 512 kB.
+        elif method == "POST" and _ENROLL_FRAME.fullmatch(path):
+            limit = 4 * 1024 * 1024 + 64 * 1024  # Bild plus Rahmen des Formulars
+        elif method == "POST" and _ENROLL_CONSENT.fullmatch(path):
+            limit = 512 * 1024
         length = dict(scope["headers"]).get(b"content-length", b"0")
         if not length.isdigit() or int(length) > limit:
             return await self._refuse(scope, send)

@@ -11,10 +11,17 @@ export const LANGS: { value: Lang; label: string }[] = [{ value: "en", label: "E
 const PACKS: Record<Lang, Record<string, string>> = { en: {}, de };
 const KEY = "ophanim-lang";
 
-let lang: Lang = (() => {
-  try { const s = localStorage.getItem(KEY); if (s === "en" || s === "de") return s; } catch { /* ohne Speicher gilt die Vorgabe */ }
+// Merker für das eine Neuladen je Sprachwechsel, siehe applyLang.
+const RELOAD = "ophanim-lang-reload";
+
+// Die gewählte Sprache dieser Seite. Ohne localStorage (gesperrt, privates Fenster) hilft sessionStorage, sonst gilt die Vorgabe.
+const lang: Lang = (() => {
+  for (const s of [() => localStorage, () => sessionStorage]) {
+    try { const v = s().getItem(KEY); if (v === "en" || v === "de") return v; } catch { /* ohne Speicher */ }
+  }
   return "en";
 })();
+let reloading = false;
 if (typeof document !== "undefined") document.documentElement.lang = lang;
 
 export const getLang = () => lang;
@@ -24,11 +31,25 @@ export const locale = () => (lang === "de" ? "de-DE" : "en-GB");
 /**
  * Stellt die Sprache um. Weil jeder Text beim Zeichnen übersetzt wird, lädt die Seite danach neu.
  * Gibt true zurück, wenn neu geladen wird.
+ *
+ * Neu geladen wird nur, wenn sich die Sprache wirklich ändert, und für dieselbe Sprache nur einmal: Kommt sie nach dem
+ * Neuladen nicht an (kein Speicher im Browser), bleibt die Seite in der jetzigen Sprache, statt endlos neu zu laden.
  */
 export function applyLang(l: string | undefined | null): boolean {
   const next: Lang = l === "de" ? "de" : "en";
-  try { localStorage.setItem(KEY, next); } catch { /* egal */ }
-  if (next === lang) return false;
+  for (const s of [() => localStorage, () => sessionStorage]) {
+    try { s().setItem(KEY, next); } catch { /* egal */ }
+  }
+  if (next === lang) {
+    try { sessionStorage.removeItem(RELOAD); } catch { /* egal */ }
+    return false;
+  }
+  if (reloading) return true;
+  try {
+    if (sessionStorage.getItem(RELOAD) === next) return false;
+    sessionStorage.setItem(RELOAD, next);
+  } catch { return false; }
+  reloading = true;
   location.reload();
   return true;
 }
