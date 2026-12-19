@@ -129,6 +129,7 @@ function Shell({ me, reloadMe }: { me: Me; reloadMe: () => Promise<void> }) {
     if (m.type === "event_end") setActive((l) => l.filter((x) => x.id !== m.event.id));
     // Ein erkannter Name kommt einige Sekunden nach dem Beginn nach.
     if (m.type === "event_update") setActive((l) => l.map((x) => (x.id === m.event.id ? m.event : x)));
+    if (m.type === "event_deleted") setActive((l) => l.filter((x) => x.id !== m.id));
     if (m.type === "camera") reloadCams();
     if (m.type === "armed") reloadMe();
     if (m.type === "export") loadPending();

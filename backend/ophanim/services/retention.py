@@ -62,6 +62,26 @@ def pinned_seconds(db: Session, cam: Camera, user_id: int, extra: Event | None =
     return sum(b - a for a, b in _merge([_span(cam, *r) for r in rows]))
 
 
+def delete_event(db: Session, cam: Camera, e: Event, recording: bool) -> tuple[int, int]:
+    """Löscht ein Ereignis auf Wunsch eines Administrators, mit recording=True auch die Aufnahme dazu: alle Stücke, die
+    sein Zeitraum samt Vor- und Nachlauf berührt, außer denen, die ein anderes Ereignis dieser Kamera noch braucht.
+    Gibt Anzahl und Größe der gelöschten Stücke zurück."""
+    gone: list[Segment] = []
+    if recording:
+        a, b = _span(cam, e.start, e.end, e.pre_seconds, e.post_seconds)
+        q = select(Event.start, Event.end, Event.pre_seconds, Event.post_seconds).where(
+            Event.camera_id == cam.id, Event.id != e.id, Event.start < b + 3600, (Event.end.is_(None)) | (Event.end > a - 3600))
+        others = _merge([_span(cam, *row) for row in db.execute(q)])
+        segs = db.scalars(select(Segment).where(Segment.camera_id == cam.id, Segment.end > a, Segment.start < b)).all()
+        gone = [s for s in segs if not _covered(s, others)]
+    size = sum(s.size for s in gone)
+    _drop(db, gone)
+    if e.snapshot:
+        (settings.snapshots_dir / e.snapshot).unlink(missing_ok=True)
+    db.delete(e)
+    return len(gone), size
+
+
 def _drop(db: Session, segs: list[Segment]) -> int:
     freed = 0
     for seg in segs:

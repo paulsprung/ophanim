@@ -106,6 +106,13 @@ DE: dict[str, str] = {
     "Exposure": "Belichtung",
     "Backlight": "Gegenlicht",
     "Anti-flicker": "Flimmerschutz",
+    "Orientation": "Ausrichtung",
+    "Normal": "Normal",
+    "Rotated 180°": "Um 180° gedreht",
+    "Mirrored (left and right)": "Gespiegelt (links und rechts)",
+    "Upside down (top and bottom)": "Auf dem Kopf (oben und unten)",
+    "The camera turns the picture itself, for live view, recordings and detection. Draw zones again afterwards.":
+        "Die Kamera dreht das Bild selbst, für Live-Bild, Aufnahmen und Erkennung. Zonen danach neu zeichnen.",
     "Brightness": "Helligkeit",
     "Contrast": "Kontrast",
     "Saturation": "Sättigung",

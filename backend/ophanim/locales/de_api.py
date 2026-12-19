@@ -215,4 +215,7 @@ DE: dict[str, str] = {
     "The camera sends more data than this period can contain. The import was stopped.": "Die Kamera schickt mehr Daten, als dieser Zeitraum enthalten kann. Die Übernahme wurde abgebrochen.",
     "The camera did not deliver the recording in time.": "Die Kamera hat die Aufnahme nicht rechtzeitig geliefert.",
     "This username is reserved.": "Dieser Benutzername ist reserviert.",
+    "This event is kept. Choose Stop keeping first.": "Dieses Ereignis wird aufbewahrt. Wähle zuerst „Nicht mehr aufbewahren“.",
+    "This event is still in progress. Delete it once it has ended.": "Dieses Ereignis läuft noch. Lösche es, wenn es vorbei ist.",
+    "Event {id}, {n} recording pieces ({mb} MB). Reason: {reason}": "Ereignis {id}, {n} Aufnahmestücke ({mb} MB). Grund: {reason}",
 }

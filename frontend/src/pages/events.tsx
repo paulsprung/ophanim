@@ -1,4 +1,4 @@
-import { Lock, LockOpen, Play, ScanFace, SquareDashedMousePointer, X } from "lucide-react";
+import { Lock, LockOpen, Play, ScanFace, SquareDashedMousePointer, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, apiPath, evColor, evTitle, fDate, fDateTime, fDuration, fromLocalInput, fShortDate, fTime, labelName, matchText, type Ev, type PeopleData, type Person } from "../api";
@@ -88,7 +88,8 @@ export default function SearchPage() {
   }, [query]);
   useEffect(() => { setPicked(new Set()); load(); }, [load]);
   const upd = (e: Ev) => { setList((l) => l?.map((x) => (x.id === e.id ? e : x)) ?? null); setSel((s) => (s?.id === e.id ? e : s)); };
-  useMessages((m) => { if (m.type === "event_end" || m.type === "event_update") upd(m.event); });
+  const drop = (id: number) => { setList((l) => l?.filter((x) => x.id !== id) ?? null); setSel((s) => (s?.id === id ? null : s)); };
+  useMessages((m) => { if (m.type === "event_end" || m.type === "event_update") upd(m.event); if (m.type === "event_deleted") drop(m.id); });
 
   const groups = useMemo(() => {
     const out: [string, Ev[]][] = [];
@@ -133,7 +134,7 @@ export default function SearchPage() {
         {more && list && <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => load(list.at(-1)!.id)}>{t("Load older")}</button></div>}
         {!canAny("review") && !!list?.length && <p className="muted small">{t("You do not have permission to acknowledge or keep events.")}</p>}
       </div>
-      {sel && <EventDialog e={sel} onClose={() => setSel(null)} onChange={upd} />}
+      {sel && <EventDialog e={sel} onClose={() => setSel(null)} onChange={upd} onDeleted={() => drop(sel.id)} />}
       {draw && oneCam && <AreaDialog cam={oneCam} onClose={() => setDraw(false)} onDone={(area) => { setF({ ...f, area }); setDraw(false); }} />}
     </div>
   );
@@ -177,18 +178,41 @@ function TeachDialog({ e, onClose }: { e: Ev; onClose: () => void }) {
   );
 }
 
-export function EventDialog({ e, onClose, onChange }: { e: Ev; onClose: () => void; onChange: (e: Ev) => void }) {
+/** Löschen nur für Administratoren, mit Grund fürs Protokoll. Etwa wenn jemand nach DSGVO die Löschung verlangt. */
+function DeleteEventDialog({ e, onClose, onDeleted }: { e: Ev; onClose: () => void; onDeleted: () => void }) {
+  const [reason, setReason] = useState("");
+  const [busy, run] = useBusy();
+  const go = () => run(async () => {
+    await api(apiPath`/events/${e.id}`, "DELETE", { reason: reason.trim(), recording: true });
+    toast(t("Event deleted."));
+    onDeleted();
+  });
+  return (
+    <Dialog title={t("Delete event?")} onClose={onClose}>
+      <p>{t("This deletes the event and its recording from the server, including lead-in and follow-up. Parts another event still needs are kept. This cannot be undone.")}</p>
+      <Field label={t("Reason")} hint={t("Saved in the audit log.")}><textarea className="input" value={reason} maxLength={500} onChange={(x) => setReason(x.target.value)} /></Field>
+      <div className="dlg-foot">
+        <button className="btn" onClick={onClose}>{t("Cancel")}</button>
+        <button className="btn danger" disabled={busy || reason.trim().length < 3} onClick={go}><Trash2 size={17} />{t("Delete event")}</button>
+      </div>
+    </Dialog>
+  );
+}
+
+export function EventDialog({ e, onClose, onChange, onDeleted }: { e: Ev; onClose: () => void; onChange: (e: Ev) => void; onDeleted?: () => void }) {
   const { cams, can, me } = useApp();
   const nav = useNavigate();
   const cam = cams.find((c) => c.id === e.camera_id);
   const [note, setNote] = useState(e.note);
   const [range, setRange] = useState<[number, number] | null>(null);
   const [teach, setTeach] = useState(false);
+  const [del, setDel] = useState(false);
   const [busy, run] = useBusy();
   const patch = (b: object, msg: string) => run(async () => { onChange(await api<Ev>(`/events/${e.id}`, "PATCH", b)); toast(msg); });
   const review = can(e.camera_id, "review");
   if (range && cam) return <ExportDialog cam={cam} range={range} onRange={setRange} onClose={() => setRange(null)} />;
   if (teach) return <TeachDialog e={e} onClose={() => setTeach(false)} />;
+  if (del) return <DeleteEventDialog e={e} onClose={() => setDel(false)} onDeleted={() => { onDeleted?.(); onClose(); }} />;
   return (
     <Dialog wide title={`${evTitle(e)}, ${cam?.name ?? ""}`} onClose={onClose}>
       {e.has_snapshot && <div className="still" style={css(evColor(e.label))}><Img path={apiPath`/events/${e.id}/snapshot.jpg`} alt={t("Event snapshot")} />{e.box && <div className="bbox" style={{ left: `${e.box[0] * 100}%`, top: `${e.box[1] * 100}%`, width: `${(e.box[2] - e.box[0]) * 100}%`, height: `${(e.box[3] - e.box[1]) * 100}%` }} />}</div>}
@@ -202,6 +226,7 @@ export function EventDialog({ e, onClose, onChange }: { e: Ev; onClose: () => vo
       </dl>
       {review && <Field label={t("Note")}><textarea id="ev-note" className="input" value={note} maxLength={2000} onChange={(x) => setNote(x.target.value)} onBlur={() => note !== e.note && patch({ note }, t("Note saved."))} /></Field>}
       <div className="dlg-foot">
+        {me.role === "admin" && e.end != null && !e.locked && <button className="btn quiet danger" style={{ marginRight: e.label === "person" && e.has_snapshot ? undefined : "auto" }} onClick={() => setDel(true)}><Trash2 size={17} />{t("Delete…")}</button>}
         {me.role === "admin" && e.label === "person" && e.has_snapshot && <button className="btn" style={{ marginRight: "auto" }} onClick={() => setTeach(true)}><ScanFace size={17} />{t("Teach face…")}</button>}
         {review && <button className="btn" disabled={busy} onClick={() => patch({ locked: !e.locked }, e.locked ? t("Event no longer kept.") : t("Event kept."))}>{e.locked ? <LockOpen size={17} /> : <Lock size={17} />}{e.locked ? t("Stop keeping") : t("Keep event")}</button>}
         {review && <button className="btn" disabled={busy} onClick={() => patch({ reviewed: !e.reviewed_by }, e.reviewed_by ? t("Event reopened.") : t("Event acknowledged."))}>{e.reviewed_by ? t("Reopen") : t("Acknowledge")}</button>}

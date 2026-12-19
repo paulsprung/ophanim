@@ -23,7 +23,7 @@ from ..config import settings
 from ..db import SessionLocal, now
 from ..i18n import _
 from ..models import Camera, Event, Export, PushSubscription, Segment, User
-from ..security import Ctx, RateLimiter, alarm_limiter, ctx, feed_slots, live_slots, lookup_session, needs_enrollment, talk_limiter
+from ..security import Ctx, RateLimiter, alarm_limiter, ctx, feed_slots, fresh_admin, live_slots, lookup_session, needs_enrollment, talk_limiter
 from ..services import notify, retention
 from ..services.bus import bus
 from ..services.events import event_dict, person_dict
@@ -730,6 +730,31 @@ def patch_event(eid: int, body: EventPatch, c: Ctx = Depends(ctx)):
     data = event_dict(e)
     bus.publish({"type": "event_update", "camera_id": e.camera_id, "event": data})
     return event_dict(e, c.is_admin)
+
+
+class EventDeleteIn(BaseModel):
+    reason: str = Field(min_length=3, max_length=500)
+    recording: bool = True
+
+
+@router.delete("/events/{eid}")
+def delete_event(eid: int, body: EventDeleteIn, c: Ctx = Depends(fresh_admin)):
+    """Nur Administratoren, mit frischer Anmeldung und Grund: etwa wenn jemand nach DSGVO die Löschung verlangt oder eine
+    Aufnahme versehentlich etwas zeigt, das sie nicht zeigen darf. Gesicherte Ereignisse erst freigeben."""
+    e = c.db.get(Event, eid)
+    if not e:
+        raise HTTPException(404, _("This event does not exist."))
+    if e.locked:
+        raise HTTPException(409, _("This event is kept. Choose Stop keeping first."))
+    if e.end is None:
+        raise HTTPException(409, _("This event is still in progress. Delete it once it has ended."))
+    cam = c.db.get(Camera, e.camera_id)
+    n, size = retention.delete_event(c.db, cam, e, body.recording)
+    c.db.commit()
+    audit.by(c, "event_deleted", cam.name, _("Event {id}, {n} recording pieces ({mb} MB). Reason: {reason}", id=eid, n=n,
+                                              mb=round(size / 1e6, 1), reason=body.reason.strip()))
+    bus.publish({"type": "event_deleted", "camera_id": cam.id, "id": eid})
+    return {"ok": True, "pieces": n, "bytes": size}
 
 
 class ReviewIn(BaseModel):

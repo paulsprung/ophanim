@@ -24,6 +24,7 @@ from reolink_aio.enums import (
 )
 from reolink_aio.exceptions import (
     CredentialsInvalidError,
+    InvalidParameterError,
     LoginError,
     LoginPrivacyModeError,
     NotSupportedError,
@@ -123,6 +124,40 @@ def _ints(values) -> list:
     return [{"value": v, "label": str(v)} for v in values]
 
 
+# Ausrichtung des Bildes. Reolink speichert sie in den ISP-Einstellungen: "mirroring" spiegelt links und rechts,
+# "rotation" stellt das Bild auf den Kopf. Beides zusammen dreht es um 180 Grad, etwa wenn die Kamera kopfüber hängt.
+# Die Kamera dreht selbst, also gilt es für Live-Bild, Aufnahmen und Server-KI gleichermaßen und kostet keine Rechenzeit.
+_ORIENT = {"normal": (0, 0), "rotate": (1, 1), "mirror": (0, 1), "flip": (1, 0)}
+_ORIENT_LABELS = (("normal", "Normal"), ("rotate", "Rotated 180°"), ("mirror", "Mirrored (left and right)"),
+                  ("flip", "Upside down (top and bottom)"))
+
+
+def _isp(h: Host, ch: int) -> dict:
+    return getattr(h, "_isp_settings", {}).get(ch) or {}
+
+
+def _orient_sup(h: Host, ch: int) -> bool:
+    isp = _isp(h, ch)
+    return "rotation" in isp and "mirroring" in isp
+
+
+def _orient(h: Host, ch: int) -> str | None:
+    isp = _isp(h, ch)
+    pair = (int(isp.get("rotation") or 0), int(isp.get("mirroring") or 0))
+    return next((k for k, v in _ORIENT.items() if v == pair), None)
+
+
+async def _set_orient(h: Host, ch: int, value: str) -> None:
+    if value not in _ORIENT:
+        raise InvalidParameterError(f"orientation {value!r} unknown")
+    await h.get_state(cmd="GetIsp", ch=ch)  # frisch lesen, damit keine andere Bildeinstellung zurückspringt
+    isp = dict(_isp(h, ch))
+    if "rotation" not in isp or "mirroring" not in isp:
+        raise NotSupportedError("orientation is not available on this camera")
+    isp["rotation"], isp["mirroring"] = _ORIENT[value]
+    await h.send_setting([{"cmd": "SetIsp", "action": 0, "param": {"Isp": isp}}])
+
+
 def _osd_options(h: Host, ch: int) -> list:
     return [{"value": v, "label": _(label)} for v, label in _OSD_POS]
 
@@ -164,6 +199,9 @@ CONTROLS: list[Control] = [
     Control("audio", "Light and alarm", "Camera microphone", "switch", _sup("audio"), lambda h, c: h.audio_record(c),
             lambda h, c, v: h.set_audio(c, v), hint="Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first."),
     # Bild
+    Control("orientation", "Image", "Orientation", "select", _orient_sup, _orient, _set_orient,
+            options=lambda h, c: [{"value": v, "label": _(label)} for v, label in _ORIENT_LABELS],
+            hint="The camera turns the picture itself, for live view, recordings and detection. Draw zones again afterwards."),
     Control("day_night", "Image", "Day/night", "select", _sup("dayNight"), lambda h, c: h.daynight_state(c),
             lambda h, c, v: h.set_daynight(c, v), options=_enum(DayNightEnum)),
     Control("hdr", "Image", "HDR", "select", _sup("HDR"), lambda h, c: h.HDR_state(c), lambda h, c, v: h.set_HDR(c, v), options=_enum(HDREnum)),
@@ -226,7 +264,7 @@ CONTROLS: list[Control] = [
 # Dazu alles, was das Bild schwarz oder unbrauchbar macht: Privatzonen, Helligkeit, Kontrast, Infrarot, Tag/Nacht, Belichtung.
 # Das schaltet wie die entsprechenden Felder der Kamera (api/cameras.py, ADMIN_FIELDS) nur ein Administrator.
 ADMIN_CONTROLS = {"privacy_mode", "sd_recording", "encoding", "bitrate_main", "fps_main", "bitrate_sub", "fps_sub", "md_sensitivity",
-                  "privacy_mask", "brightness", "contrast", "ir", "day_night", "exposure"}
+                  "privacy_mask", "brightness", "contrast", "ir", "day_night", "exposure", "orientation"}
 _ADMIN_CONTROL_PREFIXES = ("ai_sens:", "ai_delay:")
 
 

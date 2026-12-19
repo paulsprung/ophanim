@@ -67,6 +67,7 @@ const controls = (id: number) => (ctl[id] ??= [
   { key: "spotlight_brightness", section: t("Light and alarm"), group: "light-and-alarm", label: t("Spotlight brightness"), kind: "range", value: 80, min: 1, max: 100, hint: "" },
   { key: "ir", section: t("Light and alarm"), group: "light-and-alarm", label: t("Automatic infrared light"), kind: "switch", value: true, hint: "" },
   { key: "audio", section: t("Light and alarm"), group: "light-and-alarm", label: t("Camera microphone"), kind: "switch", value: false, hint: t("Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first.") },
+  { key: "orientation", section: t("Image"), group: "image", label: t("Orientation"), kind: "select", value: "normal", admin: true, hint: t("The camera turns the picture itself, for live view, recordings and detection. Draw zones again afterwards."), options: [{ value: "normal", label: t("Normal") }, { value: "rotate", label: t("Rotated 180°") }, { value: "mirror", label: t("Mirrored (left and right)") }, { value: "flip", label: t("Upside down (top and bottom)") }] },
   { key: "day_night", section: t("Image"), group: "image", label: t("Day/night"), kind: "select", value: "Auto", hint: "", options: [{ value: "Auto", label: t("Automatic") }, { value: "Color", label: t("Color") }, { value: "Black&White", label: t("Black and white") }] },
   { key: "brightness", section: t("Image"), group: "image", label: t("Brightness"), kind: "range", value: 128, min: 0, max: 255, hint: "" },
   { key: "encoding", section: "Stream", label: t("Main stream codec"), kind: "select", value: "h265", hint: "", options: [{ value: "h264", label: "H.264" }, { value: "h265", label: "H.265" }] },
@@ -242,7 +243,8 @@ const from = (a: { hours: number }) => (a.hours ? now() - a.hours * 3600 : now()
 const recorders = (id: number) => (full[id].record_mode === "off" ? [] : [["main", 3840, 2160, "h265", 20], ["sub", 640, 360, "h264", 10]].map(([stream, width, height, codec, fps]) => ({ stream, state: "recording", error: "", last_segment: now() - 8, probe: { codec, width, height, fps } })));
 const status = (id: number) => ({ online: full[id].enabled, link: { online: true, error: "" }, recorders: recorders(id), detector: full[id].detect_server ? { state: "running", fps: 5, motion: 0.01 } : null });
 const cam = (id: number): Camera => { const c = full[id]; return { id, name: c.name, location: c.location, kind: c.kind, enabled: c.enabled, position: c.position, group_ids: groups.filter((x) => x.camera_ids.includes(id)).map((x) => x.id), permissions: access()[id].perms, record_mode: c.record_mode, has_audio: c.record_audio, status: status(id) as any, info: c.info }; };
-const find = (id: number): Ev => { const x = extra.find((e) => e.id === id); if (x) return x; const a = actorById(id); if (!a) throw new ApiError(404, t("This event does not exist.")); return toEvent(a); };
+const removed = new Set<number>();
+const find = (id: number): Ev => { if (removed.has(id)) throw new ApiError(404, t("This event does not exist.")); const x = extra.find((e) => e.id === id); if (x) return x; const a = actorById(id); if (!a) throw new ApiError(404, t("This event does not exist.")); return toEvent(a); };
 
 // ---------------------------------------------------------------- Bilder
 
@@ -308,7 +310,7 @@ function search(q: URLSearchParams): Ev[] {
   let out: Ev[] = [];
   for (const id of ids) { const a = Math.max(from(acc[id]), +(q.get("start") || 0)); if (full[id].enabled) out.push(...actors(id, a, end).filter((x) => x.start >= a && x.start < end).map(toEvent)); out.push(...extra.filter((e) => e.camera_id === id && e.start >= a && e.start <= end)); }
   const person = q.get("person");
-  out = out.filter((e) => e.start < ref && (!labels || labels.includes(e.label)) && (!person || (person === "unknown" ? e.label === "person" && !e.person : !!e.person && person.split(",").includes(String(e.person.id)))) && (!q.get("locked") || e.locked) && (!q.get("unreviewed") || !e.reviewed_by) && (!area || (e.box && e.box[0] < area[2] && e.box[2] > area[0] && e.box[1] < area[3] && e.box[3] > area[1])));
+  out = out.filter((e) => !removed.has(e.id) && e.start < ref && (!labels || labels.includes(e.label)) && (!person || (person === "unknown" ? e.label === "person" && !e.person : !!e.person && person.split(",").includes(String(e.person.id)))) && (!q.get("locked") || e.locked) && (!q.get("unreviewed") || !e.reviewed_by) && (!area || (e.box && e.box[0] < area[2] && e.box[2] > area[0] && e.box[1] < area[3] && e.box[3] > area[1])));
   return out.sort((a, b) => b.start - a.start).slice(0, limit);
 }
 const gaps: Record<number, [number, number]> = { 3: [T0 - 5.2 * 3600, T0 - 5.1 * 3600] };
@@ -351,6 +353,15 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       if (seg[1] === "review") { body.ids.forEach((i: number) => edits.set(i, { ...edits.get(i), reviewed_by: current })); log("events_reviewed", "", plural(body.ids.length, "{n} event", "{n} events")); return { count: body.ids.length }; }
       if (!seg[1]) return search(q);
       const e = find(id);
+      if (method === "DELETE") {
+        adminOnly();
+        const n = { ...e, ...edits.get(id) };
+        if (n.locked) throw new ApiError(409, t("This event is kept. Choose Stop keeping first."));
+        removed.add(id);
+        log("event_deleted", full[e.camera_id].name, t("Event {id}, {n} recording pieces ({mb} MB). Reason: {reason}", { id, n: 3, mb: 41.6, reason: body.reason }));
+        emit({ type: "event_deleted", camera_id: e.camera_id, id });
+        return { ok: true, pieces: 3, bytes: 41_600_000 };
+      }
       if (method === "PATCH") {
         need(e.camera_id, "review");
         const c: Partial<Ev> = {};

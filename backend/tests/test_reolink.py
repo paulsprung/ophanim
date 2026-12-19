@@ -42,6 +42,7 @@ def host():
     h.baichuan.smart_type_list.return_value = []
     h._osd_settings = {0: {"Osd": {"osdTime": {"enable": 1, "pos": "Upper Left"}, "osdChannel": {"enable": 0, "pos": "Lower Right"}}}}
     h._time_settings = {"Time": {"hourFmt": 1, "timeFmt": "DD/MM/YYYY"}}
+    h._isp_settings = {0: {"rotation": 0, "mirroring": 0, "dayNight": "Auto"}}
     return h
 
 
