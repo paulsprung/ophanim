@@ -51,7 +51,7 @@ export default function ExportsPage() {
       <div className="page-head"><h1>{t("Exports")}</h1></div>
       {me.four_eyes_export && <div className="note">{t("Exports need approval from a second person.")}</div>}
       <Section flush>
-      {data && !data.length && <Empty title={t("No exports yet")}><p>{t("Open a camera in live view and choose Export clip in the “…” menu at the bottom.")}</p><Link className="btn" to="/live">{t("Go to live view")}</Link></Empty>}
+      {data && !data.length && <Empty title={t("No exports yet")}><p>{t("In the live view, choose Export clip at the bottom.")}</p><Link className="btn" to="/live">{t("Go to live view")}</Link></Empty>}
       {!!data?.length && (
         <div className="scroll-x"><table className="list exports">
           <thead><tr><th>{t("Recording")}</th><th className="opt">{t("Requested")}</th><th>{t("Status")}</th><th /></tr></thead>

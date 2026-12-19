@@ -81,7 +81,7 @@ DE: dict[str, str] = {
     "Light and alarm": "Licht und Alarm",
     "Image": "Bild",
     "Camera AI": "Kamera-KI",
-    "Privacy and storage": "Datenschutz und Speicher",
+    "Privacy and sharing": "Datenschutz und Weitergabe",
     "SD card": "SD-Karte",
     "Sound": "Ton",
     "Overlay": "Einblendung",

@@ -78,7 +78,7 @@ def _bsup(cap: str) -> Callable[[Host, int], bool]:
 
 
 def _slug(section: str) -> str:
-    """Feste Sprungmarke für einen Abschnitt, unabhängig von der Sprache: "Privacy and storage" wird privacy-and-storage."""
+    """Feste Sprungmarke für einen Abschnitt, unabhängig von der Sprache: "Privacy and sharing" wird privacy-and-sharing."""
     return re.sub(r"[^a-z0-9]+", "-", section.lower()).strip("-")
 
 
@@ -236,10 +236,10 @@ CONTROLS: list[Control] = [
     Control("md_sensitivity", "Camera AI", "Motion sensitivity", "range", _sup("md_sensitivity"),
             lambda h, c: int(h.md_sensitivity(c)), lambda h, c, v: h.set_md_sensitivity(c, v), 1, 50),
     # Datenschutz und Speicher
-    Control("privacy_mode", "Privacy and storage", "Privacy mode", "switch", _bsup("privacy_mode"),
+    Control("privacy_mode", "Privacy and sharing", "Privacy mode", "switch", _bsup("privacy_mode"),
             lambda h, c: bool(h.baichuan.privacy_mode(c)), lambda h, c, v: h.baichuan.set_privacy_mode(c, v),
             hint="The camera sends no image, so nothing is recorded."),
-    Control("privacy_mask", "Privacy and storage", "Black out privacy zones", "switch", _sup("privacy_mask"),
+    Control("privacy_mask", "Privacy and sharing", "Black out privacy zones", "switch", _sup("privacy_mask"),
             lambda h, c: h.privacy_mask_enabled(c), lambda h, c, v: h.set_privacy_mask(c, v),
             hint="Draw the zones in the Reolink app. They are also blacked out in recordings."),
     Control("osd_time", "Overlay", "Date and time", "select", _osd_sup, lambda h, c: _osd(h, c, "osdTime"),
@@ -253,11 +253,11 @@ CONTROLS: list[Control] = [
     # Steht in der Oberfläche oben im Reiter SD-Karte.
     Control("sd_recording", "SD card", "Also record to SD card", "switch", _sup("recording"),
             lambda h, c: h.recording_enabled(c), lambda h, c, v: h.set_recording(c, v)),
-    Control("cloud_push", "Privacy and storage", "Push via Reolink cloud", "switch", _sup("push"), lambda h, c: h.push_enabled(c),
+    Control("cloud_push", "Privacy and sharing", "Push via Reolink cloud", "switch", _sup("push"), lambda h, c: h.push_enabled(c),
             lambda h, c, v: h.set_push(c, v), hint="Not needed, Ophanim sends its own notifications."),
-    Control("cam_email", "Privacy and storage", "Email from the camera", "switch", _sup("email"), lambda h, c: h.email_enabled(c),
+    Control("cam_email", "Privacy and sharing", "Email from the camera", "switch", _sup("email"), lambda h, c: h.email_enabled(c),
             lambda h, c, v: h.set_email(c, v)),
-    Control("cam_ftp", "Privacy and storage", "FTP upload from the camera", "switch", _sup("ftp"), lambda h, c: h.ftp_enabled(c),
+    Control("cam_ftp", "Privacy and sharing", "FTP upload from the camera", "switch", _sup("ftp"), lambda h, c: h.ftp_enabled(c),
             lambda h, c, v: h.set_ftp(c, v)),
 ]
 

@@ -1,4 +1,4 @@
-import { Check as Tick, Copy, EyeOff, ImagePlus, Plus, Power, ShieldCheck, Smartphone, X } from "lucide-react";
+import { Check as Tick, Copy, EyeOff, ImagePlus, Plus, Power, ShieldCheck, Smartphone, Trash2, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api, ApiError, apiPath, fDateTime, fDay, upload, type EnrollLink, type PeopleData, type Person, type Pose } from "../api";
@@ -90,7 +90,7 @@ export default function PeoplePage() {
                   </span>
                 ) : <span className="tag yellow">{t("No photos yet")}</span>}</td>
                 <td className="opt num">{p.last_seen ? <><span className="nowrap">{fDateTime(p.last_seen, { seconds: false })}</span>{p.last_camera && <div className="muted small">{p.last_camera}</div>}</> : <span className="muted">{t("Never")}</span>}</td>
-                <td><div className="row end"><button className="btn quiet danger" onClick={(e) => { e.stopPropagation(); remove(p); }}>{t("Delete")}</button></div></td>
+                <td><div className="row end"><button className="btn quiet icon" aria-label={t("Delete {name}", { name: p.name })} title={t("Delete person")} onClick={(e) => { e.stopPropagation(); remove(p); }}><Trash2 size={17} /></button></div></td>
               </tr>
               );
             })}</tbody>

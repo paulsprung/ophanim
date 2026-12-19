@@ -112,7 +112,7 @@ const de: Record<string, string> = {
   "Camera name": "Kameraname",
   "24-hour clock": "24-Stunden-Uhr",
   "Date format": "Datumsformat",
-  "Privacy and storage": "Datenschutz und Speicher",
+  "Privacy and sharing": "Datenschutz und Weitergabe",
   "Privacy mode": "Privatmodus",
   "The camera sends no image, so nothing is recorded.": "Die Kamera sendet kein Bild, daher wird nichts aufgenommen.",
   "Also record to SD card": "Zusätzlich auf SD-Karte aufnehmen",

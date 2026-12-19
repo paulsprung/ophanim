@@ -77,9 +77,9 @@ const controls = (id: number) => (ctl[id] ??= [
   { key: "osd_name", section: t("Overlay"), group: "overlay", label: t("Camera name"), kind: "select", value: "Off", hint: "", options: OSD_POS },
   { key: "osd_24h", section: t("Overlay"), group: "overlay", label: t("24-hour clock"), kind: "switch", value: true, hint: "" },
   { key: "osd_date", section: t("Overlay"), group: "overlay", label: t("Date format"), kind: "select", value: "DD/MM/YYYY", hint: "", options: [{ value: "DD/MM/YYYY", label: "27/11/2026" }, { value: "YYYY/MM/DD", label: "2026/11/27" }, { value: "MM/DD/YYYY", label: "11/27/2026" }] },
-  { key: "privacy_mode", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Privacy mode"), kind: "switch", value: false, hint: t("The camera sends no image, so nothing is recorded."), admin: true },
+  { key: "privacy_mode", section: t("Privacy and sharing"), group: "privacy-and-sharing", label: t("Privacy mode"), kind: "switch", value: false, hint: t("The camera sends no image, so nothing is recorded."), admin: true },
   { key: "sd_recording", section: t("SD card"), group: "sd-card", label: t("Also record to SD card"), kind: "switch", value: true, hint: "", admin: true },
-  { key: "cloud_push", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Push via Reolink cloud"), kind: "switch", value: false, hint: t("Not needed, Ophanim sends its own notifications.") },
+  { key: "cloud_push", section: t("Privacy and sharing"), group: "privacy-and-sharing", label: t("Push via Reolink cloud"), kind: "switch", value: false, hint: t("Not needed, Ophanim sends its own notifications.") },
 ]);
 
 let exportsList: ExportRow[] = SITE ? [

@@ -35,6 +35,10 @@ export function HomePage() {
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [key, start]);
   useMessages((m) => { if (m.type === "event_start" || m.type === "event_end") setTimeout(load, 400); if (m.type === "camera" || m.type === "armed") reload(); });
   const arming = useArming(ov?.armed, reload);
+  // Was in den letzten sieben Tagen niemand quittiert hat. Der Server zählt nicht, deshalb höchstens 200 holen.
+  const weekAgo = useMemo(() => Math.floor(Date.now() / 1000) - 7 * 86400, []);
+  const { data: openEv, reload: reloadOpen } = useLoad<unknown[]>(canAny("review") ? `/events?unreviewed=true&limit=200&start=${weekAgo}` : null, 60000);
+  useMessages((m) => { if (m.type === "event_update" || m.type === "event_deleted" || m.type === "event_end") reloadOpen(); });
   // Wer schalten darf, schaltet hier mit einem Klick. Alle anderen sehen nur den Zustand.
   const armState = ov && (arming.can
     ? <button type="button" className="armed" aria-pressed={arming.armed} title={arming.bySchedule ? undefined : arming.armed ? t("Disarm the system") : t("Arm the system")} onClick={arming.toggle}><i className={`lamp ${arming.armed ? "ok" : ""}`} />{arming.label}</button>
@@ -83,7 +87,7 @@ export function HomePage() {
             <span><i className="bar" />{t("recorded")}</span>
             {([["person", t("People")], ["vehicle", t("Vehicles")], ["animal", t("Animals")]] as const).filter(([l]) => l === "person" || count(l) > 0).map(([l, n]) => <span key={l}><i className="dot" style={{ "--c": `var(--ev-${l})` } as React.CSSProperties} />{n} <b className="num" style={{ color: "var(--ink)", fontWeight: 600 }}>{count(l)}</b></span>)}
           </div>
-          {canAny("review") && <p className="small" style={{ textAlign: "center" }}><Link to="/search?open=1&when=week">{t("Events not yet acknowledged")}</Link></p>}
+          {!!openEv?.length && <p className="small" style={{ textAlign: "center" }}><Link to="/search?open=1&when=week">{plural(openEv.length >= 200 ? 200 : openEv.length, "{n} event not yet acknowledged", "{n} events not yet acknowledged")}{openEv.length >= 200 ? "+" : ""}</Link></p>}
           {rows.length > 1 && <p className="muted small" style={{ textAlign: "center" }}>{t("From the outer ring inward: {names}.", { names: rows.slice(0, 8).map((c) => c.name).join(", ") })}{rows.length > 8 && ` ${t("You can find {n} more in Search.", { n: rows.length - 8 })}`}</p>}
         </div>}
       </div>}

@@ -79,7 +79,7 @@ function GroupDialog({ g, onClose }: { g: Group; onClose: () => void }) {
 type Conn = { kind: "reolink" | "rtsp"; host: string; username: string; password: string; channel: number; transport: "rtsp" | "flv"; main_url: string; sub_url: string };
 
 function ConnRows({ c, set, existing }: { c: Conn; set: (c: Conn) => void; existing?: boolean }) {
-  const keep = existing ? t("Unchanged") : "";
+  const keep = existing ? t("Leave unchanged") : "";
   return c.kind === "reolink" ? (
     <div className="settings">
       <Row label={t("IP address")} hint={t("Assign a fixed address in the router.")}><input className="input" required value={c.host} placeholder="192.168.1.50" onChange={(e) => set({ ...c, host: e.target.value.trim() })} /></Row>
@@ -156,7 +156,7 @@ function BackLink() {
 // ---------------------------------------------------------------- Einzelne Kamera
 
 const TABS = [["general", t("General")], ["record", t("Recording")], ["detect", t("Detection")], ["device", t("Camera settings")], ["sd", t("SD card")]] as const;
-// Jeder Reiter hat eine eigene Adresse, etwa /admin/cameras/1/settings#privacy-and-storage.
+// Jeder Reiter hat eine eigene Adresse, etwa /admin/cameras/1/settings#privacy-and-sharing.
 const TAB_PATH: Record<string, string> = { general: "", record: "recording", detect: "detection", device: "settings", sd: "sd-card" };
 
 function Detail() {
@@ -269,6 +269,8 @@ function Recording({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
   return (
     <form className="stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); save(f); }}>
       {!admin && <div className="note">{t("Only an administrator can change recording and retention.")}</div>}
+      {/* Nur Administratoren ändern Art, Zeitplan und Aufbewahrung. Gesperrt statt scheinbar bearbeitbar, der Server lehnt es sonst ab. */}
+      <fieldset className="lock" disabled={!admin}>
       <Section title={t("Recording")}>
         <div className="settings">
           <Row as="div" label={t("Mode")} hint={events ? <span className="line">{t("Records whatever triggers an event under Detection.")} <Link to={toDetect}>{t("Open Detection")}</Link></span> : undefined}><Seg<CameraFull["record_mode"]> label={t("Recording mode")} value={f.record_mode} options={[{ value: "continuous", label: t("Continuous") }, { value: "events", label: t("Events") }, { value: "off", label: t("Off") }]} onChange={(v) => set({ ...f, record_mode: v })} /></Row>
@@ -294,6 +296,7 @@ function Recording({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
           </div>
         </Section>
       )}
+      </fieldset>
       {/* Mikrofon der Kamera (gilt sofort) und Tonaufnahme (mit Speichern) stehen zusammen, mit einem gemeinsamen Rechtshinweis. */}
       {(on || !!sound.length) && (
         <Section title={t("Sound")}>
@@ -332,6 +335,7 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
   return (
     <form className="stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); save(f); }}>
       {!admin && <div className="note">{t("Only an administrator can change what triggers an event and the zones.")}</div>}
+      <fieldset className="lock" disabled={!admin}>
       <Section title={t("Detection")}>
         <div className="settings">
           {cam.kind === "reolink" && <Row label={t("Use camera AI")} hint={t("The camera reports people, vehicles and animals itself. Saves server power.")}><input type="checkbox" className="switch" role="switch" checked={f.detect_camera} disabled={!admin} onChange={(e) => set({ ...f, detect_camera: e.target.checked })} /></Row>}
@@ -348,6 +352,7 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
         {cam.record_mode === "events" && nothingTriggers({ ...f, kind: cam.kind }) && <div className="note warn">{t("Nothing triggers an event here, so nothing is recorded. Turn on an AI and a trigger.")}</div>}
       </Section>
       {f.detect_server && <Section title={t("Zones")} about={`${t("Watch: events only trigger here. Ignore: never here.")} ${t("On PTZ cameras, zones apply only in the home position.")}`}><ZoneEditor cam={cam} zones={f.zones} onChange={(zones) => set({ ...f, zones })} /></Section>}
+      </fieldset>
       <SaveBar dirty={dirty} busy={busy} onReset={reset} />
     </form>
   );
@@ -438,7 +443,7 @@ function Device({ cam }: { cam: CameraFull }) {
   const { error, reload } = ctl;
   const data = ctl.data?.filter((c) => !PLACED.has(c.group ?? ""));
   const loc = useLocation();
-  // Mit #privacy-and-storage in der Adresse springt die Seite gleich zum Abschnitt.
+  // Mit #privacy-and-sharing in der Adresse springt die Seite gleich zum Abschnitt.
   useEffect(() => {
     const target = data && loc.hash.length > 1 ? document.getElementById(decodeURIComponent(loc.hash.slice(1))) : null;
     target?.scrollIntoView({ block: "start" });

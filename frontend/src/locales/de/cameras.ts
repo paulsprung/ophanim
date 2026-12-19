@@ -209,8 +209,6 @@ const de: Record<string, string> = {
   "Place": "Ort",
   "Wi-Fi": "WLAN",
   "{n} of 4": "{n} von 4",
-  "HD stream recording": "Hauptstream-Aufnahme",
-  "SD stream recording": "Nebenstream-Aufnahme",
   "Main stream recording": "Hauptstream-Aufnahme",
   "Sub stream recording": "Nebenstream-Aufnahme",
   "running": "läuft",

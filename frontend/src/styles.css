@@ -368,7 +368,7 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .feed { width: 304px; display: flex; flex-direction: column; min-height: 0; padding: 14px 14px 0; gap: 12px; }
 .feed-head { display: flex; align-items: center; justify-content: space-between; }
 .feed-list { overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 8px; align-content: start; min-height: 0; padding-bottom: 14px; }
-.hit { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; display: grid; gap: 5px; min-width: 0; }
+.hit { border: 0; background: none; padding: 0; text-align: left; cursor: pointer; display: grid; align-content: start; gap: 5px; min-width: 0; }
 .hit .pic { position: relative; aspect-ratio: 4/3; background: var(--raise); border-radius: var(--r1); overflow: hidden; outline: 2px solid transparent; outline-offset: 1px; transition: outline-color 0.11s; }
 .hit .pic img { position: absolute; max-width: none; }
 .hit:hover .pic { outline-color: var(--ink); }
@@ -1119,3 +1119,9 @@ table.list.people td { padding-top: 9px; padding-bottom: 9px; }
 .face-ring .tick.on { stroke: var(--beryl); scale: 1 1; }
 @keyframes ring-call { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .face-ring .tick { transition-delay: 0s; } .face-ring .tick.next, .face-ring .mid.next { opacity: 1; } }
+/* Bereiche, die nur ein Administrator ändert: alle Felder darin gesperrt und sichtbar ausgegraut, das Layout unverändert. */
+fieldset.lock { display: contents; border: 0; margin: 0; padding: 0; min-width: 0; }
+fieldset.lock:disabled :is(.chip, .seg button, .input, .btn) { opacity: 0.55; cursor: default; }
+fieldset.lock:disabled :is(.chip, .seg button):hover { color: var(--ink-2); border-color: var(--line); }
+fieldset.lock:disabled .chip[aria-pressed="true"]:hover { color: var(--chip-on-ink); border-color: var(--chip-on); }
+fieldset.lock:disabled .zone-edit svg { pointer-events: none; }

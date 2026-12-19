@@ -187,7 +187,7 @@ export function Desk() {
           {canPlay && <>
             <Seg label={t("Timeline")} value={SPANS.find((s) => Math.abs(s.value - span) < 1)?.value ?? 0} options={SPANS} onChange={setSpan} />
           </>}
-          {arming.can && <button className={`btn quiet arm ${arming.armed ? "on" : ""}`} aria-pressed={arming.armed} title={arming.bySchedule ? t("System armed by schedule") : arming.armed ? t("Disarm the system") : t("Arm the system")} onClick={arming.toggle}>{arming.armed ? <Shield size={19} /> : <ShieldOff size={19} />}{arming.armed ? t("System armed") : t("System disarmed")}</button>}
+          {arming.can && <button className={`btn quiet arm ${arming.armed ? "on" : ""}`} aria-pressed={arming.armed} title={arming.bySchedule ? t("System armed by schedule") : arming.armed ? t("Disarm the system") : t("Arm the system")} onClick={arming.toggle}>{arming.armed ? <Shield size={19} /> : <ShieldOff size={19} />}{arming.label}</button>}
           {/* Seltenes steht im Menü, damit die Leiste auch bei 1280 Pixeln in eine Zeile passt. */}
           <More items={[
             one && { label: t("HD quality"), icon: <span className="menu-tag">HD</span>, on: hd, run: () => setHd(!hd) },

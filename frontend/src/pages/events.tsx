@@ -205,7 +205,7 @@ function DeleteEventDialog({ e, onClose, onDeleted }: { e: Ev; onClose: () => vo
   return (
     <Dialog title={t("Delete event?")} onClose={onClose}>
       <p>{t("This deletes the event and its recording from the server, including lead-in and follow-up. Parts another event still needs are kept. This cannot be undone.")}</p>
-      <Field label={t("Reason")} hint={t("Saved in the audit log.")}><textarea className="input" value={reason} maxLength={500} onChange={(x) => setReason(x.target.value)} /></Field>
+      <Field label={t("Reason")} hint={t("Recorded in the audit log.")}><textarea className="input" value={reason} maxLength={500} onChange={(x) => setReason(x.target.value)} /></Field>
       <div className="dlg-foot">
         <button className="btn" onClick={onClose}>{t("Cancel")}</button>
         <button className="btn danger" disabled={busy || reason.trim().length < 3} onClick={go}><Trash2 size={17} />{t("Delete event")}</button>
