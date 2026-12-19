@@ -1,5 +1,6 @@
 import { browserSupportsWebAuthn } from "@simplewebauthn/browser";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, apiPath, DEMO, fDateTime, type Me } from "../api";
 import { useApp } from "../app";
 import { Select } from "../fields";
@@ -78,8 +79,21 @@ export function SecurityPanel({ me, reload }: { me: Me; reload: () => Promise<vo
   );
 }
 
+/** Auf dem Handy gibt es nur diese Seite, und man kommt her, um Alarme einzurichten. */
+function usePhone() {
+  const q = "(max-width: 700px)";
+  const [on, set] = useState(() => matchMedia(q).matches);
+  useEffect(() => { const m = matchMedia(q), f = () => set(m.matches); m.addEventListener("change", f); return () => m.removeEventListener("change", f); }, []);
+  return on;
+}
+
 export function AccountPage() {
   const { me, reloadMe } = useApp();
+  const [params] = useSearchParams();
+  // Vom Hinweis auf dem Handy (/account?push) oder auf dem Handy überhaupt: Alarme zuerst.
+  const alarmsFirst = usePhone() || params.has("push");
+  const alarmsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (params.has("push")) alarmsRef.current?.scrollIntoView({ block: "start" }); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const { data: sessions, reload: reloadSessions } = useLoad<any[]>("/auth/sessions");
   const { data: pushes, reload: reloadPushes } = useLoad<PushDevice[]>("/auth/push-devices");
   // Zählt hoch, wenn sich Push-Geräte ändern. Der Schalter für dieses Gerät fragt dann neu nach.
@@ -101,9 +115,21 @@ export function AccountPage() {
     await api("/auth/logout", "POST").catch(() => {});
     if (DEMO) await reloadMe(); else location.href = "/";
   };
+  const alarmsSection = (
+    <div ref={alarmsRef}>
+      <Section title={t("Alarms")} about={t("You get alarms from the rules that list you as a recipient.")}>
+        <PushPanel tick={pushTick} changed={reloadPushes} />
+        {!!pushes?.length && <div className="settings joined">{pushes.map((p) => (
+          <Row as="div" key={`push-${p.id}`} label={<>{p.user_agent ? device(p.user_agent) : t("Push device")}{p.current && <span className="tag blue" style={{ marginLeft: 12 }}>{t("this device")}</span>}</>} hint={t("Receives alarms by push, added {date}", { date: fDateTime(p.created_at, { seconds: false }) })}>
+            <button className="btn quiet danger" onClick={async () => (await ask(t("Remove push device?"), t("This device will no longer receive alarms."), t("Remove push device"))) && run(async () => { await api(apiPath`/auth/push-devices/${p.id}`, "DELETE"); await reload(); toast(t("Push device removed.")); })}>{t("Remove")}</button>
+          </Row>))}</div>}
+      </Section>
+    </div>
+  );
   return (
     <div className="page-in narrow">
       <div className="page-head"><div><h1>{me.display_name || me.username}</h1><div className="page-sub">{me.username}, {ROLE[me.role]}</div></div><button className="btn" onClick={logout}>{t("Sign out")}</button></div>
+      {alarmsFirst && alarmsSection}
       <Section title={t("Profile")}>
         {/* Nach dem Speichern lädt reloadMe die Seite neu, falls sich die Sprache geändert hat. */}
         <form className="settings" onSubmit={(e) => { e.preventDefault(); run(async () => { await api("/auth/profile", "PUT", p); await reloadMe(); toast(t("Profile saved.")); }); }}>
@@ -117,16 +143,12 @@ export function AccountPage() {
         <div className="settings joined"><Row as="div" label={t("Appearance")}><Seg<Theme> className="full" label={t("Appearance")} value={theme} options={[{ value: "dark", label: t("Dark") }, { value: "light", label: t("Light") }, { value: "auto", label: t("Same as device") }]} onChange={(v) => { setT(v); setTheme(v); }} /></Row></div>
       </Section>
       <Section title={t("Sign-in")}><SecurityPanel me={me} reload={async () => { await reloadMe(); await reload(); }} /></Section>
-      <Section title={t("Alarms")}><PushPanel tick={pushTick} changed={reloadPushes} /></Section>
+      {!alarmsFirst && alarmsSection}
       <Section title={t("Signed-in devices")} about={t("Unknown device? End the session and change your password.")}>
         <div className="settings">{sessions?.map((s) => (
           <Row as="div" key={s.id} label={<>{device(s.user_agent)}{s.current && <span className="tag blue" style={{ marginLeft: 12 }}>{t("this device")}</span>}</>} hint={t("{method}, {ip}, last active {date}", { method: METHOD[s.method] ?? s.method, ip: s.ip, date: fDateTime(s.last_seen) })}>
             {s.current ? <span /> : <button className="btn quiet" onClick={() => run(async () => { await api(apiPath`/auth/sessions/${s.id}`, "DELETE"); await reload(); })}>{t("End session")}</button>}
-          </Row>))}
-          {pushes?.map((p) => (
-            <Row as="div" key={`push-${p.id}`} label={<>{p.user_agent ? device(p.user_agent) : t("Push device")}{p.current && <span className="tag blue" style={{ marginLeft: 12 }}>{t("this device")}</span>}</>} hint={t("Receives alarms via {service}, added {date}", { service: p.service, date: fDateTime(p.created_at, { seconds: false }) })}>
-              <button className="btn quiet" onClick={() => run(async () => { await api(apiPath`/auth/push-devices/${p.id}`, "DELETE"); await reload(); })}>{t("Remove")}</button>
-            </Row>))}</div>
+          </Row>))}</div>
       </Section>
     </div>
   );

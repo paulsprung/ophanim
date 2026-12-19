@@ -1,4 +1,5 @@
-import { ArrowLeft, Keyboard, BookmarkPlus, Camera as CamIcon, Check as CheckIcon, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, Maximize, MoreHorizontal, Mic, PanelLeft, PanelRight, Pause, Play, Plus, Scissors, Shield, ShieldOff, Trash2, Volume2, VolumeX } from "lucide-react";
+import { ArrowLeft, Keyboard, BookmarkPlus, CalendarDays, Camera as CamIcon, Check as CheckIcon, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, LayoutGrid, Maximize, MoreHorizontal, Mic, PanelLeft, PanelRight, Pause, Play, Plus, Scissors, Shield, ShieldOff, Trash2, Volume2, VolumeX } from "lucide-react";
+import { useArming } from "../arm";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { api, apiPath, DEMO, evColor, evTitle, fDate, fromLocalInput, fTime, labelName, store, toLocalInput, type Camera, type Ev, type Group, type Layout, type TimelineData } from "../api";
@@ -7,7 +8,7 @@ import { locale, t } from "../i18n";
 import { Download } from "../media";
 import { canHevc, LivePlayer, PlaybackPlayer, PlayClock, Talk, type Quality } from "../player";
 import { Timeline } from "../timeline";
-import { ask, Check, Dialog, Empty, Field, Seg, toast, toastError, useBusy, useLoad } from "../ui";
+import { ask, Check, Dialog, Empty, Field, Seg, toast, useBusy, useLoad } from "../ui";
 import { DateTime, Select, usePop } from "../fields";
 import { Console } from "./console";
 import { Hit, kindInk } from "./events";
@@ -26,7 +27,7 @@ function bestCols(n: number, w: number, h: number) {
 }
 
 export function Desk() {
-  const { me, cams, can, canAny, active, reloadMe } = useApp();
+  const { me, cams, can, canAny, active } = useApp();
   const [params, setParams] = useSearchParams();
   const root = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<string>(() => store.get("view") || "all");
@@ -41,11 +42,15 @@ export function Desk() {
   const [tree, setTree] = useState(wide), [side, setSide] = useState(wide);
   const [edit, setEdit] = useState<Layout | "new" | null>(null);
   const [sel, setSel] = useState<[number, number] | null>(null);
-  const [mark, setMark] = useState<number | null>(null);
+  const [exportCam, setExportCam] = useState<Camera | null>(null);
+  const [mark, setMark] = useState<{ cam: Camera; t: number } | null>(null);
   const [keys, setKeys] = useState(false);
   const clock = useRef(new PlayClock()).current;
   const [seekTick, setSeekTick] = useState(0);
   const { data: groups } = useLoad<Group[]>("/groups");
+  // Ob die Anlage wirklich scharf ist, auch laut Zeitplan, steht nur in der Übersicht.
+  const { data: sys, reload: reloadSys } = useLoad<{ armed: boolean }>(canAny("arm") ? "/overview" : null, 60000);
+  const arming = useArming(sys?.armed, reloadSys);
 
   const usable = useMemo(() => cams.filter((c) => c.enabled && c.permissions.includes("live")), [cams]);
   const layout: Layout | undefined = view.startsWith("l:") ? me.layouts.find((l) => l.name === view.slice(2)) : undefined;
@@ -72,7 +77,7 @@ export function Desk() {
     setLive(false);
     setSeekTick((n) => n + 1);
   }, []);
-  const goLive = () => { setLive(true); setSel(null); };
+  const goLive = () => { setLive(true); setSel(null); setExportCam(null); };
   const togglePlay = () => { if (live) { clock.seek(nowS() - 15); clock.setPlaying(false); setPlaying(false); setLive(false); } else { clock.setPlaying(!playing); setPlaying(!playing); } };
 
   // Aus Übersicht, Suche und Benachrichtigungen: ?k=Kamera&t=Zeit
@@ -122,7 +127,7 @@ export function Desk() {
     try { setTl(await api<TimelineData>(`/timeline?start=${a}&end=${b}&cameras=${key}`)); } catch { loaded.current.at = 0; }
   }, [key, span, time]);
   useEffect(() => { loadTl(true); const t = setInterval(() => loadTl(), 1500); return () => clearInterval(t); }, [loadTl]);
-  useMessages((m) => { if (m.type === "event_start" || m.type === "event_end") setTimeout(() => loadTl(true), 500); });
+  useMessages((m) => { if (m.type === "event_start" || m.type === "event_end") setTimeout(() => loadTl(true), 500); if (m.type === "armed") reloadSys(); });
 
   const jumpEvent = (dir: 1 | -1) => {
     const at = time(), all = Object.values(tl).flatMap((d) => d.events.map((e) => e.start)).sort((a, b) => a - b);
@@ -142,6 +147,10 @@ export function Desk() {
   const one = shown.length === 1 ? shown[0] : null;
   const quality: Quality = one && hd ? (canHevc ? "main" : "h264") : "sub";
   const hasAudio = !!one && can(one.id, "audio");
+  // Ausschnitt und Lesezeichen gehen auch in der Wand. Bei mehreren Kameras fragt ein Menü, welche gemeint ist.
+  const withRec = shown.filter((c) => c.permissions.includes("playback"));
+  const exportable = withRec.filter((c) => can(c.id, "export")), markable = withRec.filter((c) => can(c.id, "review"));
+  const startExport = (c: Camera) => { const at = time(); setExportCam(c); setSel([at - 30, Math.min(nowS(), at + 30)]); };
 
   if (!usable.length)
     return <div className="page-in"><Empty title={t("No camera access")}><p>{t("An administrator needs to give you access to a camera group.")}</p></Empty></div>;
@@ -163,25 +172,24 @@ export function Desk() {
       <div className="band">
         <div className="band-bar">
           <button className={`btn quiet icon desk-only ${tree ? "on" : ""}`} onClick={() => setTree(!tree)} aria-label={t("Camera list")} title={t("Camera list")}><PanelLeft size={19} /></button>
-          <Clock time={time} tick={seekTick} />
+          <Clock time={time} tick={seekTick} onSeek={canPlay ? seek : undefined} />
           {canPlay && <>
             <button className={`btn livekey ${live ? "on" : ""}`} aria-pressed={live} onClick={goLive}><i className="dot" />{t("Live")}</button>
             <button className="btn quiet icon" aria-label={t("Previous event")} title={t("Previous event")} onClick={() => jumpEvent(-1)}><ChevronLeft size={21} /></button>
             <button className="btn quiet icon" aria-label={playing && !live ? t("Pause") : t("Play")} title={t("Space")} onClick={togglePlay}>{live || playing ? <Pause size={19} /> : <Play size={19} />}</button>
             <button className="btn quiet icon" aria-label={t("Next event")} title={t("Next event")} onClick={() => jumpEvent(1)}><ChevronRight size={21} /></button>
             {!live && <Select id="rate" compact style={{ width: 84 }} label={t("Speed")} value={rate} onChange={(v) => { setRate(v); clock.setRate(v); }} options={[0.25, 0.5, 1, 2, 4, 8, 16].map((r) => ({ value: r, label: `${r.toLocaleString(locale())}×` }))} />}
+            <CamPick label={t("Export clip")} icon={<Scissors size={18} />} cams={exportable} onPick={startExport} />
+            <CamPick label={t("Add bookmark")} icon={<BookmarkPlus size={18} />} cams={markable} onPick={(c) => setMark({ cam: c, t: time() })} iconOnly />
           </>}
           <div className="grow" />
           {hasAudio && <button className={`btn quiet icon ${sound ? "on" : ""}`} onClick={() => setSound(!sound)} aria-label={sound ? t("Mute") : t("Unmute")} title={sound ? t("Mute") : t("Unmute")}>{sound ? <Volume2 size={19} /> : <VolumeX size={19} />}</button>}
           {canPlay && <>
-            <Jump key={`${live}${seekTick}`} at={time()} onSeek={seek} />
             <Seg label={t("Timeline")} value={SPANS.find((s) => Math.abs(s.value - span) < 1)?.value ?? 0} options={SPANS} onChange={setSpan} />
           </>}
-          {canAny("arm") && <button className={`btn quiet icon ${me.armed ? "on" : ""}`} aria-pressed={me.armed} aria-label={me.armed ? t("System is armed") : t("System is disarmed")} title={me.armed ? t("System is armed") : t("System is disarmed")} onClick={async () => { try { await api("/arm", "POST", { armed: !me.armed }); await reloadMe(); toast(me.armed ? t("Alarm system disarmed.") : t("Alarm system armed.")); } catch (e) { toastError(e); } }}>{me.armed ? <Shield size={19} /> : <ShieldOff size={19} />}</button>}
+          {arming.can && <button className={`btn quiet arm ${arming.armed ? "on" : ""}`} aria-pressed={arming.armed} title={arming.bySchedule ? t("System armed by schedule") : arming.armed ? t("Disarm the system") : t("Arm the system")} onClick={arming.toggle}>{arming.armed ? <Shield size={19} /> : <ShieldOff size={19} />}{arming.armed ? t("System armed") : t("System disarmed")}</button>}
           {/* Seltenes steht im Menü, damit die Leiste auch bei 1280 Pixeln in eine Zeile passt. */}
           <More items={[
-            one && canPlay && can(one.id, "review") && { label: t("Add bookmark"), icon: <BookmarkPlus size={17} />, run: () => setMark(time()) },
-            one && canPlay && can(one.id, "export") && { label: t("Export clip"), icon: <Scissors size={17} />, run: () => { const at = time(); setSel([at - 30, Math.min(nowS(), at + 30)]); } },
             one && { label: t("HD quality"), icon: <span className="menu-tag">HD</span>, on: hd, run: () => setHd(!hd) },
             { label: t("Keyboard shortcuts"), icon: <Keyboard size={17} />, run: () => setKeys(true) },
             { label: t("Full screen"), icon: <Maximize size={17} />, run: () => (document.fullscreenElement ? document.exitFullscreen() : root.current?.requestFullscreen().catch(() => {})) },
@@ -191,11 +199,11 @@ export function Desk() {
         {canPlay && <Timeline cams={rows} data={tl} time={time} span={span} live={live} selection={sel} onSeek={(t) => seek(t)} onZoom={setSpan} />}
       </div>
       {edit && <LayoutDialog current={edit === "new" ? undefined : edit} onClose={() => setEdit(null)} onSaved={(n) => { setView(n ? `l:${n}` : "all"); setEdit(null); }} cams={usable} />}
-      {sel && one && <ExportDialog cam={one} range={sel} onRange={setSel} onClose={() => setSel(null)} />}
+      {sel && exportCam && <ExportDialog cam={exportCam} range={sel} onRange={setSel} onClose={() => { setSel(null); setExportCam(null); }} />}
       {keys && <Dialog title={t("Keyboard shortcuts")} onClose={() => setKeys(false)}>
         <dl className="keylist">{([[t("Space"), t("Play and pause")], ["← →", t("Back or forward 10 seconds")], [`${t("Shift")} + ← →`, t("Back or forward 1 minute")], ["L", t("Back to live view")], ["1–9", t("Enlarge camera 1 to 9")], ["Esc", t("Back to all cameras")], ["?", t("Show this list")]] as const).map(([k, d]) => <div key={k}><dt>{k.split(" ").map((x, i) => x === "+" ? <span key={i}> + </span> : <kbd key={i}>{x}</kbd>)}</dt><dd>{d}</dd></div>)}</dl>
       </Dialog>}
-      {mark && one && <BookmarkDialog cam={one} t={mark} onClose={() => setMark(null)} onDone={() => { setMark(null); loadTl(true); }} />}
+      {mark && <BookmarkDialog cam={mark.cam} t={mark.t} onClose={() => setMark(null)} onDone={() => { setMark(null); loadTl(true); }} />}
     </div>
   );
 }
@@ -213,20 +221,44 @@ function Tree({ usable, groups, view, single, active, onView, onCam, onEdit }: {
     <aside className="tree" aria-label={t("Cameras")}>
       {usable.length > 5 && <input id="tree-q" className="input" type="search" placeholder={t("Search cameras")} aria-label={t("Search cameras")} value={q} onChange={(e) => setQ(e.target.value)} />}
       <div className="tree-g"><button className="head" aria-pressed={!single && view === "all"} onClick={() => onView("all")}><LayoutGrid size={16} /><span className="ell">{t("All cameras")}</span></button></div>
+      {/* Eigene Ansichten sind eine Wahl wie "Alle Kameras", deshalb gleich darunter. */}
+      <div className="tree-g" role="group" aria-labelledby="tree-views">
+        <span className="tree-h" id="tree-views">{t("Views")}</span>
+        {me.layouts.map((l) => <button key={l.name} aria-pressed={!single && view === `l:${l.name}`} onClick={() => onView(`l:${l.name}`)} onDoubleClick={() => onEdit(l)}><span className="ell">{l.name}</span></button>)}
+        <button className="add" onClick={() => onEdit(me.layouts.find((l) => view === `l:${l.name}`) ?? "new")}><Plus size={16} /><span className="ell">{view.startsWith("l:") ? t("Edit view") : t("Custom view")}</span></button>
+      </div>
       {groups.map((g) => { const list = usable.filter((c) => g.camera_ids.includes(c.id) && match(c)); return !!list.length && <div className="tree-g" key={g.id}><button className="head" aria-pressed={!single && view === `g:${g.id}`} onClick={() => onView(`g:${g.id}`)}><span className="ell">{g.name}</span></button>{list.map(row)}</div>; })}
       {!!rest.filter(match).length && <div className="tree-g">{!!groups.length && <button className="head" onClick={() => onView("all")}><span className="ell">{t("No group")}</span></button>}{rest.filter(match).map(row)}</div>}
-      <div className="tree-g foot">
-        {me.layouts.map((l) => <div key={l.name} style={{ display: "flex" }}><button aria-pressed={!single && view === `l:${l.name}`} onClick={() => onView(`l:${l.name}`)} onDoubleClick={() => onEdit(l)}><span className="ell">{l.name}</span></button></div>)}
-        <button className="head" onClick={() => onEdit(me.layouts.find((l) => view === `l:${l.name}`) ?? "new")}><Plus size={16} /><span className="ell">{view.startsWith("l:") ? t("Edit view") : t("Custom view")}</span></button>
-      </div>
     </aside>
   );
 }
 
-function Clock({ time }: { time: () => number; tick: number }) {
-  const [t, set] = useState(time());
+/**
+ * Die große Uhr zeigt, wo die Wiedergabe steht. Ein Klick öffnet das Feld zum Springen; ein zweites, ständig sichtbares
+ * Datumsfeld daneben sah aus wie eine zweite Uhr, die nicht ganz stimmt.
+ */
+function Clock({ time, onSeek }: { time: () => number; tick: number; onSeek?: (t: number) => void }) {
+  const [at, set] = useState(time());
   useEffect(() => { const i = setInterval(() => set(time()), 250); return () => clearInterval(i); }, [time]);
-  return <div className="clock num">{fTime(t)}<small>{fDate(t)}</small></div>;
+  const btn = useRef<HTMLButtonElement>(null);
+  const p = usePop(btn, "start");
+  // Beim Öffnen steht im Feld der jetzige Zeitpunkt. Danach tickt es nicht mit, sonst lässt sich nichts eintippen.
+  const [v, setV] = useState("");
+  useEffect(() => { if (p.open) setV(toLocalInput(time())); }, [p.open]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!onSeek) return <div className="clock num">{fTime(at)}<small>{fDate(at)}</small></div>;
+  return (
+    <>
+      <button ref={btn} type="button" className={`clock num ${p.open ? "on" : ""}`} popoverTarget={p.id} title={t("Jump to time")} aria-label={`${fDate(at)} ${fTime(at)}, ${t("Jump to time")}`}>
+        {fTime(at)}<small>{fDate(at)}<CalendarDays size={14} aria-hidden /></small>
+      </button>
+      {p.portal(
+        <div className="jump-pop">
+          <span className="menu-head">{t("Jump to time")}</span>
+          <DateTime id="jump" label={t("Jump to time")} seconds value={v} max={toLocalInput(nowS())} onChange={(x) => { if (!x) return; setV(x); onSeek(fromLocalInput(x)); }} />
+        </div>,
+      )}
+    </>
+  );
 }
 
 function Tile({ cam, live, clock, quality, hd, sound, hot, single, fill, onOpen }: { cam: Camera; live: boolean; clock: PlayClock; quality: Quality; hd: boolean; sound: boolean; hot: Ev[]; single: boolean; fill: boolean; onOpen: () => void }) {
@@ -310,7 +342,7 @@ function LayoutDialog({ current, onClose, onSaved, cams }: { current?: Layout; o
             <div className="row" key={id} style={{ flexWrap: "nowrap" }}><span className="grow">{c.name}</span>
               <button type="button" className="btn quiet icon" disabled={!i} aria-label={t("Move up")} title={t("Move up")} onClick={() => move(i, -1)}><ChevronUp size={18} /></button>
               <button type="button" className="btn quiet icon" disabled={i === l.cameras.length - 1} aria-label={t("Move down")} title={t("Move down")} onClick={() => move(i, 1)}><ChevronDown size={18} /></button>
-              <button type="button" className="btn quiet icon" aria-label={t("Remove")} onClick={() => set({ ...l, cameras: l.cameras.filter((x) => x !== id) })}><Trash2 size={17} /></button>
+              <button type="button" className="btn quiet icon" aria-label={t("Remove")} title={t("Remove")} onClick={() => set({ ...l, cameras: l.cameras.filter((x) => x !== id) })}><Trash2 size={17} /></button>
             </div>); })}
           {cams.some((c) => !l.cameras.includes(c.id)) && <Select id="lay-add" label={t("Add camera")} value={null} placeholder={t("Add camera")} onChange={(v) => set({ ...l, cameras: [...l.cameras, v] })} options={cams.filter((c) => !l.cameras.includes(c.id)).map((c) => ({ value: c.id, label: c.name }))} />}
         </div>
@@ -324,10 +356,26 @@ function LayoutDialog({ current, onClose, onSaved, cams }: { current?: Layout; o
   );
 }
 
-/** Sprung zu einem Zeitpunkt in der Wiedergabe. */
-function Jump({ at, onSeek }: { at: number; onSeek: (t: number) => void }) {
-  const [v, setV] = useState(toLocalInput(at));
-  return <span className="jump"><DateTime id="jump" label={t("Jump to time")} seconds value={v} max={toLocalInput(nowS())} onChange={(x) => { setV(x); if (x) onSeek(fromLocalInput(x)); }} /></span>;
+/** Werkzeug für eine Kamera. Zeigt die Leiste mehrere, fragt ein Menü, welche gemeint ist. */
+function CamPick({ label, icon, cams, onPick, iconOnly }: { label: string; icon: React.ReactNode; cams: Camera[]; onPick: (c: Camera) => void; iconOnly?: boolean }) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const p = usePop(btn, "start");
+  if (!cams.length) return null;
+  const many = cams.length > 1;
+  return (
+    <>
+      <button ref={btn} type="button" className={`btn quiet ${iconOnly ? "icon" : ""} ${p.open ? "on" : ""}`} title={label} aria-label={label}
+        popoverTarget={many ? p.id : undefined} aria-haspopup={many ? "menu" : undefined} aria-expanded={many ? p.open : undefined} onClick={many ? undefined : () => onPick(cams[0])}>
+        {icon}{!iconOnly && <span className="lbl">{label}</span>}
+      </button>
+      {p.portal(
+        <div className="menu-list" role="menu" aria-label={label}>
+          <span className="menu-head">{t("Which camera?")}</span>
+          {cams.map((c) => <button key={c.id} type="button" role="menuitem" onClick={() => { p.hide(); onPick(c); }}><i className={`lamp ${c.status.online ? "ok" : "bad"}`} /><span className="ell">{c.name}</span></button>)}
+        </div>,
+      )}
+    </>
+  );
 }
 
 type MenuItem = { label: string; icon: React.ReactNode; on?: boolean; run: () => void };

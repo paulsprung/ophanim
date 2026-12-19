@@ -1,13 +1,13 @@
 import { locale, t, who } from "../i18n";
 import { Download, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, fDateTime, fromLocalInput, type PeopleData } from "../api";
+import { api, fDateTime, fromLocalInput, fTime, type PeopleData } from "../api";
 import { useApp } from "../app";
 import { Download as DownloadLink } from "../media";
 import { Empty, Field, toastError, Section, useLoad } from "../ui";
 import { DateTime, Select } from "../fields";
 
-interface Row { id: number; ts: number; user: string; ip: string; action: string; target: string; detail: string }
+interface Row { id: number; ts: number; user: string; user_name?: string; ip: string; action: string; target: string; detail: string }
 const A: Record<string, string> = {
   setup: t("Initial setup"), login: t("Sign-in"), login_failed: t("Sign-in failed"), logout: t("Sign-out"), live_view: t("Live view opened"), playback: t("Recording viewed"), sd_playback: t("SD recording viewed"), sd_import: t("SD recording imported"), talk: t("Talk"),
   user_created: t("User created"), user_updated: t("User changed"), user_deleted: t("User deleted"), password_reset_link: t("Password link created"), invite_accepted: t("Invitation accepted"), password_changed: t("Password changed"), "2fa_reset": t("Second factor reset"), totp_enabled: t("Authenticator app set up"), totp_disabled: t("Authenticator app removed"), passkey_added: t("Passkey added"), passkey_removed: t("Passkey removed"), recovery_codes_new: t("Recovery codes regenerated"), session_revoked: t("Session ended"),
@@ -38,7 +38,7 @@ const SETTINGS: Record<string, string> = {
 type Names = Record<number, { name: string; since: number }>;
 // Nur Einträge über Personen. Andere Ziele (Kameras, Gruppen) wählen Benutzer selbst, "Person #2" darf dort keinen Namen zeigen.
 const PERSON_ACTION = /^(person_|faces?_|enroll_link_)/;
-const REF = /^person #(\d+)/;
+const REF = /^person #(\d+)/i; // im Detail auch übersetzt: "Person #12"
 const people = (r: Row, s: string, names: Names, inDetail = false) => {
   // Das Ziel ist genau "person #12". Bei face_recognized ist das Ziel die Kamera, die Person steht vorn im Detail.
   const m = PERSON_ACTION.test(r.action) && inDetail === (r.action === "face_recognized") ? REF.exec(s) : null;
@@ -69,8 +69,20 @@ const args = (raw: string, cams: Record<number, string>) => {
   }
   return pairs.map(([k, v]) => arg(k, v, cams)).join(", ");
 };
+/** Wer es war: der Name aus dem Benutzerkonto, darunter der Benutzername. Ophanim selbst und der Handy-Link ohne Benutzername. */
+const actor = (r: Row) => {
+  if (r.user === "system") return { name: "Ophanim", login: "" };
+  if (r.user === "enroll-link") return { name: t("Phone link"), login: "" };
+  if (r.user.startsWith("KI:")) return { name: who(r.user), login: "" };
+  return { name: r.user_name || r.user, login: r.user_name && r.user_name !== r.user ? r.user : "" };
+};
+// "event 48213" aus Erkennung und Alarm: Die Nummer sagt niemandem etwas, die Uhrzeit schon. Der Eintrag entsteht, wenn es passiert.
+const EVENT_REF = /\b(event|Ereignis) (\d+)\b/;
+const eventTime = (r: Row, s: string) => (r.action === "face_recognized" || r.action === "alarm"
+  ? s.replace(EVENT_REF, () => t("event at {time}", { time: fTime(r.ts, false) }))
+  : s);
 const detail = (r: Row, cams: Record<number, string>, names: Names) => {
-  const d = r.detail;
+  const d = eventTime(r, r.detail);
   if (r.action === "settings_changed" && /^[a-z0-9_]+=/.test(d)) {
     return d.split(/, (?=[a-z0-9_]+=)/).map((p) => {
       const i = p.indexOf("="), k = p.slice(0, i), v = p.slice(i + 1);
@@ -116,18 +128,18 @@ export default function AuditPage() {
   return (
     <div className="page-in">
       <div className="page-head"><h1>{t("Audit log")}</h1><div className="row">
-        <button className="btn" onClick={() => api("/audit/verify").then(setCheck).catch(toastError)}><ShieldCheck size={18} />{t("Check integrity")}</button>
+        <button className="btn" title={t("Checks that no entry was changed or deleted after it was written.")} onClick={() => api("/audit/verify").then(setCheck).catch(toastError)}><ShieldCheck size={18} />{t("Check log for tampering")}</button>
         <DownloadLink className="btn" path={`/audit.csv?${q()}`}><Download size={17} />{t("Download CSV")}</DownloadLink></div></div>
       {check && <div className={`note ${check.ok ? "" : "bad"}`}>{check.ok ? t("All {n} entries are unchanged.", { n: check.count.toLocaleString(locale()) }) : check.reason === "truncated" ? t("Entries are missing at the end of the audit log. Someone deleted the newest ones.") : check.reason === "head" ? t("The recorded state of the audit log was changed.") : t("The hash chain breaks at entry {id}. The entry was changed after it was written.", { id: check.broken_at ?? "" })}</div>}
       <Section><div className="cols">
-        <Field label={t("User")}><input className="input" value={f.user} onChange={(e) => set({ ...f, user: e.target.value.trim() })} /></Field>
+        <Field label={t("Username")}><input className="input" autoCapitalize="none" spellCheck={false} value={f.user} onChange={(e) => set({ ...f, user: e.target.value.trim() })} /></Field>
         <Field label={t("Action")}><Select label={t("Action")} value={f.action} onChange={(v) => set({ ...f, action: v })} options={[{ value: "", label: t("All") }, ...Object.entries(A).sort((a, b) => a[1].localeCompare(b[1], locale())).map(([k, v]) => ({ value: k, label: v }))]} /></Field>
         <Field label={t("From")}><DateTime label={t("From")} clearable placeholder={t("Any time")} value={f.from} onChange={(v) => set({ ...f, from: v })} /></Field>
         <Field label={t("To")}><DateTime label={t("To")} clearable placeholder={t("Until now")} emptyTime="23:59:59" value={f.to} onChange={(v) => set({ ...f, to: v })} /></Field>
       </div></Section>
       <Section flush>
       {rows && !rows.length ? <Empty title={t("No entries found")}>{filtered && <button className="btn" onClick={() => set({ user: "", action: "", from: "", to: "" })}>{t("Clear filters")}</button>}</Empty> : <div className="scroll-x"><table className="list audit"><thead><tr><th>{t("Time")}</th><th>{t("User")}</th><th>{t("Action")}</th><th>{t("Target")}</th><th className="opt">{t("Details")}</th></tr></thead><tbody>{rows?.map((r) => (
-        <tr key={r.id}><td className="num nowrap">{fDateTime(r.ts)}</td><td className="nowrap">{who(r.user)}<div className="muted small">{r.ip}</div></td><td>{A[r.action] ?? r.action}</td><td>{target(r, names)}</td><td className="opt detail">{detail(r, cams, names)}</td></tr>))}</tbody></table></div>}
+        <tr key={r.id}><td className="num nowrap">{fDateTime(r.ts)}</td><td className="nowrap">{(({ name, login }) => <><span title={login || undefined}>{name}</span><div className="muted small">{[login, r.ip].filter(Boolean).join(", ")}</div></>)(actor(r))}</td><td>{A[r.action] ?? r.action}</td><td>{target(r, names)}</td><td className="opt detail">{detail(r, cams, names)}</td></tr>))}</tbody></table></div>}
       </Section>
       {more && rows && <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => load(rows.at(-1)!.id)}>{t("Load older")}</button></div>}
     </div>

@@ -32,6 +32,7 @@ from ..config import settings
 from ..db import get_db, now
 from ..i18n import _
 from ..models import AuthSession, Invite, McpToken, Passkey, PushSubscription, User
+from ..services import schedule
 from ..services.notify import valid_email
 from ..security import (
     RESERVED_USERNAMES,
@@ -74,7 +75,7 @@ def me_payload(c: Ctx) -> dict:
         "totp": bool(u.totp_secret), "passkeys": len(u.passkeys), "recovery_left": len(u.recovery_codes or []),
         "enroll_2fa": needs_enrollment(u), "session_id": c.session.id, "org_name": appsettings.get("org_name"),
         "layouts": u.layouts or [], "permissions": permissions.labels(),
-        "armed": appsettings.get("armed"), "timezone": appsettings.get("timezone"),
+        "armed": schedule.system_armed(now()), "armed_by_schedule": schedule.armed_by_schedule(now()), "timezone": appsettings.get("timezone"),
         "four_eyes_export": appsettings.get("four_eyes_export"), "passkeys_possible": settings.passkeys_possible,
         "camera_permissions": {cid: sorted(a.permissions) for cid, a in permissions.access_map(c.db, u).items()},
         "language": u.language or i18n.server_lang(), "language_own": u.language or "", "server_language": i18n.server_lang(),

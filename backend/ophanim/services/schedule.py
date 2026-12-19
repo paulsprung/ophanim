@@ -46,7 +46,22 @@ def active(entries: list[dict], ts: float) -> bool:
 
 
 def system_armed(ts: float) -> bool:
+    """Scharf von Hand oder laut Zeitplan. Wer im Zeitplan-Fenster von Hand unscharf schaltet, bleibt es bis zu dessen Ende."""
     if appsettings.get("armed"):
         return True
     plan = appsettings.get("arm_schedule")
-    return bool(plan) and active(plan, ts)
+    return bool(plan) and active(plan, ts) and ts >= float(appsettings.get("disarmed_until") or 0)
+
+
+def armed_by_schedule(ts: float) -> bool:
+    return system_armed(ts) and not appsettings.get("armed")
+
+
+def window_end(entries: list[dict], ts: float) -> float:
+    """Wann das gerade laufende Fenster des Plans endet, auf die Minute. Höchstens eine Woche voraus."""
+    t = ts - ts % 60 + 60
+    for _i in range(7 * 24 * 60 + 1):
+        if not active(entries, t):
+            return t
+        t += 60
+    return t

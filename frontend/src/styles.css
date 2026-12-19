@@ -339,6 +339,9 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .tree button.head[aria-pressed="true"] { color: var(--ink); }
 .tree button .ell { flex: 1; }
 .tree .foot { margin-top: auto; padding-top: 10px; }
+.tree-h { padding: 5px 10px; font-weight: 600; font-size: 14px; color: var(--ink-2); }
+.tree button.add { font-size: 14px; color: var(--ink-2); }
+.tree button.add:hover { color: var(--ink); }
 .wall { display: grid; gap: 2px; min-height: 0; overflow: hidden; grid-auto-rows: minmax(0, 1fr); background: var(--bg); padding-top: 2px; position: relative; }
 .tile { position: relative; background: var(--well); overflow: hidden; min-height: 0; min-width: 0; cursor: pointer; border-radius: var(--r1); }
 .tile video, .tile canvas.cam { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
@@ -391,6 +394,15 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .band-bar { display: flex; align-items: center; gap: 8px; padding: 8px 14px 8px 6px; flex-wrap: wrap; }
 .clock { font-weight: 650; font-size: 28px; letter-spacing: 0; line-height: 1; min-width: 128px; padding-left: 8px; display: grid; gap: 4px; }
 .clock small { font-weight: 500; font-size: 14px; color: var(--ink-2); }
+/* Die Uhr ist zugleich der Knopf zum Springen. */
+button.clock { border: 0; background: none; color: var(--ink); font-family: inherit; text-align: left; cursor: pointer; padding: 2px 10px 2px 8px; border-radius: var(--r2); transition: background-color 0.11s; }
+button.clock:hover, button.clock.on { background: var(--hover); }
+button.clock small { display: flex; align-items: center; gap: 6px; }
+button.clock small svg { color: var(--ink-3); }
+.jump-pop { display: grid; gap: 4px; width: 248px; padding: 0 4px 4px; }
+.jump-pop .menu-head { padding-left: 2px; }
+/* Unter 1320 Pixeln passt die Leiste sonst nicht in eine Zeile: Ausschnitt exportieren zeigt dann nur das Symbol. */
+@media (max-width: 1320px) { .band-bar .btn:has(> .lbl) { width: 36px; padding: 0; } .band-bar .lbl { display: none; } }
 .livekey { gap: 9px; }
 .livekey .dot { background: var(--ink-3); }
 .livekey.on .dot { background: var(--ev-alarm); }
@@ -446,7 +458,8 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 
 /* ------------------------------------------------ Suche */
 .search { display: grid; grid-template-columns: 268px minmax(0, 1fr); min-height: 100%; }
-.filters { padding: 28px 22px; display: grid; gap: 24px; align-content: start; position: sticky; top: 0; align-self: start; max-height: 100%; overflow-y: auto; }
+.filters { padding: 28px 22px; display: grid; gap: 24px; align-content: start; position: sticky; top: 0; align-self: start; max-height: 100dvh; overflow-y: auto; scrollbar-width: thin; }
+@media (min-width: 861px) { .demo-wrap .filters { max-height: calc(100dvh - 41px); } }
 .filters section { display: grid; gap: 9px; }
 .results { border-left: 1px solid var(--line); padding: 28px 32px 60px; display: grid; gap: 20px; align-content: start; }
 .hits { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 18px 10px; }
@@ -457,6 +470,9 @@ dialog::backdrop { background: rgb(5 7 8 / 62%); transition: background-color 0.
 .hour { font-size: 16px; font-weight: 650; padding-top: 4px; }
 .still { position: relative; background: var(--well); border-radius: var(--r1); overflow: hidden; aspect-ratio: 16/9; }
 .still img { width: 100%; height: 100%; object-fit: fill; }
+/* Ereignisdialog: Bild nicht höher als nötig, Angaben in zwei Spalten. So passen Bild und Knöpfe auf einen Bildschirm (1366×768). */
+.ev-still { width: min(100%, calc((100dvh - 420px) * 16 / 9)); min-width: min(100%, 320px); justify-self: center; }
+@media (min-width: 720px) { .kv.ev-kv { grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr); } }
 .bbox { position: absolute; border: 2px solid var(--c); border-radius: var(--r1); pointer-events: none; }
 
 .picks { display: grid; gap: 1px; margin: 0 -10px; }
@@ -653,6 +669,10 @@ dialog .settings > .setting:first-child { padding-top: 4px; }
 .grant + .grant { border-top: 1px solid var(--line); }
 .grant-head { display: grid; grid-template-columns: minmax(0, 1fr) 220px auto auto; gap: 6px; align-items: center; }
 .grant-head b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+table.list a.plain { color: inherit; text-decoration: none; }
+table.list a.plain:hover { color: var(--beryl); text-decoration: underline; }
+.grant-name { display: grid; min-width: 0; }
+.grant-name .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
 .grant-body { display: grid; gap: 10px; padding: 2px 6px 8px 0; }
 .btn.more { gap: 6px; padding: 0 10px; color: var(--ink-2); }
 .btn.more svg { transition: transform 0.18s var(--ease); }
@@ -750,6 +770,10 @@ input[type="checkbox"]:not(.switch):disabled { opacity: 0.5; cursor: default; }
 @media (max-width: 860px) { .planslot { container-type: normal; } .planslot > .planfit { width: 100%; } }
 /* Übersicht: Zustand der Anlage steht im Kreis, oben nur Ansicht und Live. */
 .wheel-mid .armed { display: inline-flex; align-items: center; justify-content: center; gap: 7px; margin-top: 6px; font-size: 13px; color: var(--ink-3); }
+/* Wer schalten darf, klickt auf den Zustand. Rahmen wie ein Chip, damit man sieht, dass es ein Knopf ist. */
+button.armed { justify-self: center; display: inline-flex; align-items: center; gap: 7px; padding: 3px 11px; border: 1px solid var(--line); border-radius: var(--r2); background: transparent; font: inherit; font-weight: 600; color: var(--ink-2); cursor: pointer; pointer-events: auto; transition: background-color 0.11s, color 0.11s, border-color 0.11s; }
+.wheel-mid button.armed { font-size: 13px; color: var(--ink-2); }
+button.armed:hover { background: var(--hover); border-color: var(--edge); color: var(--ink); }
 .legend-row .bar { width: 14px; height: 6px; border-radius: 3px; background: var(--rec-ring); }
 .home-tools { flex-wrap: nowrap; }
 /* Lageplan: Kameras mit Ereignis rufen leise. Ohne Bewegung bleibt ein fester Ring. */
@@ -773,7 +797,11 @@ input[type="checkbox"]:not(.switch):disabled { opacity: 0.5; cursor: default; }
 .menu-list button { display: grid; grid-template-columns: 22px minmax(0, 1fr) 16px; align-items: center; gap: 10px; padding: 8px 10px; border: 0; border-radius: var(--r2); background: none; color: var(--ink-2); text-align: left; cursor: pointer; font: inherit; }
 .menu-list button:hover, .menu-list button:focus-visible { background: var(--hover); color: var(--ink); }
 .menu-list button svg:last-child { color: var(--beryl); }
+.menu-list button.danger, .menu-list button.danger:hover { color: var(--red); }
+.menu-list button:disabled { opacity: 0.5; cursor: default; }
 .menu-tag { font-size: 11px; font-weight: 700; border: 1.5px solid currentColor; border-radius: 3px; padding: 0 2px; line-height: 14px; justify-self: start; }
+.menu-head { padding: 6px 10px 4px; font-size: 13px; color: var(--ink-3); }
+.menu-list button .lamp { justify-self: center; }
 /* Suche: Filtergruppen klappen zu und zeigen dann ihre Auswahl in einer Zeile. */
 .filters { gap: 6px; }
 .filters h1 { margin-bottom: 14px; }
@@ -829,6 +857,11 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin-right: 4p
 .pult .btn:not(.icon) { justify-content: flex-start; font-size: 14px; }
 .pult .swrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 36px; padding: 0 10px 0 14px; border: 1px solid var(--line); border-radius: var(--r2); background: var(--raise); font-size: 14px; font-weight: 600; cursor: pointer; }
 .pult .swrow:hover { border-color: var(--edge); }
+/* Im schmalen Pult steht der Wert unter der Bezeichnung, damit Zahlen wie 3840×2160 nicht mitten im Wort umbrechen. */
+.pult .kv { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.pult .kv dt { margin-top: 10px; }
+.pult .kv > dt:first-child { margin-top: 0; }
+.pult .kv dd { overflow-wrap: break-word; }
 .tile:has(.tile-talk) .tile-name { min-height: 36px; }
 .tile:focus-visible { outline: 2px solid var(--beryl); outline-offset: -2px; }
 /* Zeitband: Namen in eigener Spalte, die Spuren beginnen dahinter. */
@@ -904,6 +937,7 @@ kbd { display: inline-block; min-width: 26px; padding: 1px 7px; margin-right: 4p
 /* Suche: Trefferzahl mit Hinweis links, Werkzeuge rechts, jeweils oben bündig */
 .results-head { align-items: flex-start; }
 .results-count { display: grid; gap: 2px; }
+.results-count:has(.open-chip) { grid-auto-flow: column; align-items: center; justify-content: start; gap: 14px; }
 .results-tools { align-items: flex-start; gap: 12px; }
 .results-head .area-pick { justify-items: end; }
 .results-head .area-pick small { padding: 0 14px 0 0; }
@@ -951,6 +985,9 @@ table.list.tokens .chips .tag { white-space: normal; }
 .bar-days { display: flex; gap: 2px; }
 .bar-days span { flex: 1; text-align: center; font-size: 13px; line-height: 1.2; color: var(--ink-3); }
 .changes-label { font-size: 14px; font-weight: 600; color: var(--ink-2); }
+.upchanges { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.upchanges-text { display: grid; gap: 2px; min-width: 0; }
+.upcommit { font: 13px var(--mono); color: var(--ink-3); margin-right: 4px; }
 
 /* ---- Bekannte Personen (Gesichtserkennung) ---- */
 /* Das Versprechen zum Datenschutz steht als drei kurze Zeilen unter dem Titel, nicht als Absatz. */

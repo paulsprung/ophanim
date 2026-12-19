@@ -788,11 +788,13 @@ class ExportIn(BaseModel):
     audio: bool = False
 
 
-def _export_dict(e: Export, c: Ctx, approve: dict) -> dict:
+def _export_dict(e: Export, c: Ctx, approve: dict, names: dict | None = None) -> dict:
     mine = e.requested_by == c.user.id
+    names = names or {}
     return {
         "id": e.id, "camera_id": e.camera_id, "camera_name": e.camera_name, "requested_by": e.requested_by_name,
-        "approved_by": e.approved_by_name, "reason": e.reason, "start": e.start, "end": e.end, "status": e.status, "error": e.error,
+        "approved_by": e.approved_by_name, "requested_by_display": names.get(e.requested_by_name, ""),
+        "approved_by_display": names.get(e.approved_by_name, ""), "reason": e.reason, "start": e.start, "end": e.end, "status": e.status, "error": e.error,
         "size": e.size, "sha256": e.sha256, "created_at": e.created_at, "mine": mine,
         "can_approve": e.status == "pending" and not mine and e.camera_id in approve,
     }
@@ -804,7 +806,11 @@ def list_exports(c: Ctx = Depends(ctx)):
     q = select(Export).order_by(Export.id.desc()).limit(200)
     if not c.is_admin:
         q = q.where((Export.requested_by == c.user.id) | Export.camera_id.in_(approve))
-    return [_export_dict(e, c, approve) for e in c.db.scalars(q)]
+    rows = list(c.db.scalars(q))
+    # Wer angefragt und freigegeben hat, mit dem Namen aus dem Benutzerkonto. Gespeichert ist der Benutzername.
+    names = dict(c.db.execute(select(User.username, User.display_name).where(
+        User.username.in_({e.requested_by_name for e in rows} | {e.approved_by_name for e in rows}), User.display_name != "")).all())
+    return [_export_dict(e, c, approve, names) for e in rows]
 
 
 @router.post("/exports")

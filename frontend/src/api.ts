@@ -7,7 +7,7 @@ export type Perm = "live" | "audio" | "playback" | "export" | "approve" | "ptz" 
 export interface Me {
   id: number; username: string; display_name: string; email: string; role: "admin" | "auditor" | "user";
   totp: boolean; passkeys: number; recovery_left: number; enroll_2fa: boolean; session_id: number; org_name: string;
-  layouts: Layout[]; permissions: Record<Perm, string>; armed: boolean; timezone: string; four_eyes_export: boolean; passkeys_possible?: boolean;
+  layouts: Layout[]; permissions: Record<Perm, string>; armed: boolean; armed_by_schedule?: boolean; timezone: string; four_eyes_export: boolean; passkeys_possible?: boolean;
   camera_permissions: Record<number, Perm[]>;
   language?: "en" | "de"; language_own?: "" | "en" | "de"; server_language?: "en" | "de";
 }
@@ -67,7 +67,7 @@ export interface UserRow {
   last_login: number | null; totp: boolean; passkeys: number; pending: boolean; locked: boolean; grants: Grant[];
 }
 export interface ExportRow {
-  id: number; camera_id: number | null; camera_name: string; requested_by: string; approved_by: string; reason: string; start: number; end: number;
+  id: number; camera_id: number | null; camera_name: string; requested_by: string; approved_by: string; requested_by_display?: string; approved_by_display?: string; reason: string; start: number; end: number;
   status: string; error: string; size: number; sha256: string; created_at: number; mine: boolean; can_approve: boolean;
 }
 export type TimelineData = Record<number, { ranges: [number, number][]; events: { id: number; label: string; start: number; end: number | null; locked: boolean }[] }>;

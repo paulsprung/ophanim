@@ -1,4 +1,4 @@
-import { ChevronLeft, Plus, VideoOff } from "lucide-react";
+import { ChevronLeft, Plus, Trash2, VideoOff } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api, apiPath, fBytes, isId, fDuration, fTime, fromLocalInput, labelName, toLocalInput, type CameraFull, type Group, type PeopleData, type Zone } from "../api";
@@ -90,7 +90,7 @@ function ConnRows({ c, set, existing }: { c: Conn; set: (c: Conn) => void; exist
   ) : (
     <div className="settings">
       <Row wide label={t("Main stream")}><input className="input" required={!existing} autoComplete="off" placeholder={keep || t("rtsp://user:password@192.168.1.60:554/stream1")} value={c.main_url} onChange={(e) => set({ ...c, main_url: e.target.value.trim() })} /></Row>
-      <Row wide label={t("Sub stream")} hint={t("Recommended, low resolution.")}><input className="input" autoComplete="off" placeholder={keep} value={c.sub_url} onChange={(e) => set({ ...c, sub_url: e.target.value.trim() })} /></Row>
+      <Row wide label={t("Sub stream (low resolution)")} hint={t("Recommended.")}><input className="input" autoComplete="off" placeholder={keep} value={c.sub_url} onChange={(e) => set({ ...c, sub_url: e.target.value.trim() })} /></Row>
     </div>
   );
 }
@@ -251,20 +251,30 @@ function Hours({ value, onChange, label }: { value: number; onChange: (v: number
   );
 }
 
+/** Im Ereignismodus wird nur aufgenommen, was ein Ereignis auslöst. Ohne KI oder ohne Auslöser also gar nichts. */
+type Triggers = Pick<CameraFull, "kind" | "detect_camera" | "detect_server" | "detect_labels" | "detect_motion_events">;
+const nothingTriggers = (c: Triggers) => (!(c.kind === "reolink" && c.detect_camera) && !c.detect_server) || (!c.detect_labels.length && !c.detect_motion_events);
+
 function Recording({ cam, reload }: { cam: CameraFull; reload: () => Promise<void> }) {
   const { f, set, dirty, reset } = useDraft({ record_mode: cam.record_mode, record_sub: cam.record_sub, record_audio: cam.record_audio, record_schedule: cam.record_schedule, retention_hours: cam.retention_hours, event_retention_hours: cam.event_retention_hours, pre_seconds: cam.pre_seconds, post_seconds: cam.post_seconds });
   const [busy, save] = useSave(cam, reload);
   const admin = useApp().me.role === "admin";
+  const ctl = useControls(cam);
+  const sound = ctl.data?.filter((c) => c.group === "sound") ?? [];
+  const mic = sound.find((c) => c.key === "audio");
   const on = f.record_mode !== "off";
+  const events = f.record_mode === "events";
+  const toDetect = `/admin/cameras/${cam.id}/${TAB_PATH.detect}`;
   const longest = Math.max(f.record_mode === "continuous" ? f.retention_hours : 0, f.event_retention_hours);
   return (
     <form className="stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); save(f); }}>
       {!admin && <div className="note">{t("Only an administrator can change recording and retention.")}</div>}
       <Section title={t("Recording")}>
         <div className="settings">
-          <Row as="div" label={t("Mode")}><Seg<CameraFull["record_mode"]> label={t("Recording mode")} value={f.record_mode} options={[{ value: "continuous", label: t("Continuous") }, { value: "events", label: t("Events") }, { value: "off", label: t("Off") }]} onChange={(v) => set({ ...f, record_mode: v })} /></Row>
+          <Row as="div" label={t("Mode")} hint={events ? <span className="line">{t("Records whatever triggers an event under Detection.")} <Link to={toDetect}>{t("Open Detection")}</Link></span> : undefined}><Seg<CameraFull["record_mode"]> label={t("Recording mode")} value={f.record_mode} options={[{ value: "continuous", label: t("Continuous") }, { value: "events", label: t("Events") }, { value: "off", label: t("Off") }]} onChange={(v) => set({ ...f, record_mode: v })} /></Row>
           {on && <Row as="div" wide label={t("Schedule")} hint={f.record_schedule.length ? undefined : t("Without a schedule, the camera always records.")}><ScheduleEdit value={f.record_schedule} onChange={(v) => set({ ...f, record_schedule: v })} /></Row>}
         </div>
+        {events && nothingTriggers(cam) && <div className="note warn"><span>{t("Nothing triggers an event here, so nothing is recorded. Turn on an AI and a trigger under Detection.")} <Link to={toDetect}>{t("Open Detection")}</Link></span></div>}
       </Section>
       {on && (
         <Section title={t("Retention")}>
@@ -280,10 +290,19 @@ function Recording({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
       {on && (
         <Section title={t("Content")}>
           <div className="settings">
-            <Row label={t("Also record the sub stream (SD)")}><input type="checkbox" className="switch" role="switch" checked={f.record_sub} disabled={!admin} onChange={(e) => set({ ...f, record_sub: e.target.checked })} /></Row>
-            <Row label={t("Audio")}><input type="checkbox" className="switch" role="switch" checked={f.record_audio} disabled={!admin} onChange={(e) => set({ ...f, record_audio: e.target.checked })} /></Row>
+            <Row label={t("Also record the low-resolution sub stream")}><input type="checkbox" className="switch" role="switch" checked={f.record_sub} disabled={!admin} onChange={(e) => set({ ...f, record_sub: e.target.checked })} /></Row>
           </div>
-          {f.record_audio && <div className="note bad">{t("Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first.")}</div>}
+        </Section>
+      )}
+      {/* Mikrofon der Kamera (gilt sofort) und Tonaufnahme (mit Speichern) stehen zusammen, mit einem gemeinsamen Rechtshinweis. */}
+      {(on || !!sound.length) && (
+        <Section title={t("Sound")}>
+          <div className="settings">
+            <CtlRows ctl={ctl} items={sound} />
+            {on && <Row label={t("Record sound")}><input type="checkbox" className="switch" role="switch" checked={f.record_audio} disabled={!admin} onChange={(e) => set({ ...f, record_audio: e.target.checked })} /></Row>}
+          </div>
+          {on && f.record_audio && mic && !mic.value && <div className="note warn">{t("The camera microphone is off, so no sound is recorded.")}</div>}
+          {((on && f.record_audio) || !!mic?.value) && <div className="note bad">{t("Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first.")}</div>}
         </Section>
       )}
       <SaveBar dirty={dirty} busy={busy} onReset={reset} />
@@ -297,6 +316,8 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
   const admin = useApp().me.role === "admin";
   const { f, set, dirty, reset } = useDraft({ detect_camera: cam.detect_camera, detect_server: cam.detect_server, detect_labels: cam.detect_labels, detect_motion_events: cam.detect_motion_events, detect_threshold: cam.detect_threshold, motion_sensitivity: cam.motion_sensitivity, zones: cam.zones, face_recognition: !!cam.face_recognition });
   const [busy, save] = useSave(cam, reload);
+  const ctl = useControls(cam);
+  const camAi = ctl.data?.filter((c) => c.group === "camera-ai") ?? [];
   // Gesichtserkennung braucht den globalen Schalter und mindestens eine bekannte Person. Nur Administratoren sehen beides.
   const { data: faces } = useLoad<PeopleData>(admin ? "/people" : null);
   const faceReady = !!faces?.enabled && !!faces.people.length;
@@ -313,18 +334,20 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
       {!admin && <div className="note">{t("Only an administrator can change what triggers an event and the zones.")}</div>}
       <Section title={t("Detection")}>
         <div className="settings">
-          {cam.kind === "reolink" && <Row label={t("Use camera AI")}><input type="checkbox" className="switch" role="switch" checked={f.detect_camera} disabled={!admin} onChange={(e) => set({ ...f, detect_camera: e.target.checked })} /></Row>}
-          <Row label={t("Use server AI")}><input type="checkbox" className="switch" role="switch" checked={f.detect_server} disabled={!admin} onChange={(e) => set({ ...f, detect_server: e.target.checked })} /></Row>
+          {cam.kind === "reolink" && <Row label={t("Use camera AI")} hint={t("The camera reports people, vehicles and animals itself. Saves server power.")}><input type="checkbox" className="switch" role="switch" checked={f.detect_camera} disabled={!admin} onChange={(e) => set({ ...f, detect_camera: e.target.checked })} /></Row>}
+          {cam.kind === "reolink" && f.detect_camera && <CtlRows ctl={ctl} items={camAi} label={(c) => t("Camera AI: {label}", { label: c.label })} />}
+          <Row label={t("Use server AI")} hint={t("Ophanim checks the image itself. More accurate, with zones and image-area search.")}><input type="checkbox" className="switch" role="switch" checked={f.detect_server} disabled={!admin} onChange={(e) => set({ ...f, detect_server: e.target.checked })} /></Row>
+          {f.detect_server && <Row as="div" label={t("Server AI: minimum confidence")} hint={t("Higher means fewer false alarms.")}><Range label={t("Server AI: minimum confidence")} value={Math.round(f.detect_threshold * 100)} min={20} max={95} unit=" %" disabled={!admin} onCommit={(v) => set({ ...f, detect_threshold: v / 100 })} /></Row>}
+          {f.detect_server && <Row as="div" label={t("Server AI: motion sensitivity")}><Range label={t("Server AI: motion sensitivity")} value={f.motion_sensitivity} min={1} max={100} disabled={!admin} onCommit={(v) => set({ ...f, motion_sensitivity: v })} /></Row>}
           <Row as="div" wide label={t("Triggers an event")}>
             <Chips label={t("Triggers")} value={triggers} options={TRIGGERS.map((l) => ({ value: l, label: l === "motion" ? t("Any motion") : labelName(l), color: `var(--ev-${l})` }))}
               onChange={(v) => set({ ...f, detect_labels: v.filter((x) => x !== "motion"), detect_motion_events: v.includes("motion") })} />
           </Row>
-          {f.detect_server && <Row as="div" label={t("Minimum confidence")} hint={t("Higher means fewer false alarms.")}><Range label={t("Minimum confidence")} value={Math.round(f.detect_threshold * 100)} min={20} max={95} unit=" %" disabled={!admin} onCommit={(v) => set({ ...f, detect_threshold: v / 100 })} /></Row>}
-          {f.detect_server && <Row as="div" label={t("Motion sensitivity")}><Range label={t("Motion sensitivity")} value={f.motion_sensitivity} min={1} max={100} disabled={!admin} onCommit={(v) => set({ ...f, motion_sensitivity: v })} /></Row>}
           {admin && faces && <Row label={t("Recognise known people")} hint={faceHint}><input id="cam-faces" type="checkbox" className="switch" role="switch" checked={f.face_recognition} disabled={!faceReady && !f.face_recognition} onChange={(e) => set({ ...f, face_recognition: e.target.checked })} /></Row>}
         </div>
+        {cam.record_mode === "events" && nothingTriggers({ ...f, kind: cam.kind }) && <div className="note warn">{t("Nothing triggers an event here, so nothing is recorded. Turn on an AI and a trigger.")}</div>}
       </Section>
-      {f.detect_server && <Section title={t("Zones")} about={t("On PTZ cameras, zones apply only in the home position.")}><ZoneEditor cam={cam} zones={f.zones} onChange={(zones) => set({ ...f, zones })} /></Section>}
+      {f.detect_server && <Section title={t("Zones")} about={`${t("Watch: events only trigger here. Ignore: never here.")} ${t("On PTZ cameras, zones apply only in the home position.")}`}><ZoneEditor cam={cam} zones={f.zones} onChange={(zones) => set({ ...f, zones })} /></Section>}
       <SaveBar dirty={dirty} busy={busy} onReset={reset} />
     </form>
   );
@@ -335,7 +358,8 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
   const [drag, setDrag] = useState<[number, number] | null>(null);
   const pos = (e: React.PointerEvent): [number, number] => { const r = e.currentTarget.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
   const patch = (i: number, p: Partial<Zone>) => onChange(zones.map((z, j) => (i === j ? { ...z, ...p } : z)));
-  const col = (z: Zone) => (z.mode === "ignore" ? "#e5493d" : "#57c2ad");
+  // Ignorieren ist grau und schraffiert, nicht rot: Rot steht nur für Löschen.
+  const col = (z: Zone) => (z.mode === "ignore" ? "var(--ink-3)" : "#57c2ad");
   const P = (pts: [number, number][]) => pts.map(([x, y]) => `${x * 1600},${y * 900}`).join(" ");
   const finish = () => { if (draft && draft.length >= 3) onChange([...zones, { name: t("Zone {n}", { n: zones.length + 1 }), mode: "include", points: draft, labels: [], dwell: 0 }]); setDraft(null); };
   return (
@@ -346,8 +370,9 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
           onPointerDown={(e) => { if (draft) setDraft([...draft, pos(e)]); }}
           onPointerMove={(e) => { if (drag) { const [i, k] = drag, p = pos(e); patch(i, { points: zones[i].points.map((q, j) => (j === k ? p : q)) }); } }}
           onPointerUp={() => setDrag(null)} onPointerLeave={() => setDrag(null)}>
-          {zones.map((z, i) => <g key={i}><polygon points={P(z.points)} fill={col(z)} fillOpacity={0.24} stroke={col(z)} strokeWidth={4} />
-            {!draft && z.points.map(([x, y], k) => <circle key={k} cx={x * 1600} cy={y * 900} r={13} fill="#fff" stroke={col(z)} strokeWidth={4} style={{ cursor: "grab" }} onPointerDown={(e) => { e.stopPropagation(); setDrag([i, k]); }} />)}</g>)}
+          <defs><pattern id="zone-hatch" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="28" height="28" style={{ fill: "var(--ink-3)", fillOpacity: 0.25 }} /><rect width="9" height="28" style={{ fill: "var(--ink-3)", fillOpacity: 0.8 }} /></pattern></defs>
+          {zones.map((z, i) => <g key={i}><polygon points={P(z.points)} strokeWidth={4} style={z.mode === "ignore" ? { fill: "url(#zone-hatch)", stroke: col(z), strokeWidth: 5, strokeDasharray: "18 10" } : { fill: col(z), fillOpacity: 0.24, stroke: col(z) }} />
+            {!draft && z.points.map(([x, y], k) => <circle key={k} cx={x * 1600} cy={y * 900} r={13} fill="#fff" strokeWidth={4} style={{ stroke: col(z), cursor: "grab" }} onPointerDown={(e) => { e.stopPropagation(); setDrag([i, k]); }} />)}</g>)}
           {draft && <g><polyline points={P(draft)} fill="none" stroke="#fff" strokeWidth={5} />{draft.map(([x, y], k) => <circle key={k} cx={x * 1600} cy={y * 900} r={12} fill="#0e7766" stroke="#fff" strokeWidth={4} />)}</g>}
         </svg>
       </div>
@@ -362,7 +387,7 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
             <Chips label={t("Detects")} value={z.labels.length ? z.labels : ["person", "vehicle", "animal"]} options={["person", "vehicle", "animal"].map((l) => ({ value: l, label: labelName(l) }))} onChange={(v) => patch(i, { labels: v.length === 3 ? [] : v })} />
             <span className="unit zone-dwell"><span aria-hidden>{t("Dwell time")}</span><NumInput label={t("Dwell time")} min={0} max={600} value={z.dwell} onChange={(v) => v !== null && patch(i, { dwell: v })} /><span>{t("seconds")}</span></span>
           </div>}
-          <button type="button" className="btn quiet zone-del" onClick={() => onChange(zones.filter((_, j) => j !== i))}>{t("Remove")}</button>
+          <button type="button" className="btn quiet icon zone-del" aria-label={t("Remove {name}", { name: z.name })} title={t("Remove {name}", { name: z.name })} onClick={() => onChange(zones.filter((_, j) => j !== i))}><Trash2 size={17} aria-hidden /></button>
         </div>
       ))}</div>}
     </div>
@@ -372,17 +397,52 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
 // admin: Einstellung, mit der sich Aufnahmen verhindern ließen (Privatmodus, SD-Aufnahme, Stream, Erkennung der Kamera).
 interface Ctl { key: string; section: string; group?: string; label: string; kind: "switch" | "range" | "select"; value: any; hint: string; min?: number; max?: number; unit?: string; options?: { value: any; label: string }[]; admin?: boolean }
 
+// Diese Gruppen stehen neben ihrem Partner statt im Reiter Kameraeinstellungen: Kamera-KI unter "Kamera-KI nutzen",
+// SD-Aufnahme im Reiter SD-Karte, das Mikrofon neben "Ton aufnehmen". Die Gruppe ist die feste Sprungmarke aus reolink.py.
+const PLACED = new Set(["camera-ai", "sd-card", "sound"]);
+
+/** Einstellungen, die in der Kamera liegen. Jede Änderung geht sofort an die Kamera, ohne Speichern. */
+function useControls(cam: CameraFull) {
+  const { data, error, set, reload } = useLoad<Ctl[]>(cam.kind === "reolink" ? apiPath`/cameras/${cam.id}/controls` : null);
+  const [busy, setBusy] = useState("");
+  const change = async (key: string, value: any) => {
+    setBusy(key);
+    try { set(await api<Ctl[]>(apiPath`/cameras/${cam.id}/controls`, "PUT", { key, value })); toast(t("Saved.")); } catch (e) { toastError(e); } finally { setBusy(""); }
+  };
+  return { data, error, reload, busy, change };
+}
+
+/**
+ * Zeilen für Kameraeinstellungen. Außerhalb des Reiters Kameraeinstellungen (lead) sagt die erste Zeile, dass sie sofort gilt,
+ * und eine gesperrte Zeile, warum sie gesperrt ist.
+ */
+function CtlRows({ ctl, items, label = (c) => c.label, lead = true }: { ctl: ReturnType<typeof useControls>; items: Ctl[]; label?: (c: Ctl) => string; lead?: boolean }) {
+  const isAdmin = useApp().me.role === "admin";
+  return <>{items.map((c, i) => {
+    const locked = !!c.admin && !isAdmin, off = ctl.busy === c.key || locked, l = label(c);
+    const extra = lead ? [i === 0 && t("Stored in the camera, applies immediately."), locked && t("Only an administrator can change this.")].filter(Boolean).join(" ") : "";
+    const hint = [c.hint, extra].filter(Boolean).join(" ");
+    return (
+      <Row as="div" key={c.key} label={l} hint={hint || undefined}>
+        {c.kind === "switch" ? <input type="checkbox" className="switch" role="switch" aria-label={l} checked={!!c.value} disabled={off} onChange={(e) => ctl.change(c.key, e.target.checked)} />
+          : c.kind === "range" ? <Range label={l} value={c.value ?? c.min!} min={c.min!} max={c.max!} unit={c.unit} disabled={locked} onCommit={(v) => ctl.change(c.key, v)} />
+          : <Select label={l} disabled={off} value={String(c.value)} onChange={(v) => { const o = c.options!.find((x) => String(x.value) === v); o && ctl.change(c.key, o.value); }} options={[...(c.options!.some((o) => o.value === c.value) ? [] : [{ value: String(c.value), label: String(c.value) }]), ...c.options!.map((o) => ({ value: String(o.value), label: String(o.label) }))]} />}
+      </Row>
+    );
+  })}</>;
+}
+
 function Device({ cam }: { cam: CameraFull }) {
   const isAdmin = useApp().me.role === "admin";
-  const { data, error, set, reload } = useLoad<Ctl[]>(apiPath`/cameras/${cam.id}/controls`);
-  const [busy, setBusy] = useState("");
+  const ctl = useControls(cam);
+  const { error, reload } = ctl;
+  const data = ctl.data?.filter((c) => !PLACED.has(c.group ?? ""));
   const loc = useLocation();
   // Mit #privacy-and-storage in der Adresse springt die Seite gleich zum Abschnitt.
   useEffect(() => {
     const target = data && loc.hash.length > 1 ? document.getElementById(decodeURIComponent(loc.hash.slice(1))) : null;
     target?.scrollIntoView({ block: "start" });
   }, [!!data, loc.hash]);
-  const change = async (key: string, value: any) => { setBusy(key); try { set(await api<Ctl[]>(apiPath`/cameras/${cam.id}/controls`, "PUT", { key, value })); } catch (e) { toastError(e); } finally { setBusy(""); } };
   if (error) return <Empty title={error}><button className="btn" onClick={reload}>{t("Try again")}</button></Empty>;
   if (!data) return <p className="muted">{t("Loading settings.")}</p>;
   const sections = [...new Set(data.map((c) => c.section))];
@@ -393,16 +453,11 @@ function Device({ cam }: { cam: CameraFull }) {
   };
   return (
     <div className="stack" style={{ gap: 16 }}>
-      {!isAdmin && data.some((c) => c.admin) && <div className="note">{t("Only an administrator can change privacy mode, SD recording, the stream and the camera's detection.")}</div>}
+      <div className="note">{t("Changes are sent to the camera immediately.")}{!isAdmin && data.some((c) => c.admin) && ` ${t("Some settings, such as privacy mode, the image and the stream, can only be changed by an administrator.")}`}</div>
       {sections.length > 3 && <nav className="jumpbar" aria-label={t("Sections")}>{sections.map((s) => <button key={s} type="button" className="chip" onClick={() => go(s)}>{s}</button>)}</nav>}
       {sections.map((s) => (
         <div key={s} id={anchor(s)} className="jump-target"><Section title={s}>
-          <div className="settings">{data.filter((c) => c.section === s).map((c) => { const off = busy === c.key || (!!c.admin && !isAdmin); return (
-            <Row as="div" key={c.key} label={c.label} hint={c.hint || undefined}>
-              {c.kind === "switch" ? <input type="checkbox" className="switch" role="switch" aria-label={c.label} checked={!!c.value} disabled={off} onChange={(e) => change(c.key, e.target.checked)} />
-                : c.kind === "range" ? <Range label={c.label} value={c.value ?? c.min!} min={c.min!} max={c.max!} unit={c.unit} disabled={!!c.admin && !isAdmin} onCommit={(v) => change(c.key, v)} />
-                : <Select label={c.label} disabled={off} value={String(c.value)} onChange={(v) => { const o = c.options!.find((x) => String(x.value) === v); o && change(c.key, o.value); }} options={[...(c.options!.some((o) => o.value === c.value) ? [] : [{ value: String(c.value), label: String(c.value) }]), ...c.options!.map((o) => ({ value: String(o.value), label: String(o.label) }))]} />}
-            </Row>); })}</div>
+          <div className="settings"><CtlRows ctl={ctl} items={data.filter((c) => c.section === s)} lead={false} /></div>
         </Section></div>
       ))}
     </div>
@@ -415,6 +470,10 @@ function SdCard({ cam }: { cam: CameraFull }) {
   const [err, setErr] = useState("");
   const [play, setPlay] = useState<string | null>(null);
   const [busy, run] = useBusy();
+  // Was in dieser Sitzung schon kopiert wurde, bekommt keinen Knopf mehr.
+  const [copied, setCopied] = useState<Set<number>>(() => new Set());
+  const ctl = useControls(cam);
+  const sd = ctl.data?.filter((c) => c.group === "sd-card") ?? [];
   useEffect(() => {
     let off = false;
     setList(null); setErr("");
@@ -424,14 +483,17 @@ function SdCard({ cam }: { cam: CameraFull }) {
   }, [day, cam.id]);
   const trig = (x: string) => ({ person: t("Person"), vehicle: t("Vehicle"), animal: t("Animal"), motion: t("Motion"), visitor: t("Doorbell"), package: t("Package"), face: t("Face") } as Record<string, string>)[x] ?? x;
   return (
-    <Section flush action={<span style={{ width: 170 }}><DateTime date label={t("Day")} value={day} max={toLocalInput(Date.now() / 1000).slice(0, 10)} onChange={(v) => v && setDay(v)} /></span>}>
-      {err && <div className="note bad" style={{ margin: "0 20px 12px" }}>{err}</div>}
-      {!list && !err && <p className="muted" style={{ padding: "0 20px 12px" }}>{t("Reading the SD card.")}</p>}
-      {list && !list.length && <Empty title={t("No recordings on this day")}><p>{t("No card inserted or SD recording is off.")}</p></Empty>}
-      {!!list?.length && <div className="scroll-x"><table className="list"><thead><tr><th>{t("Start")}</th><th>{t("Length")}</th><th className="opt">{t("Triggers")}</th><th className="opt">{t("Size")}</th><th /></tr></thead><tbody>{list.map((f) => (
-        <tr key={f.start}><td className="num">{fTime(f.start)}</td><td className="num">{fDuration(f.end - f.start)}</td><td className="opt">{f.triggers.map(trig).join(", ") || t("Schedule")}</td><td className="opt num">{fBytes(f.size)}</td>
-          <td><div className="row" style={{ justifyContent: "flex-end" }}><button className="btn quiet" onClick={() => setPlay(`/api${apiPath`/cameras/${cam.id}/sd/stream?start=${f.start}&end=${f.end}`}`)}>{t("View")}</button><button className="btn" disabled={busy} onClick={() => run(async () => { await api(apiPath`/cameras/${cam.id}/sd/import`, "POST", { start: f.start, end: f.end }); toast(t("Recording imported.")); })}>{t("Import")}</button></div></td></tr>))}</tbody></table></div>}
-      {play && <Dialog wide title={t("Recording from the SD card")} onClose={() => setPlay(null)}><video src={play} controls autoPlay style={{ width: "100%", background: "var(--well)", aspectRatio: "16/9" }} /></Dialog>}
-    </Section>
+    <div className="stack" style={{ gap: 16 }}>
+      {!!sd.length && <Section title={t("Settings")}><div className="settings"><CtlRows ctl={ctl} items={sd} /></div></Section>}
+      <Section flush title={t("Recordings on the card")} about={t("Recordings that exist only on the camera's SD card, for example from a time without connection.")} action={<span style={{ width: 170 }}><DateTime date label={t("Day")} value={day} max={toLocalInput(Date.now() / 1000).slice(0, 10)} onChange={(v) => v && setDay(v)} /></span>}>
+        {err && <div className="note bad" style={{ margin: "0 20px 12px" }}>{err}</div>}
+        {!list && !err && <p className="muted" style={{ padding: "0 20px 12px" }}>{t("Reading the SD card.")}</p>}
+        {list && !list.length && <Empty title={t("No recordings on this day")}><p>{t("No card inserted or SD recording is off.")}</p></Empty>}
+        {!!list?.length && <div className="scroll-x"><table className="list"><thead><tr><th>{t("Start")}</th><th>{t("Length")}</th><th className="opt">{t("Triggers")}</th><th className="opt">{t("Size")}</th><th /></tr></thead><tbody>{list.map((f) => (
+          <tr key={f.start}><td className="num">{fTime(f.start)}</td><td className="num">{fDuration(f.end - f.start)}</td><td className="opt">{f.triggers.map(trig).join(", ") || t("Schedule")}</td><td className="opt num">{fBytes(f.size)}</td>
+            <td><div className="row" style={{ justifyContent: "flex-end" }}><button className="btn quiet" onClick={() => setPlay(`/api${apiPath`/cameras/${cam.id}/sd/stream?start=${f.start}&end=${f.end}`}`)}>{t("View")}</button>{copied.has(f.start) ? <span className="muted small">{t("Copied")}</span> : <button className="btn" disabled={busy} onClick={() => run(async () => { await api(apiPath`/cameras/${cam.id}/sd/import`, "POST", { start: f.start, end: f.end }); setCopied((s) => new Set(s).add(f.start)); toast(t("Recording copied to Ophanim.")); })}>{t("Copy to Ophanim")}</button>}</div></td></tr>))}</tbody></table></div>}
+        {play && <Dialog wide title={t("Recording from the SD card")} onClose={() => setPlay(null)}><video src={play} controls autoPlay style={{ width: "100%", background: "var(--well)", aspectRatio: "16/9" }} /></Dialog>}
+      </Section>
+    </div>
   );
 }

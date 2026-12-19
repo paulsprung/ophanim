@@ -21,6 +21,7 @@ DEFAULTS: dict[str, Any] = {
     "audit_days": 365,
     "armed": False,
     "arm_schedule": [],  # überschreibt "armed" nicht, sondern schärft zusätzlich
+    "disarmed_until": 0.0,  # von Hand unscharf, obwohl der Zeitplan gerade scharf schaltet: gilt bis zum Ende dieses Fensters
     "smtp_host": "",
     "smtp_port": 587,
     "smtp_security": "starttls",  # starttls | tls | none

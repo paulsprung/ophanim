@@ -572,8 +572,11 @@ def arm(body: ArmIn, c: Ctx = Depends(ctx)):
     if not body.armed:
         # Unscharf heißt: Keine Regel löst mehr aus. Dafür muss sich die Person gerade erst ausgewiesen haben.
         check_fresh(c)
-    appsettings.update({"armed": body.armed})
-    audit.by(c, "armed" if body.armed else "disarmed")
+    # Unscharf mitten in einem Zeitplan-Fenster gilt bis zu dessen Ende, sonst bliebe die Anlage trotz Schalter scharf.
+    plan, t = appsettings.get("arm_schedule"), now()
+    until = schedule.window_end(plan, t) if not body.armed and plan and schedule.active(plan, t) else 0.0
+    appsettings.update({"armed": body.armed, "disarmed_until": until})
+    audit.by(c, "armed" if body.armed else "disarmed", detail=_("until {time}", time=audit.when(until)) if until else "")
     from ..services.bus import bus
 
     bus.publish({"type": "armed", "armed": body.armed})
@@ -615,10 +618,16 @@ def audit_list(user: str = "", action: str = "", start: float = 0, end: float = 
     if before:
         q = q.where(AuditEntry.id < before)
     rows = c.db.scalars(q.limit(100)).all()
+    # Angezeigt wird der Name aus dem Benutzerkonto, gefiltert und exportiert weiter nach Benutzername. Einträge von vor dem
+    # Anlegen gehören zu einem gelöschten Konto, das den Benutzernamen früher hatte, und bekommen keinen Namen.
+    names = {n: (d, since) for n, d, since in c.db.execute(
+        select(User.username, User.display_name, User.created_at).where(User.username.in_({e.user for e in rows}), User.display_name != ""))}
     out = []
     for e in rows:
         user_, target, detail = (e.user, e.target, e.detail) if c.is_admin else audit.redact(e.user, e.action, e.target, e.detail)
-        out.append({"id": e.id, "ts": e.ts, "user": user_, "ip": e.ip, "action": e.action, "target": target, "detail": detail})
+        name, since = names.get(user_, ("", 0))
+        out.append({"id": e.id, "ts": e.ts, "user": user_, "user_name": name if e.ts >= since - 5 else "", "ip": e.ip, "action": e.action,
+                    "target": target, "detail": detail})
     return out
 
 

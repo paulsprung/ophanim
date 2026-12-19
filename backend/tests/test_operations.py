@@ -14,7 +14,7 @@ from test_app import PW, add_cam, add_user, boss, clean, client, group  # noqa: 
 from ophanim import appsettings
 from ophanim.config import settings
 from ophanim.db import now, session
-from ophanim.models import AuditEntry, Event, Segment, User
+from ophanim.models import AuditEntry, Camera, Event, Segment, User
 from ophanim.services import notify, ops
 
 
@@ -247,6 +247,27 @@ def test_unsaved_key_is_a_finding_until_confirmed(boss):  # noqa: F811
     assert any("secret.key" in t for t in texts())
     assert boss.put("/api/settings", json={"key_saved": True}).status_code == 200
     assert not any("secret.key" in t for t in texts())
+
+
+def test_event_recording_without_a_trigger_is_a_finding(boss):  # noqa: F811
+    cid = add_cam("Rampe")
+    hits = lambda: [f for f in boss.get("/api/overview").json()["findings"] if "Rampe:" in f["text"]]  # noqa: E731
+    assert not hits()  # Daueraufnahme
+    with session() as db:
+        db.get(Camera, cid).record_mode = "events"
+    assert not hits()  # Server-KI mit Personen, Fahrzeugen, Tieren
+    with session() as db:
+        cam = db.get(Camera, cid)
+        cam.detect_labels, cam.detect_motion_events = [], False
+    assert hits()[0]["link"] == f"/admin/cameras/{cid}/detection"
+    with session() as db:
+        cam = db.get(Camera, cid)
+        # Kamera-KI zählt nur bei Reolink, diese Kamera ist RTSP.
+        cam.detect_labels, cam.detect_server, cam.detect_camera = ["person"], False, True
+    assert hits()
+    with session() as db:
+        db.get(Camera, cid).enabled = False
+    assert not hits()
 
 
 # ---------------------------------------------------------------- Gesundheit und Wachhund

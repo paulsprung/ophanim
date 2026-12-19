@@ -196,8 +196,9 @@ CONTROLS: list[Control] = [
             lambda h, c, v: h.set_volume(c, volume=v), 0, 100),
     Control("volume_speak", "Light and alarm", "Talk volume", "range", _sup("volume_speak"), lambda h, c: h.volume_speak(c),
             lambda h, c, v: h.set_volume(c, volume_speak=v), 0, 100),
-    Control("audio", "Light and alarm", "Camera microphone", "switch", _sup("audio"), lambda h, c: h.audio_record(c),
-            lambda h, c, v: h.set_audio(c, v), hint="Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first."),
+    # Ton: die Oberfläche zeigt das Mikrofon im Reiter Aufnahme neben "Ton aufnehmen", mit einem gemeinsamen Rechtshinweis.
+    Control("audio", "Sound", "Camera microphone", "switch", _sup("audio"), lambda h, c: h.audio_record(c),
+            lambda h, c, v: h.set_audio(c, v), hint="Needed for sound in the live view and in recordings."),
     # Bild
     Control("orientation", "Image", "Orientation", "select", _orient_sup, _orient, _set_orient,
             options=lambda h, c: [{"value": v, "label": _(label)} for v, label in _ORIENT_LABELS],
@@ -231,8 +232,8 @@ CONTROLS: list[Control] = [
             lambda h, c, v: h.set_bit_rate(c, v, "sub"), options=lambda h, c: _ints(h.bit_rate_list(c, "sub"))),
     Control("fps_sub", "Stream", "Sub stream frames per second", "select", _sup("frame_rate"), lambda h, c: h.frame_rate(c, "sub"),
             lambda h, c, v: h.set_frame_rate(c, v, "sub"), options=lambda h, c: _ints(h.frame_rate_list(c, "sub"))),
-    # Erkennung in der Kamera
-    Control("md_sensitivity", "Camera AI", "Motion: sensitivity", "range", _sup("md_sensitivity"),
+    # Erkennung in der Kamera. Die Oberfläche zeigt sie im Reiter Erkennung unter "Kamera-KI nutzen".
+    Control("md_sensitivity", "Camera AI", "Motion sensitivity", "range", _sup("md_sensitivity"),
             lambda h, c: int(h.md_sensitivity(c)), lambda h, c, v: h.set_md_sensitivity(c, v), 1, 50),
     # Datenschutz und Speicher
     Control("privacy_mode", "Privacy and storage", "Privacy mode", "switch", _bsup("privacy_mode"),
@@ -249,7 +250,8 @@ CONTROLS: list[Control] = [
             lambda h, c, v: h.set_time(hours24=v)),
     Control("osd_date", "Overlay", "Date format", "select", _time_sup, lambda h, c: h._time_settings["Time"].get("timeFmt"),
             lambda h, c, v: h.set_time(dateFmt=v), options=lambda h, c: [{"value": v, "label": l} for v, l in _DATE_FMT]),
-    Control("sd_recording", "Privacy and storage", "Also record to SD card", "switch", _sup("recording"),
+    # Steht in der Oberfläche oben im Reiter SD-Karte.
+    Control("sd_recording", "SD card", "Also record to SD card", "switch", _sup("recording"),
             lambda h, c: h.recording_enabled(c), lambda h, c, v: h.set_recording(c, v)),
     Control("cloud_push", "Privacy and storage", "Push via Reolink cloud", "switch", _sup("push"), lambda h, c: h.push_enabled(c),
             lambda h, c, v: h.set_push(c, v), hint="Not needed, Ophanim sends its own notifications."),
@@ -280,11 +282,11 @@ def _ai_controls(h: Host, ch: int) -> list[Control]:
     for t in h.ai_supported_types(ch):
         name = _(_AI_NAMES.get(AI_LABELS.get(t, ""), t))
         if h.supported(ch, "ai_sensitivity"):
-            out.append(Control(f"ai_sens:{t}", "Camera AI", _("{name}: sensitivity", name=name), "range", lambda *_: True,
+            out.append(Control(f"ai_sens:{t}", "Camera AI", _("{name} sensitivity", name=name), "range", lambda *_: True,
                                lambda h, c, t=t: h.ai_sensitivity(c, t), lambda h, c, v, t=t: h.set_ai_sensitivity(c, v, t), 0, 100))
         if h.supported(ch, "ai_delay"):
-            out.append(Control(f"ai_delay:{t}", "Camera AI", _("{name}: delay (seconds)", name=name), "range", lambda *_: True,
-                               lambda h, c, t=t: h.ai_delay(c, t), lambda h, c, v, t=t: h.set_ai_delay(c, v, t), 0, 8))
+            out.append(Control(f"ai_delay:{t}", "Camera AI", _("{name} delay", name=name), "range", lambda *_: True,
+                               lambda h, c, t=t: h.ai_delay(c, t), lambda h, c, v, t=t: h.set_ai_delay(c, v, t), 0, 8, unit=" s"))
     return out
 
 

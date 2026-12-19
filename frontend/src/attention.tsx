@@ -10,7 +10,7 @@ import { useLoad } from "./ui";
 interface Overview {
   cameras: { id: number; name: string; enabled: boolean; online: boolean; problems: string[] }[];
   storage?: { total: number; used: number; needed_for_retention: number; fits: boolean };
-  findings?: { severity: "high" | "medium" | "low"; text: string; where: string }[];
+  findings?: { severity: "high" | "medium" | "low"; text: string; where: string; link?: string }[];
 }
 export type Todo = { key: string; tone: "bad" | "warn"; title: string; text?: string; to: string };
 
@@ -27,7 +27,7 @@ export function useAttention(): Todo[] {
     ...(ov?.storage && !ov.storage.fits ? [{ key: "disk", tone: "warn" as const, title: t("Not enough storage"), text: t("The retention periods need about {size} more space.", { size: fBytes(Math.max(0, ov.storage.needed_for_retention - (ov.storage.total - ov.storage.used))) }), to: "/admin/system" }] : []),
     // Eine neue Version zeigt die Update-Karte unter System, hier wäre sie doppelt.
     ...(ov?.findings ?? []).filter((x) => x.severity !== "low" && x.where !== "update").map((x, i): Todo => ({
-      key: `f${i}`, tone: x.severity === "high" ? "bad" : "warn", title: x.text, to: x.where === "users" ? "/admin/users" : "/admin/system",
+      key: `f${i}`, tone: x.severity === "high" ? "bad" : "warn", title: x.text, to: x.link ?? (x.where === "users" ? "/admin/users" : "/admin/system"),
     })),
   ];
 }

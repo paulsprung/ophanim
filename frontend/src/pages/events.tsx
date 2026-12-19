@@ -1,16 +1,20 @@
-import { Lock, LockOpen, Play, ScanFace, SquareDashedMousePointer, Trash2, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Lock, LockOpen, MoreHorizontal, Play, ScanFace, SquareDashedMousePointer, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, apiPath, evColor, evTitle, fDate, fDateTime, fDuration, fromLocalInput, fShortDate, fTime, labelName, matchText, type Ev, type PeopleData, type Person } from "../api";
 import { useApp, useMessages } from "../app";
 import { t, plural, who } from "../i18n";
 import { Crop, Img } from "../media";
 import { Dialog, Empty, Field, toast, toastError, useBusy, useLoad } from "../ui";
-import { DateTime, Select } from "../fields";
+import { DateTime, Select, usePop } from "../fields";
 import { dayStartOf } from "../wheels";
 import { ExportDialog } from "./exports";
 
 const KINDS = ["person", "vehicle", "animal", "motion", "bookmark", "alarm", "offline"];
+const WHEN = ["today", "night", "yesterday", "week", "all", "own"] as const;
+type When = (typeof WHEN)[number];
+/** Aus der Adresse: /search?open=1&when=night zeigt, was letzte Nacht niemand quittiert hat. */
+const fromUrl = (p: URLSearchParams) => ({ open: p.get("open") === "1", when: (WHEN as readonly string[]).includes(p.get("when") ?? "") ? (p.get("when") as When) : "today" });
 const css = (c: string) => ({ "--c": c }) as React.CSSProperties;
 const flip = <T,>(l: T[], x: T) => (l.includes(x) ? l.filter((y) => y !== x) : [...l, x]);
 
@@ -61,23 +65,29 @@ export default function SearchPage() {
   const views = cams.filter((c) => c.permissions.includes("playback"));
   // Bekannte Personen kann nur ein Administrator lesen, also gibt es nur für ihn den Filter "Wer".
   const { data: known } = useLoad<PeopleData>(me.role === "admin" ? "/people" : null);
-  const [f, setF] = useState({ kinds: [] as string[], cams: [] as number[], when: "today", from: "", to: "", locked: false, open: false, area: null as number[] | null, who: [] as string[] });
+  const [params] = useSearchParams();
+  const [f, setF] = useState(() => ({ kinds: [] as string[], cams: [] as number[], from: "", to: "", locked: false, area: null as number[] | null, who: [] as string[], ...fromUrl(params) }));
+  // Ein Link auf diese Seite, während sie schon offen ist, setzt Status und Zeitraum neu.
+  const urlKey = `${params.get("open")}|${params.get("when")}`, seen = useRef(urlKey);
+  useEffect(() => { if (seen.current !== urlKey) { seen.current = urlKey; setF((x) => ({ ...x, ...fromUrl(params) })); } }, [urlKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const [list, setList] = useState<Ev[] | null>(null);
   const [more, setMore] = useState(false);
   const [sel, setSel] = useState<Ev | null>(null);
   const [picked, setPicked] = useState<Set<number>>(new Set());
   const [draw, setDraw] = useState(false);
 
-  const query = useCallback((before = 0) => {
-    const q = new URLSearchParams({ limit: "90" }), t0 = dayStartOf(Date.now() / 1000);
+  const query = useCallback((before = 0, onlyOpen = false) => {
+    const q = new URLSearchParams({ limit: onlyOpen ? "200" : "90" }), t0 = dayStartOf(Date.now() / 1000);
     if (f.cams.length) q.set("cameras", f.cams.join(","));
     if (f.kinds.length) q.set("labels", f.kinds.join(","));
     if (f.when === "today") q.set("start", String(t0));
     if (f.when === "yesterday") { q.set("start", String(t0 - 86400)); q.set("end", String(t0)); }
+    // Letzte Nacht: gestern 18 Uhr bis heute 8 Uhr.
+    if (f.when === "night") { q.set("start", String(t0 - 6 * 3600)); q.set("end", String(t0 + 8 * 3600)); }
     if (f.when === "week") q.set("start", String(t0 - 6 * 86400));
     if (f.when === "own") { if (f.from) q.set("start", String(fromLocalInput(f.from))); if (f.to) q.set("end", String(fromLocalInput(f.to))); }
     if (f.locked) q.set("locked", "true");
-    if (f.open) q.set("unreviewed", "true");
+    if (f.open || onlyOpen) q.set("unreviewed", "true");
     if (f.area) q.set("area", f.area.map((v) => v.toFixed(3)).join(","));
     if (f.who.length) q.set("person", f.who.join(","));
     if (before) q.set("before", String(before));
@@ -86,10 +96,13 @@ export default function SearchPage() {
   const load = useCallback(async (before = 0) => {
     try { const r = await api<Ev[]>(query(before)); setList((l) => (before ? [...(l ?? []), ...r] : r)); setMore(r.length === 90); } catch (e) { toastError(e); }
   }, [query]);
-  useEffect(() => { setPicked(new Set()); load(); }, [load]);
+  // Wie viele Treffer noch niemand quittiert hat. Der Server zählt nicht, deshalb höchstens 200 holen.
+  const [open, setOpen] = useState<number | null>(null);
+  const count = useCallback(() => { if (canAny("review")) api<Ev[]>(query(0, true)).then((r) => setOpen(r.length)).catch(() => setOpen(null)); }, [query, canAny]);
+  useEffect(() => { setPicked(new Set()); load(); count(); }, [load, count]);
   const upd = (e: Ev) => { setList((l) => l?.map((x) => (x.id === e.id ? e : x)) ?? null); setSel((s) => (s?.id === e.id ? e : s)); };
   const drop = (id: number) => { setList((l) => l?.filter((x) => x.id !== id) ?? null); setSel((s) => (s?.id === id ? null : s)); };
-  useMessages((m) => { if (m.type === "event_end" || m.type === "event_update") upd(m.event); if (m.type === "event_deleted") drop(m.id); });
+  useMessages((m) => { if (m.type === "event_end" || m.type === "event_update") upd(m.event); if (m.type === "event_update" || m.type === "event_deleted") count(); if (m.type === "event_deleted") drop(m.id); });
 
   const groups = useMemo(() => {
     const out: [string, Ev[]][] = [];
@@ -105,24 +118,26 @@ export default function SearchPage() {
       <aside className="filters" aria-label={t("Filters")}>
         <h1>{t("Search")}</h1>
         <details className="fgroup" open={true}><summary><span>{t("What")}</span><small>{f.kinds.length ? f.kinds.map(labelName).join(", ") : t("everything")}</small></summary><div className="fbody"><div className="picks">{KINDS.map((k) => <button key={k} className="pickrow" aria-pressed={f.kinds.includes(k)} onClick={() => setF({ ...f, kinds: flip(f.kinds, k) })}><i className="dot" style={css(evColor(k))} />{labelName(k)}</button>)}</div></div></details>
-        {known && <details className="fgroup" open={known.people.length > 0 || f.who.length > 0}><summary><span>{t("Who")}</span><small>{!f.who.length ? t("everyone") : f.who[0] === "unknown" ? t("unknown people") : known.people.filter((p) => f.who.includes(String(p.id))).map((p) => p.name).join(", ")}</small></summary><div className="fbody"><div className="picks">
+        {/* Was noch niemand angesehen hat, ist die tägliche Frage der Wache. Deshalb steht der Status gleich nach "Was". */}
+        <details className="fgroup" open={true}><summary><span>{t("State")}</span><small>{[f.open && t("not acknowledged"), f.locked && t("kept")].filter(Boolean).join(", ") || t("any")}</small></summary><div className="fbody"><div className="picks"><button className="pickrow" aria-pressed={f.open} onClick={() => setF({ ...f, open: !f.open })}>{t("Not acknowledged")}</button><button className="pickrow" aria-pressed={f.locked} onClick={() => setF({ ...f, locked: !f.locked })}>{t("Kept")}</button></div></div></details>
+        {known && <details className="fgroup" open={f.who.length > 0}><summary><span>{t("Who")}</span><small>{!f.who.length ? t("everyone") : f.who[0] === "unknown" ? t("unknown people") : known.people.filter((p) => f.who.includes(String(p.id))).map((p) => p.name).join(", ")}</small></summary><div className="fbody"><div className="picks">
           {/* Der Server kennt entweder "unbekannt" oder eine Liste von Personen, deshalb schließen sich beide aus. */}
           <button className="pickrow" aria-pressed={f.who[0] === "unknown"} onClick={() => setF({ ...f, who: f.who[0] === "unknown" ? [] : ["unknown"] })}><i className="dot" style={css(evColor("person"))} />{t("Unknown people")}</button>
           {known.people.map((p) => <button key={p.id} className="pickrow" aria-pressed={f.who.includes(String(p.id))} onClick={() => setF({ ...f, who: flip(f.who.filter((x) => x !== "unknown"), String(p.id)) })}><ScanFace size={15} className="pick-icon" aria-hidden />{p.name}</button>)}
           {!known.people.length && <Link className="small pick-note" to="/admin/people">{t("Add known people")}</Link>}
         </div></div></details>}
-        <details className="fgroup" open={true}><summary><span>{t("When")}</span><small>{{ today: t("today"), yesterday: t("yesterday"), week: t("7 days"), all: t("everything"), own: t("date range") }[f.when]}</small></summary><div className="fbody"><div className="chips">{([["today", t("Today")], ["yesterday", t("Yesterday")], ["week", t("7 days")], ["all", t("All time")], ["own", t("Date range")]] as const).map(([v, l]) => <button key={v} className="chip" aria-pressed={f.when === v} onClick={() => setF({ ...f, when: v })}>{l}</button>)}</div>
+        <details className="fgroup" open={true}><summary><span>{t("When")}</span><small>{{ today: t("today"), night: t("last night"), yesterday: t("yesterday"), week: t("7 days"), all: t("everything"), own: t("date range") }[f.when]}</small></summary><div className="fbody"><div className="chips">{([["today", t("Today")], ["night", t("Last night")], ["yesterday", t("Yesterday")], ["week", t("7 days")], ["all", t("All time")], ["own", t("Date range")]] as const).map(([v, l]) => <button key={v} className="chip" aria-pressed={f.when === v} onClick={() => setF({ ...f, when: v })}>{l}</button>)}</div>
           {f.when === "own" && <><Field label={t("From")}><DateTime id="s-from" label={t("From")} clearable placeholder={t("Any time")} value={f.from} onChange={(v) => setF({ ...f, from: v })} /></Field><Field label={t("To")}><DateTime id="s-to" label={t("To")} clearable placeholder={t("Open end")} emptyTime="23:59:59" value={f.to} onChange={(v) => setF({ ...f, to: v })} /></Field></>}</div></details>
-        <details className="fgroup" open={f.cams.length > 0 || !!f.area}><summary><span>{t("Where")}</span><small>{[f.cams.length ? views.filter((c) => f.cams.includes(c.id)).map((c) => c.name).join(", ") : t("all cameras"), f.area && t("image area")].filter(Boolean).join(", ")}</small></summary><div className="fbody">{views.length > 1 && <div className="picks">{views.map((c) => <button key={c.id} className="pickrow" aria-pressed={f.cams.includes(c.id)} onClick={() => setF({ ...f, cams: flip(f.cams, c.id), area: null })}><i className="dot blank" aria-hidden />{c.name}</button>)}</div>}
+        <details className="fgroup" open={true}><summary><span>{t("Where")}</span><small>{[f.cams.length ? views.filter((c) => f.cams.includes(c.id)).map((c) => c.name).join(", ") : t("all cameras"), f.area && t("image area")].filter(Boolean).join(", ")}</small></summary><div className="fbody">{views.length > 1 && <div className="picks">{views.map((c) => <button key={c.id} className="pickrow" aria-pressed={f.cams.includes(c.id)} onClick={() => setF({ ...f, cams: flip(f.cams, c.id), area: null })}><i className="dot blank" aria-hidden />{c.name}</button>)}</div>}
 </div></details>
-        <details className="fgroup" open={f.open || f.locked}><summary><span>{t("State")}</span><small>{[f.open && t("not acknowledged"), f.locked && t("kept")].filter(Boolean).join(", ") || t("any")}</small></summary><div className="fbody"><div className="picks"><button className="pickrow" aria-pressed={f.open} onClick={() => setF({ ...f, open: !f.open })}>{t("Not acknowledged")}</button><button className="pickrow" aria-pressed={f.locked} onClick={() => setF({ ...f, locked: !f.locked })}>{t("Kept")}</button></div></div></details>
       </aside>
       <div className="results" onKeyDown={gridKeys}>
         {/* Links die Trefferzahl, rechts was die Treffer weiter eingrenzt oder bearbeitet. */}
         <div className="page-head results-head">
-          <div className="results-count"><h2 className="count">{list ? (more ? t("{n}+ results", { n: list.length }) : plural(list.length, "{n} result", "{n} results")) : ""}</h2></div>
+          <div className="results-count"><h2 className="count">{list ? (more ? t("{n}+ results", { n: list.length }) : plural(list.length, "{n} result", "{n} results")) : ""}</h2>
+            {open !== null && (open > 0 || f.open) && <button className="chip open-chip" aria-pressed={f.open} title={f.open ? t("Show all events again") : t("Show only events nobody has acknowledged")} onClick={() => setF({ ...f, open: !f.open })}>{t("{n} not acknowledged", { n: open >= 200 ? "200+" : open })}{f.open && <X size={14} aria-hidden />}</button>}</div>
           <div className="row results-tools">
-            {picked.size > 0 && <div className="row"><span>{t("{n} selected", { n: picked.size })}</span><button className="btn primary" onClick={async () => { try { const r = await api("/events/review", "POST", { ids: [...picked] }); toast(plural(r.count, "{n} event acknowledged.", "{n} events acknowledged.")); setPicked(new Set()); load(); } catch (e) { toastError(e); } }}>{t("Acknowledge")}</button></div>}
+            {picked.size > 0 && <div className="row"><span>{t("{n} selected", { n: picked.size })}</span><button className="btn primary" onClick={async () => { try { const r = await api("/events/review", "POST", { ids: [...picked] }); toast(plural(r.count, "{n} event acknowledged.", "{n} events acknowledged.")); setPicked(new Set()); load(); count(); } catch (e) { toastError(e); } }}>{t("Acknowledge")}</button></div>}
             {/* Der Bildbereich ist der stärkste Filter ("wer kam durch dieses Tor"), deshalb steht er hier und nicht versteckt in der Spalte. */}
             {f.area ? <button className="chip" aria-pressed onClick={() => setF({ ...f, area: null })}><SquareDashedMousePointer size={15} />{t("Only in image area")}<X size={14} aria-label={t("Clear area")} /></button>
             : <span className="area-pick"><button className="btn quiet" disabled={!oneCam} aria-describedby={oneCam ? undefined : "area-why"} title={oneCam ? t("Only events in part of the image") : undefined} onClick={() => setDraw(true)}><SquareDashedMousePointer size={17} />{t("Image area")}</button>{!oneCam && <small id="area-why">{t("Choose one camera under “Where”")}</small>}</span>}
@@ -134,7 +149,7 @@ export default function SearchPage() {
         {more && list && <div className="row" style={{ justifyContent: "center" }}><button className="btn" onClick={() => load(list.at(-1)!.id)}>{t("Load older")}</button></div>}
         {!canAny("review") && !!list?.length && <p className="muted small">{t("You do not have permission to acknowledge or keep events.")}</p>}
       </div>
-      {sel && <EventDialog e={sel} onClose={() => setSel(null)} onChange={upd} onDeleted={() => drop(sel.id)} />}
+      {sel && <EventDialog e={sel} onClose={() => setSel(null)} onChange={(e) => { upd(e); count(); }} onDeleted={() => { drop(sel.id); count(); }} />}
       {draw && oneCam && <AreaDialog cam={oneCam} onClose={() => setDraw(false)} onDone={(area) => { setF({ ...f, area }); setDraw(false); }} />}
     </div>
   );
@@ -199,6 +214,25 @@ function DeleteEventDialog({ e, onClose, onDeleted }: { e: Ev; onClose: () => vo
   );
 }
 
+type Action = { label: string; icon: React.ReactNode; run: () => void; danger?: boolean; disabled?: boolean };
+/** Seltenere Aktionen des Ereignisses hinter "…", damit der Dialog auf einen Bildschirm passt. Wie "Weitere Werkzeuge" im Livebild. */
+function MoreActions({ items }: { items: (Action | false)[] }) {
+  const btn = useRef<HTMLButtonElement>(null);
+  const p = usePop(btn, "start");
+  const list = items.filter(Boolean) as Action[];
+  if (!list.length) return null;
+  return (
+    <>
+      <button ref={btn} type="button" className={`btn quiet icon ${p.open ? "on" : ""}`} style={{ marginRight: "auto" }} popoverTarget={p.id} aria-label={t("More actions")} title={t("More actions")} aria-haspopup="menu" aria-expanded={p.open}><MoreHorizontal size={19} /></button>
+      {p.portal(
+        <div className="menu-list" role="menu">{list.map((i) => (
+          <button key={i.label} type="button" role="menuitem" className={i.danger ? "danger" : ""} disabled={i.disabled} onClick={() => { p.hide(); i.run(); }}>{i.icon}<span>{i.label}</span></button>
+        ))}</div>,
+      )}
+    </>
+  );
+}
+
 export function EventDialog({ e, onClose, onChange, onDeleted }: { e: Ev; onClose: () => void; onChange: (e: Ev) => void; onDeleted?: () => void }) {
   const { cams, can, me } = useApp();
   const nav = useNavigate();
@@ -215,8 +249,8 @@ export function EventDialog({ e, onClose, onChange, onDeleted }: { e: Ev; onClos
   if (del) return <DeleteEventDialog e={e} onClose={() => setDel(false)} onDeleted={() => { onDeleted?.(); onClose(); }} />;
   return (
     <Dialog wide title={`${evTitle(e)}, ${cam?.name ?? ""}`} onClose={onClose}>
-      {e.has_snapshot && <div className="still" style={css(evColor(e.label))}><Img path={apiPath`/events/${e.id}/snapshot.jpg`} alt={t("Event snapshot")} />{e.box && <div className="bbox" style={{ left: `${e.box[0] * 100}%`, top: `${e.box[1] * 100}%`, width: `${(e.box[2] - e.box[0]) * 100}%`, height: `${(e.box[3] - e.box[1]) * 100}%` }} />}</div>}
-      <dl className="kv">
+      {e.has_snapshot && <div className="still ev-still" style={css(evColor(e.label))}><Img path={apiPath`/events/${e.id}/snapshot.jpg`} alt={t("Event snapshot")} />{e.box && <div className="bbox" style={{ left: `${e.box[0] * 100}%`, top: `${e.box[1] * 100}%`, width: `${(e.box[2] - e.box[0]) * 100}%`, height: `${(e.box[3] - e.box[1]) * 100}%` }} />}</div>}
+      <dl className="kv ev-kv">
         <dt>{t("Time")}</dt><dd className="num">{fDateTime(e.start)}{e.end ? `, ${fDuration(e.end - e.start)}` : `, ${t("still in progress")}`}</dd>
         {e.person && <><dt>{t("Recognised")}</dt><dd><span className="who"><i className="dot" style={css(evColor("person"))} />{matchText(e)}</span></dd></>}
         <dt>{t("Detected by")}</dt><dd>{e.sources.map((s) => SRC[s] ?? s).join(` ${t("and")} `)}{e.score > 0 && e.sources.includes("server") && ` ${t("({p}% confidence)", { p: Math.round(e.score * 100) })}`}</dd>
@@ -226,9 +260,12 @@ export function EventDialog({ e, onClose, onChange, onDeleted }: { e: Ev; onClos
       </dl>
       {review && <Field label={t("Note")}><textarea id="ev-note" className="input" value={note} maxLength={2000} onChange={(x) => setNote(x.target.value)} onBlur={() => note !== e.note && patch({ note }, t("Note saved."))} /></Field>}
       <div className="dlg-foot">
-        {me.role === "admin" && e.end != null && !e.locked && <button className="btn quiet danger" style={{ marginRight: e.label === "person" && e.has_snapshot ? undefined : "auto" }} onClick={() => setDel(true)}><Trash2 size={17} />{t("Delete…")}</button>}
-        {me.role === "admin" && e.label === "person" && e.has_snapshot && <button className="btn" style={{ marginRight: "auto" }} onClick={() => setTeach(true)}><ScanFace size={17} />{t("Teach face…")}</button>}
-        {review && <button className="btn" disabled={busy} onClick={() => patch({ locked: !e.locked }, e.locked ? t("Event no longer kept.") : t("Event kept."))}>{e.locked ? <LockOpen size={17} /> : <Lock size={17} />}{e.locked ? t("Stop keeping") : t("Keep event")}</button>}
+        <MoreActions items={[
+          review && { label: e.locked ? t("Stop keeping") : t("Keep event"), icon: e.locked ? <LockOpen size={17} /> : <Lock size={17} />, disabled: busy, run: () => patch({ locked: !e.locked }, e.locked ? t("Event no longer kept.") : t("Event kept.")) },
+          me.role === "admin" && e.label === "person" && e.has_snapshot && { label: t("Teach face…"), icon: <ScanFace size={17} />, run: () => setTeach(true) },
+          // Aufbewahrte Ereignisse lassen sich erst löschen, wenn sie nicht mehr aufbewahrt werden. Laufende gar nicht.
+          me.role === "admin" && e.end != null && !e.locked && { label: t("Delete…"), icon: <Trash2 size={17} />, danger: true, run: () => setDel(true) },
+        ]} />
         {review && <button className="btn" disabled={busy} onClick={() => patch({ reviewed: !e.reviewed_by }, e.reviewed_by ? t("Event reopened.") : t("Event acknowledged."))}>{e.reviewed_by ? t("Reopen") : t("Acknowledge")}</button>}
         {can(e.camera_id, "export") && <button className="btn" onClick={() => setRange([e.start - 10, (e.end ?? e.start + 30) + 10])}>{t("Export")}</button>}
         <button className="btn primary" onClick={() => nav(`/live?k=${e.camera_id}&t=${Math.floor(e.start)}`)}><Play size={17} />{t("View recording")}</button>

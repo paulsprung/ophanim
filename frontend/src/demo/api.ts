@@ -65,19 +65,20 @@ const controls = (id: number) => (ctl[id] ??= [
   { key: "guard_time", section: t("Tracking"), group: "tracking", label: t("Return after"), kind: "range", value: 60, min: 10, max: 300, unit: " s", hint: "" },
   { key: "spotlight_mode", section: t("Light and alarm"), group: "light-and-alarm", label: t("Spotlight mode"), kind: "select", value: 1, hint: "", options: [{ value: 0, label: t("Off") }, { value: 1, label: t("Automatic") }, { value: 2, label: t("On at night") }] },
   { key: "spotlight_brightness", section: t("Light and alarm"), group: "light-and-alarm", label: t("Spotlight brightness"), kind: "range", value: 80, min: 1, max: 100, hint: "" },
-  { key: "ir", section: t("Light and alarm"), group: "light-and-alarm", label: t("Automatic infrared light"), kind: "switch", value: true, hint: "" },
-  { key: "audio", section: t("Light and alarm"), group: "light-and-alarm", label: t("Camera microphone"), kind: "switch", value: false, hint: t("Recording sound is usually not allowed in Germany (§ 201 StGB). Check the legal situation first.") },
+  { key: "ir", section: t("Light and alarm"), group: "light-and-alarm", label: t("Automatic infrared light"), kind: "switch", value: true, hint: "", admin: true },
+  { key: "audio", section: t("Sound"), group: "sound", label: t("Camera microphone"), kind: "switch", value: false, hint: t("Needed for sound in the live view and in recordings.") },
   { key: "orientation", section: t("Image"), group: "image", label: t("Orientation"), kind: "select", value: "normal", admin: true, hint: t("The camera turns the picture itself, for live view, recordings and detection. Draw zones again afterwards."), options: [{ value: "normal", label: t("Normal") }, { value: "rotate", label: t("Rotated 180°") }, { value: "mirror", label: t("Mirrored (left and right)") }, { value: "flip", label: t("Upside down (top and bottom)") }] },
-  { key: "day_night", section: t("Image"), group: "image", label: t("Day/night"), kind: "select", value: "Auto", hint: "", options: [{ value: "Auto", label: t("Automatic") }, { value: "Color", label: t("Color") }, { value: "Black&White", label: t("Black and white") }] },
-  { key: "brightness", section: t("Image"), group: "image", label: t("Brightness"), kind: "range", value: 128, min: 0, max: 255, hint: "" },
-  { key: "encoding", section: "Stream", label: t("Main stream codec"), kind: "select", value: "h265", hint: "", options: [{ value: "h264", label: "H.264" }, { value: "h265", label: "H.265" }] },
-  { key: "ai_sens:people", section: t("Camera AI"), group: "camera-ai", label: t("People: sensitivity"), kind: "range", value: 60, min: 0, max: 100, hint: "" },
+  { key: "day_night", section: t("Image"), group: "image", label: t("Day/night"), kind: "select", value: "Auto", hint: "", admin: true, options: [{ value: "Auto", label: t("Automatic") }, { value: "Color", label: t("Color") }, { value: "Black&White", label: t("Black and white") }] },
+  { key: "brightness", section: t("Image"), group: "image", label: t("Brightness"), kind: "range", value: 128, min: 0, max: 255, hint: "", admin: true },
+  { key: "encoding", section: "Stream", group: "stream", label: t("Main stream codec"), kind: "select", value: "h265", hint: "", admin: true, options: [{ value: "h264", label: "H.264" }, { value: "h265", label: "H.265" }] },
+  { key: "md_sensitivity", section: t("Camera AI"), group: "camera-ai", label: t("Motion sensitivity"), kind: "range", value: 20, min: 1, max: 50, hint: "", admin: true },
+  { key: "ai_sens:people", section: t("Camera AI"), group: "camera-ai", label: t("People sensitivity"), kind: "range", value: 60, min: 0, max: 100, hint: "", admin: true },
   { key: "osd_time", section: t("Overlay"), group: "overlay", label: t("Date and time"), kind: "select", value: "Upper Right", hint: "", options: OSD_POS },
   { key: "osd_name", section: t("Overlay"), group: "overlay", label: t("Camera name"), kind: "select", value: "Off", hint: "", options: OSD_POS },
   { key: "osd_24h", section: t("Overlay"), group: "overlay", label: t("24-hour clock"), kind: "switch", value: true, hint: "" },
   { key: "osd_date", section: t("Overlay"), group: "overlay", label: t("Date format"), kind: "select", value: "DD/MM/YYYY", hint: "", options: [{ value: "DD/MM/YYYY", label: "27/11/2026" }, { value: "YYYY/MM/DD", label: "2026/11/27" }, { value: "MM/DD/YYYY", label: "11/27/2026" }] },
-  { key: "privacy_mode", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Privacy mode"), kind: "switch", value: false, hint: t("The camera sends no image, so nothing is recorded.") },
-  { key: "sd_recording", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Also record to SD card"), kind: "switch", value: true, hint: "" },
+  { key: "privacy_mode", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Privacy mode"), kind: "switch", value: false, hint: t("The camera sends no image, so nothing is recorded."), admin: true },
+  { key: "sd_recording", section: t("SD card"), group: "sd-card", label: t("Also record to SD card"), kind: "switch", value: true, hint: "", admin: true },
   { key: "cloud_push", section: t("Privacy and storage"), group: "privacy-and-storage", label: t("Push via Reolink cloud"), kind: "switch", value: false, hint: t("Not needed, Ophanim sends its own notifications.") },
 ]);
 
@@ -227,6 +228,8 @@ const SITE_LOG: any[] = [["login", "", "Passkey", "admin", 5200], ["live_view", 
 // ---------------------------------------------------------------- Rechte
 
 const me = () => users.find((u) => u.username === current)!;
+/** Name aus dem Benutzerkonto, wie der Server ihn zu Exporten und Protokoll mitschickt. */
+const nameOf = (username: string) => users.find((x) => x.username === username)?.display_name ?? "";
 function access(): Record<number, { perms: Perm[]; hours: number }> {
   const u = me(), out: Record<number, { perms: Perm[]; hours: number }> = {};
   if (u.role === "admin") { SCENES.forEach((s) => full[s.id] && (out[s.id] = { perms: ALL, hours: 0 })); return out; }
@@ -386,7 +389,7 @@ export async function demoApi(path: string, method: string, body: any): Promise<
       return out;
     }
     case "exports":
-      if (method === "GET") return exportsList.filter((e) => u.role === "admin" || e.requested_by === current || access()[e.camera_id!]?.perms.includes("approve")).map((e) => ({ ...e, mine: e.requested_by === current, can_approve: e.status === "pending" && e.requested_by !== current && !!access()[e.camera_id!]?.perms.includes("approve") }));
+      if (method === "GET") return exportsList.filter((e) => u.role === "admin" || e.requested_by === current || access()[e.camera_id!]?.perms.includes("approve")).map((e) => ({ ...e, requested_by_display: nameOf(e.requested_by), approved_by_display: nameOf(e.approved_by), mine: e.requested_by === current, can_approve: e.status === "pending" && e.requested_by !== current && !!access()[e.camera_id!]?.perms.includes("approve") }));
       if (method === "DELETE") { exportsList = exportsList.filter((e) => e.id !== id); return {}; }
       if (seg[2] === "decide") { const e = exportsList.find((x) => x.id === id)!; Object.assign(e, { status: body.approve ? "running" : "rejected", approved_by: current }); log(body.approve ? "export_approved" : "export_rejected", e.camera_name, `Export ${id}`); if (body.approve) finish(e); return {}; }
       need(body.camera_id, "export");
@@ -495,7 +498,7 @@ export async function demoApi(path: string, method: string, body: any): Promise<
     case "audit": {
       if (!["admin", "auditor"].includes(u.role)) deny();
       if (seg[1] === "verify") return { ok: true, count: auditLog.length, broken_at: null };
-      return auditLog.filter((e) => (!q.get("user") || e.user === q.get("user")) && (!q.get("action") || e.action === q.get("action")) && e.ts >= +(q.get("start") || 0) && e.ts <= +(q.get("end") || 9e12) && (!q.get("before") || e.id < +q.get("before")!));
+      return auditLog.filter((e) => (!q.get("user") || e.user === q.get("user")) && (!q.get("action") || e.action === q.get("action")) && e.ts >= +(q.get("start") || 0) && e.ts <= +(q.get("end") || 9e12) && (!q.get("before") || e.id < +q.get("before")!)).map((e) => ({ ...e, user_name: nameOf(e.user) }));
     }
     case "system": adminOnly();
       if (seg[1] === "update") {
@@ -545,7 +548,7 @@ function findings() {
   add("medium", t("Version {version} is available.", { version: "1.1.0" }), "update");
   if (!conf.key_saved) add("medium", t("secret.key has not been backed up separately yet. Without this file every backup is useless."), "system");
   if (conf.require_2fa !== "all") add("low", t("A second factor is only required for administrators."), "system");
-  const no = users.filter((x) => x.enabled && !x.totp && !x.passkeys).map((x) => x.username);
+  const no = users.filter((x) => x.enabled && !x.totp && !x.passkeys).map((x) => x.display_name || x.username);
   if (no.length) add("medium", plural(no.length, "{names} has no second factor.", "{names} have no second factor.", { names: no.join(", ") }), "users");
   if (users.filter((x) => x.role === "admin").length === 1) add("medium", t("There is only one administrator."), "users");
   for (const c of Object.values(full)) { if (c.record_audio) add("high", t("Sound is being recorded (in Germany, check § 201 StGB)."), c.name); if (Math.max(c.retention_hours, c.event_retention_hours) > 72) add("medium", t("Recordings are kept for more than 72 hours."), c.name); }

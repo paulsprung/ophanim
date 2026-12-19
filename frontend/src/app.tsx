@@ -101,7 +101,7 @@ function PhoneNote() {
       <h1>{t("Ophanim is made for computers")}</h1>
       <p>{pre}<b>{location.host}</b>{post}</p>
       <p className="muted small">{t("This phone can still receive alarms.")}</p>
-      <Link className="btn" to="/account">{t("Set up alarms on this phone")}</Link>
+      <Link className="btn" to="/account?push">{t("Set up alarms on this phone")}</Link>
     </main>
   );
 }

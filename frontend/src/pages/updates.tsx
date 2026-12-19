@@ -54,6 +54,7 @@ export default function UpdatesSection() {
   const { data: u, error, reload } = useLoad<UpdateStatus>("/system/update", fast ? 2000 : 15000);
   const [busy, run] = useBusy();
   const [logOpen, setLogOpen] = useState<boolean | null>(null);
+  const [commitsOpen, setCommitsOpen] = useState(false);
   const loaded = useRef<string | null>(null);
   const active = !!u && (u.running || u.pending);
   // Während eines Updates öfter fragen. Ist die App gerade weg (Neustart), ebenfalls.
@@ -121,14 +122,30 @@ export default function UpdatesSection() {
           {u.agent_installed && a.error === "not_connected" && <small>{t("Run this once on the server to connect it to its repository:")}<code className="cmd">{CONNECT}</code></small>}
         </div>
 
-        {a.behind > 0 && !active && a.commits.length > 0 && (
+        {/* Commit-Betreffs sind für Entwickler geschrieben, oft auf Englisch. Vorn stehen nur Anzahl und Versionen, die Liste auf Wunsch. */}
+        {a.behind > 0 && !active && (
           <div className="setting wide">
-            <div><span className="changes-label">{t("What changes")}</span>
-              <ul className="changes">
-                {a.commits.slice(0, 6).map((c) => <li key={c.commit}><span>{c.subject}</span><small>{fDay(c.committed_at)}</small></li>)}
-              </ul>
-              {a.commits.length > 6 && <small>{plural(a.commits.length - 6, "and {n} more change", "and {n} more changes")}</small>}
+            <div className="upchanges">
+              <div className="upchanges-text">
+                <span className="changes-label">{t("What changes")}</span>
+                <span>{a.latest && a.latest !== u.version
+                  ? plural(a.behind, "{n} change, from version {from} to {to}.", "{n} changes, from version {from} to {to}.", { from: u.version, to: a.latest })
+                  : plural(a.behind, "{n} change since this build.", "{n} changes since this build.")}</span>
+              </div>
+              {a.commits.length > 0 && (
+                <button type="button" className="btn quiet uplog-toggle" aria-expanded={commitsOpen} aria-controls="upcommits" onClick={() => setCommitsOpen(!commitsOpen)}>
+                  {commitsOpen ? t("Hide commits") : t("Show commits")}<ChevronDown size={16} />
+                </button>
+              )}
             </div>
+            {commitsOpen && (
+              <div id="upcommits">
+                <ul className="changes">
+                  {a.commits.slice(0, 20).map((c) => <li key={c.commit}><span><code className="upcommit">{c.commit.slice(0, 7)}</code> {c.subject}</span><small>{fDay(c.committed_at)}</small></li>)}
+                </ul>
+                {a.commits.length > 20 && <small>{plural(a.commits.length - 20, "and {n} more change", "and {n} more changes")}</small>}
+              </div>
+            )}
           </div>
         )}
 

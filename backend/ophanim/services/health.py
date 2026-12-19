@@ -103,13 +103,15 @@ def security_findings(db: Session, names: bool = True) -> list[dict]:
     if not conf.get("key_saved"):
         add("medium", _("secret.key has not been backed up separately."), "system")
     users = list(db.scalars(select(User)))
-    missing = [u.username for u in users if user_active(u) and u.password_hash and not u.has_2fa]
+    # Im Text steht der Name, unter dem man die Person kennt. Der Benutzername ist nur der Schlüssel fürs Anmelden.
+    shown = lambda u: (u.display_name or "").strip() or u.username  # noqa: E731
+    missing = [shown(u) for u in users if user_active(u) and u.password_hash and not u.has_2fa]
     if missing and not names:
         add("medium", _("1 user has no second factor.") if len(missing) == 1 else _("{n} users have no second factor.", n=len(missing)), "users")
     elif missing:
         who = ", ".join(missing)
         add("medium", _("{names} has no second factor.", names=who) if len(missing) == 1 else _("{names} have no second factor.", names=who), "users")
-    stale = [u.username for u in users if user_active(u) and u.last_login and now() - u.last_login > 90 * 86400]
+    stale = [shown(u) for u in users if user_active(u) and u.last_login and now() - u.last_login > 90 * 86400]
     if stale:
         add("medium", _("Not signed in for 90 days: {names}.", names=", ".join(stale)) if names
             else _("Not signed in for 90 days: {n} users.", n=len(stale)), "users")
@@ -124,6 +126,12 @@ def security_findings(db: Session, names: bool = True) -> list[dict]:
             add("medium", _("Recordings are kept for {hours} hours. The usual maximum is 72.", hours=hours), cam.name)
         if not cam.groups:
             add("low", _("The camera is not in any group."), cam.name)
+        # Im Ereignismodus wird nur aufgenommen, was ein Ereignis auslöst. Ohne KI oder ohne Auslöser also nichts.
+        if cam.enabled and cam.record_mode == "events":
+            ai = (cam.kind == "reolink" and cam.detect_camera) or cam.detect_server
+            if not ai or (not cam.detect_labels and not cam.detect_motion_events):
+                add("medium", _("{name}: event recording is on, but nothing triggers an event.", name=cam.name), cam.name)
+                out[-1]["link"] = f"/admin/cameras/{cam.id}/detection"
         link = manager.links.get(cam.id)
         if link and link.host:
             try:

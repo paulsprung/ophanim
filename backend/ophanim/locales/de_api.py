@@ -218,4 +218,5 @@ DE: dict[str, str] = {
     "This event is kept. Choose Stop keeping first.": "Dieses Ereignis wird aufbewahrt. Wähle zuerst „Nicht mehr aufbewahren“.",
     "This event is still in progress. Delete it once it has ended.": "Dieses Ereignis läuft noch. Lösche es, wenn es vorbei ist.",
     "Event {id}, {n} recording pieces ({mb} MB). Reason: {reason}": "Ereignis {id}, {n} Aufnahmestücke ({mb} MB). Grund: {reason}",
+    "until {time}": "bis {time}",
 }

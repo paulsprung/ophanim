@@ -20,12 +20,13 @@ const PRESETS: [string, string, Perm[]][] = [
 const blank: Omit<UserRow, "id"> = { username: "", display_name: "", email: "", role: "user", enabled: true, expires_at: null, last_login: null, totp: false, passkeys: 0, pending: true, locked: false, grants: [] };
 
 export default function UsersPage() {
+  const { cams } = useApp();
   const { data, reload } = useLoad<UserRow[]>("/users");
   const { data: groups } = useLoad<Group[]>("/groups");
   const [edit, setEdit] = useState<UserRow | null>(null);
   const [link, setLink] = useState("");
   return (
-    <div className="page-in">
+    <div className="page-in narrow">
       <div className="page-head"><h1>{t("Users")}</h1><button className="btn primary" onClick={() => setEdit({ id: 0, ...blank })}><Plus size={18} />{t("Add user")}</button></div>
       <Section flush><div className="scroll-x"><table className="list">
         <thead><tr><th>{t("Name")}</th><th>{t("Role")}</th><th className="opt">{t("Camera access")}</th><th className="opt">{t("Second factor")}</th><th className="opt">{t("Last sign-in")}</th></tr></thead>
@@ -38,6 +39,17 @@ export default function UsersPage() {
             <td className="opt num nowrap">{u.last_login ? fDateTime(u.last_login, { seconds: false }) : t("Never")}</td>
           </tr>))}</tbody>
       </table></div></Section>
+      {/* Die Gegenrichtung zur Spalte „Kamerazugriff“: wer welche Gruppe sieht. Angelegt werden Gruppen unter Kameras. */}
+      {!!groups?.length && data && <Section flush title={t("Camera groups")} about={<>{t("Cameras and groups are set up under Cameras.")} <Link to="/admin/cameras">{t("Go to cameras")}</Link></>}>
+        <div className="scroll-x"><table className="list">
+          <thead><tr><th>{t("Group")}</th><th className="opt">{t("Cameras")}</th><th>{t("Who has access")}</th></tr></thead>
+          <tbody>{groups.map((g) => {
+            const who = data.filter((u) => u.role !== "admin" && u.grants.some((x) => x.group_id === g.id));
+            return <tr key={g.id}><td><b>{g.name}</b></td><td className="opt">{g.camera_ids.map((i) => cams.find((c) => c.id === i)?.name).filter(Boolean).join(", ") || t("None")}</td>
+              <td>{who.length ? who.map((u, i) => <span key={u.id}>{i > 0 && ", "}<button type="button" className="link" onClick={() => setEdit(u)}>{u.display_name || u.username}</button></span>) : <span className="muted">{t("Administrators only")}</span>}</td></tr>;
+          })}</tbody>
+        </table></div>
+      </Section>}
       {edit && <UserDialog u={edit} groups={groups ?? []} onClose={() => setEdit(null)} onSaved={(l) => { setEdit(null); reload(); if (l) setLink(l); }} />}
       {link && <Dialog title={t("One-time link")} onClose={() => setLink("")}>
         <p>{t("Hand it over in person. It works once and expires after 72 hours.")}</p>
@@ -49,7 +61,7 @@ export default function UsersPage() {
 }
 
 function UserDialog({ u, groups, onClose, onSaved }: { u: UserRow; groups: Group[]; onClose: () => void; onSaved: (link?: string) => void }) {
-  const { me, reloadMe } = useApp();
+  const { me, reloadMe, cams } = useApp();
   const [f, set] = useState(u);
   const [open, setOpen] = useState<Set<number>>(new Set());
   const flipOpen = (id: number) => setOpen((s) => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -86,7 +98,7 @@ function UserDialog({ u, groups, onClose, onSaved }: { u: UserRow; groups: Group
             return (
               <div className="grant" key={g.group_id}>
                 <div className="grant-head">
-                  <b>{groups.find((x) => x.id === g.group_id)?.name}</b>
+                  <span className="grant-name"><b>{groups.find((x) => x.id === g.group_id)?.name}</b><span className="muted small">{groups.find((x) => x.id === g.group_id)?.camera_ids.map((id) => cams.find((c) => c.id === id)?.name).filter(Boolean).join(", ")}</span></span>
                   <Select label={t("Preset")} value={name} onChange={(v) => v ? patch(i, { permissions: PRESETS.find(([k]) => k === v)![2] }) : setOpen((s) => new Set(s).add(g.group_id))}
                     options={[...PRESETS.map(([k, l]) => ({ value: k, label: l })), { value: "", label: name ? t("Custom") : plural(g.permissions.length, "Custom ({n} permission)", "Custom ({n} permissions)") }]} />
                   <button type="button" className={`btn more ${shown ? "open" : ""}`} aria-expanded={shown} onClick={() => flipOpen(g.group_id)}>{t("Permissions")}<ChevronDown size={16} /></button>
@@ -99,7 +111,10 @@ function UserDialog({ u, groups, onClose, onSaved }: { u: UserRow; groups: Group
               </div>
             );
           })}</div>}
-          {!!free.length && <div><Select label={t("Grant access to a group")} style={{ width: 260 }} value={null} placeholder={t("Grant access to a group")} onChange={(v) => set({ ...f, grants: [...f.grants, { group_id: v, permissions: ["live"], history_hours: 0 }] })} options={free.map((g) => ({ value: g.id, label: g.name }))} /></div>}
+          {!!groups.length && <div className="row">
+            {!!free.length && <Select label={t("Grant access to a group")} style={{ width: 260 }} value={null} placeholder={t("Grant access to a group")} onChange={(v) => set({ ...f, grants: [...f.grants, { group_id: v, permissions: ["live"], history_hours: 0 }] })} options={free.map((g) => ({ value: g.id, label: g.name }))} />}
+            <span className="muted small">{t("Cameras and groups are set up under Cameras.")} <Link to="/admin/cameras">{t("Go to cameras")}</Link></span>
+          </div>}
         </>}
         {!!u.id && !self && <>
           <h3 className="dlg-group">{t("Reset sign-in")}</h3>

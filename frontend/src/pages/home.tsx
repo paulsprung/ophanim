@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { api, apiPath, fDate, fTime, type TimelineData } from "../api";
 import { useApp, useMessages } from "../app";
+import { useArming } from "../arm";
 import { t, plural } from "../i18n";
 import { Img } from "../media";
 import { Empty, Seg, useLoad } from "../ui";
@@ -17,7 +18,7 @@ interface Overview {
 }
 
 export function HomePage() {
-  const { me, cams, active } = useApp();
+  const { me, cams, active, canAny } = useApp();
   const nav = useNavigate();
   const { data: ov, reload } = useLoad<Overview>("/overview", 15000);
   const { data: plans } = useLoad<Plan[]>("/plans");
@@ -32,7 +33,12 @@ export function HomePage() {
   const key = rows.map((c) => c.id).join(",");
   const load = () => key && api<TimelineData>(apiPath`/timeline?start=${start}&end=${start + 86400}&cameras=${key}`).then(setTl).catch(() => {});
   useEffect(() => { load(); const t = setInterval(load, 30000); return () => clearInterval(t); }, [key, start]);
-  useMessages((m) => { if (m.type === "event_start" || m.type === "event_end") setTimeout(load, 400); if (m.type === "camera") reload(); });
+  useMessages((m) => { if (m.type === "event_start" || m.type === "event_end") setTimeout(load, 400); if (m.type === "camera" || m.type === "armed") reload(); });
+  const arming = useArming(ov?.armed, reload);
+  // Wer schalten darf, schaltet hier mit einem Klick. Alle anderen sehen nur den Zustand.
+  const armState = ov && (arming.can
+    ? <button type="button" className="armed" aria-pressed={arming.armed} title={arming.bySchedule ? undefined : arming.armed ? t("Disarm the system") : t("Arm the system")} onClick={arming.toggle}><i className={`lamp ${arming.armed ? "ok" : ""}`} />{arming.label}</button>
+    : <span className="armed"><i className={`lamp ${arming.armed ? "ok" : ""}`} />{arming.label}</span>);
 
   const count = (l: string) => Object.values(tl).reduce((n, d) => n + d.events.filter((e) => e.label === l && e.start >= start && e.start < start + 86400).length, 0);
   const open = (k: number, t?: number) => nav(`/live?k=${k}${t ? `&t=${Math.floor(t)}` : ""}`);
@@ -57,7 +63,7 @@ export function HomePage() {
               <span><i className="dot" style={{ "--c": PLAN_COLORS.ok } as React.CSSProperties} />{t("running")}</span>
               <span><i className="dot" style={{ "--c": PLAN_COLORS.event } as React.CSSProperties} />{t("event in progress")}</span>
               <span><i className="dot" style={{ "--c": PLAN_COLORS.offline } as React.CSSProperties} />{t("offline")}</span>
-              {ov && <span><i className={`lamp ${ov.armed ? "ok" : ""}`} />{ov.armed ? t("System armed") : t("System disarmed")}</span>}
+              {armState}
             </div>
           </div></div>
         </div> :         <div className="home-ring">
@@ -70,13 +76,14 @@ export function HomePage() {
             <DayWheel cams={rows} data={tl} dayStart={start} now={now} onPick={(k, t) => open(k, t)}>
               <b className="num">{day === 0 ? fTime(now, false) : Object.values(tl).reduce((n, d) => n + d.events.length, 0)}</b>
               <span className="muted">{day === 0 ? (active.length ? plural(active.length, "{n} event in progress", "{n} events in progress") : t("All quiet")) : t("Events")}</span>
-              {ov && day === 0 && <span className="armed"><i className={`lamp ${ov.armed ? "ok" : ""}`} />{ov.armed ? t("System armed") : t("System disarmed")}</span>}
+              {day === 0 && armState}
             </DayWheel>
           </div>
           <div className="legend-row">
             <span><i className="bar" />{t("recorded")}</span>
             {([["person", t("People")], ["vehicle", t("Vehicles")], ["animal", t("Animals")]] as const).filter(([l]) => l === "person" || count(l) > 0).map(([l, n]) => <span key={l}><i className="dot" style={{ "--c": `var(--ev-${l})` } as React.CSSProperties} />{n} <b className="num" style={{ color: "var(--ink)", fontWeight: 600 }}>{count(l)}</b></span>)}
           </div>
+          {canAny("review") && <p className="small" style={{ textAlign: "center" }}><Link to="/search?open=1&when=week">{t("Events not yet acknowledged")}</Link></p>}
           {rows.length > 1 && <p className="muted small" style={{ textAlign: "center" }}>{t("From the outer ring inward: {names}.", { names: rows.slice(0, 8).map((c) => c.name).join(", ") })}{rows.length > 8 && ` ${t("You can find {n} more in Search.", { n: rows.length - 8 })}`}</p>}
         </div>}
       </div>}

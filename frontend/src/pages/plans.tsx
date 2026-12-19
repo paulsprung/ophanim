@@ -80,10 +80,10 @@ export default function PlansPage() {
   const free = cams.filter((c) => !p?.markers.some((x) => x.camera_id === c.id));
   const create = (f: File) => run(async () => { await upload(apiPath`/plans?name=${name || f.name.replace(/\.\w+$/, "")}`, f); await reload(); setAdd(false); setName(""); setCur(data?.length ?? 0); toast(t("Plan added. Now place the cameras.")); });
   return (
-    <div className="page-in">
+    <div className="page-in narrow">
       <div className="page-head"><h1>{t("Site plans")}</h1><button className="btn primary" onClick={() => setAdd(true)}><ImagePlus size={18} />{t("Add plan")}</button></div>
       {data && !data.length && <Empty title={t("No site plans yet")}><p>{t("Upload a floor plan and place cameras on it.")}</p><button className="btn primary" onClick={() => setAdd(true)}><ImagePlus size={18} />{t("Add first plan")}</button></Empty>}
-      {p && <form style={{ display: "contents" }} onSubmit={save}>
+      {p && <form className="stack" style={{ gap: 14 }} onSubmit={save}>
         {data!.length > 1 && <div className="seg" role="group" aria-label={t("Site plans")} style={{ justifySelf: "start" }}>{data!.map((x, i) => <button type="button" key={x.id} aria-pressed={x.id === p.id} onClick={() => choose(i)}>{x.name}</button>)}</div>}
         <div className="stack tight">
           <PlanView plan={p} cams={cams} selected={sel} onPick={setSel} onMove={(c, x, y) => patch(c, { x, y })} />

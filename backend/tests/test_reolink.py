@@ -149,10 +149,13 @@ def test_controls_speak_the_language_of_the_request(link):
         finally:
             i18n.reset(token)
         assert items["auto_track"]["section"] == "Verfolgung" and items["auto_track"]["label"] == "Auto-Tracking"
-        assert items["ai_sens:people"]["label"] == "Personen: Empfindlichkeit"
+        assert items["ai_sens:people"]["label"] == "Empfindlichkeit für Personen"
         assert {"value": "Upper Left", "label": "Oben links"} in items["osd_time"]["options"]
         assert items["backlight"]["options"][1]["label"] == "Gegenlichtausgleich"
         en = {it["key"]: it for it in ln.controls()}
-        assert en["auto_track"]["section"] == "Tracking" and en["ai_sens:people"]["label"] == "People: sensitivity"
+        assert en["auto_track"]["section"] == "Tracking" and en["ai_sens:people"]["label"] == "People sensitivity"
+        # Die Oberfläche stellt diese Gruppen neben ihre Partner (Erkennung, SD-Karte, Aufnahme): Sprungmarken bleiben fest.
+        assert en["ai_sens:people"]["group"] == "camera-ai" and items["ai_sens:people"]["group"] == "camera-ai"
+        assert en["sd_recording"]["group"] == "sd-card" and en["audio"]["group"] == "sound"
 
     asyncio.run(run())
