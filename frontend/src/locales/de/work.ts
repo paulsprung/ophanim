@@ -61,6 +61,8 @@ const de: Record<string, string> = {
   "No exports yet": "Noch keine Exporte",
   "In the live view, choose Export clip at the bottom.": "Wähle im Livebild unten „Ausschnitt exportieren“.",
   "Go to live view": "Zum Livebild",
+  "No exports for you": "Keine Exporte für dich",
+  "You may not export clips from any camera. An administrator can give you that right.": "Du darfst bei keiner Kamera Ausschnitte exportieren. Ein Administrator kann dir das Recht geben.",
   "Recording": "Aufnahme",
   "Requested": "Angefordert",
   "Status": "Status",

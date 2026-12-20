@@ -239,3 +239,10 @@ def test_overview(boss):  # noqa: F811
 
 
 _ = (Camera, enable_totp, client, clean)
+
+
+def test_token_list_shows_owner_display_name(mcp, boss):  # noqa: F811
+    key(boss, ["read"])
+    assert boss.get("/api/mcp/tokens").json()["tokens"][0]["owner"] == "chef"
+    boss.put("/api/auth/profile", json={"display_name": "Paula Chef", "email": ""})
+    assert boss.get("/api/mcp/tokens").json()["tokens"][0]["owner"] == "Paula Chef"

@@ -15,13 +15,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from .. import appsettings, audit
 from ..config import settings
 from ..db import get_db, now
 from ..i18n import _
-from ..models import Camera, Event, FaceSample, Person
+from ..models import Camera, Event, FaceSample, Person, User
 from ..security import Ctx, RateLimiter, admin, client_ip, fresh_admin, net_key, new_token, sha256
 from ..services.faces import MATCH, POSES, FaceError, pose
 from ..services.faces import engine as faces
@@ -65,9 +65,18 @@ def _approved(p: Person) -> list[np.ndarray]:
     return [np.frombuffer(s.embedding, np.float32) for s in p.samples if s.approved]
 
 
-def _dict(p: Person) -> dict:
+def _names(db: Session) -> dict[str, str]:
+    """Anzeigenamen je Benutzername, damit die Oberfläche „von Paul Sprung“ statt „von admin“ schreibt."""
+    return {u: d for u, d in db.execute(select(User.username, User.display_name)).all() if d}
+
+
+def _dict(p: Person, names: dict[str, str] | None = None) -> dict:
+    if names is None:
+        db = object_session(p)
+        names = _names(db) if db is not None and p.consent_by else {}
     return {
-        "id": p.id, "name": p.name, "consent_at": p.consent_at, "consent_by": p.consent_by, "consent_note": p.consent_note,
+        "id": p.id, "name": p.name, "consent_at": p.consent_at, "consent_by": p.consent_by,
+        "consent_by_display": names.get(p.consent_by, p.consent_by), "consent_note": p.consent_note,
         "created_at": p.created_at, "last_seen": p.last_seen, "last_camera": p.last_camera, "self_consent_at": p.self_consent_at,
         "consent_pending": p.consent_pending, "signed": p.signature is not None,
         "samples": [{"id": s.id, "source": s.source, "created_at": s.created_at, "approved": s.approved} for s in p.samples],
@@ -85,11 +94,12 @@ def _name(name: str) -> str:
 @router.get("")
 def people(c: Ctx = Depends(admin)):
     cams = c.db.scalars(select(Camera).where(Camera.face_recognition.is_(True)).order_by(Camera.position, Camera.name))
+    names = _names(c.db)
     return {
         "enabled": bool(appsettings.get("faces_enabled")),
         "engine": faces.status(),
         "cameras": [{"id": cam.id, "name": cam.name} for cam in cams],
-        "people": [_dict(p) for p in c.db.scalars(select(Person).order_by(Person.name))],
+        "people": [_dict(p, names) for p in c.db.scalars(select(Person).order_by(Person.name))],
     }
 
 

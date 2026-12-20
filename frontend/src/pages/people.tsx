@@ -13,7 +13,7 @@ const MAX_BYTES = 12 * 1024 * 1024;
 const LINK_SECONDS = 15 * 60;
 // Wer selbst am Handy unterschrieben hat, ohne dass ein Administrator die Einwilligung erfasst hat, hat kein consent_by.
 const consentLine = (p: Person) => !p.consent_by ? t("Signed on the phone {date}", { date: fDay(p.consent_at) })
-  : t(p.signed ? "Consent {date} by {user}, signed by the person" : p.self_consent_at ? "Consent {date} by {user}, confirmed by the person" : "Consent {date} by {user}", { date: fDay(p.consent_at), user: p.consent_by });
+  : t(p.signed ? "Consent {date} by {user}, signed by the person" : p.self_consent_at ? "Consent {date} by {user}, confirmed by the person" : "Consent {date} by {user}", { date: fDay(p.consent_at), user: p.consent_by_display || p.consent_by });
 const facePath = (p: Person, sid: number) => apiPath`/people/${p.id}/samples/${sid}.jpg`;
 // Der Zeitpunkt im Pfad lädt das Bild neu, wenn die Person erneut unterschreibt. Der Server beachtet ihn nicht.
 const sigPath = (p: Person) => apiPath`/people/${p.id}/signature.png?v=${Math.round(p.self_consent_at ?? 0)}`;

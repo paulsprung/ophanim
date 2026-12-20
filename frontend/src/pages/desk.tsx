@@ -254,7 +254,7 @@ function Clock({ time, onSeek }: { time: () => number; tick: number; onSeek?: (t
       {p.portal(
         <div className="jump-pop">
           <span className="menu-head">{t("Jump to time")}</span>
-          <DateTime id="jump" label={t("Jump to time")} seconds value={v} max={toLocalInput(nowS())} onChange={(x) => { if (!x) return; setV(x); onSeek(fromLocalInput(x)); }} />
+          <DateTime id="jump" label={t("Jump to time")} seconds value={v} max={toLocalInput(nowS())} onChange={(x) => { if (!x) return; setV(x); onSeek(fromLocalInput(x)); p.hide(); }} />
         </div>,
       )}
     </>

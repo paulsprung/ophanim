@@ -452,7 +452,7 @@ class TokenIn(BaseModel):
 def mcp_tokens(c: Ctx = Depends(admin)):
     from ..mcp_server import SCOPES, valid_scopes
 
-    owners = dict(c.db.execute(select(User.id, User.username)).all())
+    owners = {i: d or u for i, u, d in c.db.execute(select(User.id, User.username, User.display_name)).all()}
     return {
         "enabled": appsettings.get("mcp_enabled"), "url": f"{settings.public_url}/mcp", "scopes": {k: _(v) for k, v in SCOPES.items()},
         "tokens": [{

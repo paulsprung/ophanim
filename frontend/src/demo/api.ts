@@ -165,7 +165,7 @@ function personView(p: Person): Person {
     const e = toEvent(a);
     if (e.person?.id === p.id) best = e;
   }
-  return structuredClone({ ...p, last_seen: best ? best.start + 3 : p.last_seen, last_camera: best ? full[best.camera_id].name : p.last_camera, enroll: p.enroll && p.enroll.expires_at > now() ? p.enroll : null });
+  return structuredClone({ ...p, consent_by_display: nameOf(p.consent_by) || p.consent_by, last_seen: best ? best.start + 3 : p.last_seen, last_camera: best ? full[best.camera_id].name : p.last_camera, enroll: p.enroll && p.enroll.expires_at > now() ? p.enroll : null });
 }
 
 // ---------------------------------------------------------------- Einlernen mit dem Handy

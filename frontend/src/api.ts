@@ -42,7 +42,7 @@ export interface Ev {
 }
 /** Bekannte Person für die Gesichtserkennung. Nur Administratoren sehen sie. */
 export interface Person {
-  id: number; name: string; consent_at: number; consent_by: string; consent_note: string; created_at: number;
+  id: number; name: string; consent_at: number; consent_by: string; consent_by_display?: string; consent_note: string; created_at: number;
   last_seen: number | null; last_camera: string; samples: { id: number; source: "upload" | "event" | "phone"; created_at: number; approved?: boolean }[];
   /** Die Person hat auf ihrem eigenen Handy selbst eingewilligt. */
   self_consent_at: number | null;

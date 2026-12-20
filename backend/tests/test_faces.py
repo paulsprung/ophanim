@@ -91,6 +91,9 @@ def test_consent_is_recorded_with_who_and_how(boss):  # noqa: F811
     p = next(x for x in data["people"] if x["id"] == pid)
     assert p["consent_by"] == "chef" and p["consent_note"].startswith("schriftlich") and len(p["samples"]) == 1
     assert actions("person_created") and actions("face_added")
+    boss.put("/api/auth/profile", json={"display_name": "Paula Chef", "email": ""})
+    p = next(x for x in boss.get("/api/people").json()["people"] if x["id"] == pid)
+    assert p["consent_by"] == "chef" and p["consent_by_display"] == "Paula Chef"
 
 
 def test_photo_without_face_or_too_small_is_rejected(boss):  # noqa: F811

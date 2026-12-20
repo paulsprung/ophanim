@@ -41,7 +41,9 @@ const STATUS: Record<string, [string, string]> = {
 const copySum = (sum: string) => navigator.clipboard.writeText(sum).then(() => toast(t("Checksum copied."))).catch(() => toast(t("Copying is not allowed here. Select the text by hand.")));
 
 export default function ExportsPage() {
-  const { me } = useApp();
+  const { me, canAny } = useApp();
+  // Wer nichts exportieren darf, kommt nur über eine Benachrichtigung zu eigenen, älteren Exporten hierher.
+  const mayExport = canAny("export");
   const { data, reload } = useLoad<ExportRow[]>("/exports", 5000);
   const [busy, run] = useBusy();
   useMessages((m) => { if (m.type === "export") reload(); });
@@ -49,9 +51,11 @@ export default function ExportsPage() {
   return (
     <div className="page-in">
       <div className="page-head"><h1>{t("Exports")}</h1></div>
-      {me.four_eyes_export && <div className="note">{t("Exports need approval from a second person.")}</div>}
+      {me.four_eyes_export && (mayExport || canAny("approve")) && <div className="note">{t("Exports need approval from a second person.")}</div>}
       <Section flush>
-      {data && !data.length && <Empty title={t("No exports yet")}><p>{t("In the live view, choose Export clip at the bottom.")}</p><Link className="btn" to="/live">{t("Go to live view")}</Link></Empty>}
+      {data && !data.length && (mayExport
+        ? <Empty title={t("No exports yet")}><p>{t("In the live view, choose Export clip at the bottom.")}</p><Link className="btn" to="/live">{t("Go to live view")}</Link></Empty>
+        : <Empty title={t("No exports for you")}><p>{t("You may not export clips from any camera. An administrator can give you that right.")}</p></Empty>)}
       {!!data?.length && (
         <div className="scroll-x"><table className="list exports">
           <thead><tr><th>{t("Recording")}</th><th className="opt">{t("Requested")}</th><th>{t("Status")}</th><th /></tr></thead>

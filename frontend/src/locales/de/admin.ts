@@ -94,6 +94,7 @@ const de: Record<string, string> = {
   "Webhook": "Webhook",
   "Ophanim sends JSON to this address on every alarm, for example for Teams or Home Assistant.": "Ophanim schickt bei jedem Alarm JSON an diese Adresse, etwa für Teams oder Home Assistant.",
   "Backup": "Sicherung",
+  "Database backup": "Datenbanksicherung",
   "Last backup {date} at {time} ({size}).": "Letzte Sicherung am {date} um {time} ({size}).",
   "None yet.": "Noch keine.",
   "Runs nightly at {hour}:00, keeps {keep}.": "Läuft jede Nacht um {hour} Uhr, {keep} werden aufbewahrt.",

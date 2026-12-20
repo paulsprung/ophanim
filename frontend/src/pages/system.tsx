@@ -246,7 +246,7 @@ export default function SystemPage() {
         <UpdatesSection />
         <Section title={t("Backup")}>
           <div className="settings">
-            <Row as="div" label={t("Backup")} hint={<>
+            <Row as="div" label={t("Database backup")} hint={<>
               <span className="line">{s.backup.ts ? t("Last backup {date} at {time} ({size}).", { date: fDay(s.backup.ts), time: fTime(s.backup.ts, false), size: fBytes(s.backup.size ?? 0) }) : t("None yet.")} {t("Runs nightly at {hour}:00, keeps {keep}.", { hour: s.backup.hour, keep: s.backup.keep })}</span>
               {s.backup.ok === false && <span className="line bad">{s.backup.failed_at ? t("Last attempt on {date} failed.", { date: fDateTime(s.backup.failed_at, { seconds: false }) }) : t("Last attempt failed.")} {s.backup.error}</span>}
               <span className="line">{t("The database download does not include recordings.")}</span>
