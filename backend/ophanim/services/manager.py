@@ -38,6 +38,7 @@ class Manager:
         self.links: dict[int, ReolinkLink] = {}
         self.recorders: dict[int, list[Recorder]] = {}
         self.relays: dict[int, list[privacy.Relay]] = {}
+        self._fps_lowered: set[int] = set()
         self._detect_jobs: dict[int, asyncio.Task] = {}
         self._down_since: dict[int, float] = {}
         self._reported: set[int] = set()
@@ -123,6 +124,7 @@ class Manager:
                 self.relays[cam_id] = [privacy.Relay(cam_id, q, self.go2rtc.raw_url(cam_id, q), self.go2rtc.publish_url(cam_id, q), q == "main")
                                        for q in ("main", "sub")]
                 for r in self.relays[cam_id]:
+                    r.on_slow = self._privacy_slow
                     r.start()
             if cam.record_mode != "off":
                 recs = [Recorder(cam, "main", self.go2rtc.rtsp_url(cam_id, "main", cam.record_audio))]
@@ -134,10 +136,44 @@ class Manager:
             if cam.detect_server or shielded:
                 self._detect_jobs[cam_id] = i18n.detached(self._start_detector(cam))
 
+    def _privacy_slow(self, cam_id: int) -> None:
+        """Aus dem Relay-Thread: Der Server dekodiert den Hauptstream nicht schnell genug."""
+        self._loop.call_soon_threadsafe(lambda: i18n.detached(self._lower_camera_fps(cam_id)))
+
+    async def _lower_camera_fps(self, cam_id: int) -> None:
+        """Bildrate des Hauptstreams auf höchstens privacy.MAX_FPS senken. Mehr Bilder verwendet das Weichzeichnen ohnehin
+        nicht, sie kosten nur Rechenzeit beim Dekodieren. Einmal je Kamera und Programmstart, und es steht im Protokoll."""
+        from .. import audit
+
+        link = self.links.get(cam_id)
+        if not link or not link.online or cam_id in self._fps_lowered:
+            return
+        self._fps_lowered.add(cam_id)
+        try:
+            ctl = next((c for c in link.controls() if c["key"] == "fps_main"), None)
+            if not ctl or not isinstance(ctl.get("value"), int | float):
+                return
+            target = max((o["value"] for o in ctl.get("options", []) if isinstance(o["value"], int | float) and o["value"] <= privacy.MAX_FPS),
+                         default=None)
+            if target is None or ctl["value"] <= target:
+                return
+            await link.set_control("fps_main", target)
+        except Exception as e:  # Kamera gerade nicht erreichbar: der Hinweis im Gesundheitscheck bleibt
+            log.warning("Camera %s: main stream frame rate could not be lowered: %s", cam_id, type(e).__name__)
+            return
+        with session() as db:
+            cam = db.get(Camera, cam_id)
+            name = cam.name if cam else str(cam_id)
+        log.warning("%s: the server cannot decode the main stream fast enough for the privacy zone, frame rate lowered from %s to %s",
+                    name, ctl["value"], target)
+        await asyncio.to_thread(audit.log, "system", "", "camera_setting", name, f"fps_main={target} (privacy zone, was {ctl['value']})")
+
     def _shield(self, cam: Camera) -> bool:
         from .privacy_track import remove_map
 
         zones = privacy.zones_of(cam) if cam.enabled else []
+        for q in ("main", "sub"):
+            privacy.levels.pop((cam.id, q), None)  # nach dem Speichern wieder mit voller Qualität versuchen
         if zones:
             # Kameras, die schwenken oder zoomen können, bekommen eine mitwandernde Zone. Weiß Ophanim es noch nicht
             # (Reolink vor der ersten Verbindung), sicherheitshalber auch.

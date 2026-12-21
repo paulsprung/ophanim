@@ -136,8 +136,13 @@ def security_findings(db: Session, names: bool = True) -> list[dict]:
         if shielded:
             if any(r.state == "error" for r in manager.relays.get(cam.id, [])):
                 add("high", _("{name}: the privacy zone cannot be applied, so there is no picture.", name=cam.name), cam.name)
-            if any(r.state == "running" and r.behind > 0.3 for r in manager.relays.get(cam.id, [])):
-                add("medium", _("{name}: the server cannot keep up with the privacy zone and leaves out images. Lower the resolution or frame rate of the camera's main stream.", name=cam.name), cam.name)
+            main = next((r for r in manager.relays.get(cam.id, []) if r.stream_name == "main"), None)
+            if main and main.source[0] and (main.behind > 0.3 or main.level):
+                w, h, fps = main.source
+                add("medium", _("{name}: the server cannot keep up with the privacy zone at {w}×{h} and {fps} images per second. "
+                                "Ophanim uses {ofps} images per second for now. Set the camera's main stream to at most 15 images "
+                                "per second and 2560×1440, or give the server more CPU cores.",
+                                name=cam.name, w=w, h=h, fps=round(fps), ofps=main.out[2]), cam.name)
                 out[-1]["link"] = f"/admin/cameras/{cam.id}/settings"
             if manager.detector.model.session is None:
                 add("medium", _("{name}: without the server AI, people in front of the privacy zone stay blurred.", name=cam.name), cam.name)

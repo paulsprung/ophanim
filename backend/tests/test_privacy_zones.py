@@ -386,3 +386,56 @@ def test_map_from_older_version_is_discarded(tmp_path, monkeypatch):
     m.path.parent.mkdir(parents=True)
     np.savez(m.path, zhash=np.array("abc"), pts=np.zeros((200, 2), np.float32), desc=np.zeros((200, 32), np.uint8), sets=np.zeros(200, np.int16))
     assert not m.load()  # 1.0.0 schrieb keine Version und konnte aus einem grauen Bild stammen
+
+
+def test_health_names_the_overload_and_what_to_set(boss):  # noqa: F811
+    from ophanim.services import health
+    from ophanim.services.manager import manager
+
+    cid = add_cam("vchq01")
+    with session() as db:
+        db.get(CameraModel, cid).zones = [ZONE]
+
+    class Slow:
+        stream_name, state, behind, level, source, out = "main", "running", 0.7, 1, (3840, 2160, 25), (2560, 1440, 15)
+
+    manager.relays[cid] = [Slow()]
+    try:
+        with session() as db:
+            found = [f for f in health.security_findings(db) if "keep up" in f["text"]]
+        assert found and "3840×2160" in found[0]["text"] and "at most 15 images" in found[0]["text"]
+        assert found[0]["link"].endswith(f"/cameras/{cid}/settings")
+    finally:
+        manager.relays.pop(cid, None)
+
+
+def test_camera_frame_rate_is_lowered_once_when_decoding_is_too_slow(boss):  # noqa: F811
+    """Mehr als 15 Bilder pro Sekunde nutzt das Weichzeichnen nicht. Kommt das Dekodieren nicht mit, liefert die Kamera weniger."""
+    from sqlalchemy import select as _select
+
+    from ophanim.models import AuditEntry
+    from ophanim.services.manager import manager
+
+    cid = add_cam("vchq01")
+    calls = []
+
+    class Link:
+        online = True
+
+        def controls(self):
+            return [{"key": "fps_main", "value": 25, "options": [{"value": v, "label": str(v)} for v in (5, 10, 15, 20, 25)]}]
+
+        async def set_control(self, key, value):
+            calls.append((key, value))
+
+    manager.links[cid] = Link()
+    manager._fps_lowered.discard(cid)
+    try:
+        asyncio.run(manager._lower_camera_fps(cid))
+        asyncio.run(manager._lower_camera_fps(cid))  # nur einmal
+        assert calls == [("fps_main", 15)]
+        with session() as db:
+            row = db.scalar(_select(AuditEntry).where(AuditEntry.action == "camera_setting"))
+        assert row and row.user == "system" and "fps_main=15" in row.detail
+    finally:
+        manager.links.pop(cid, None)

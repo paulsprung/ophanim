@@ -16,10 +16,12 @@ import asyncio
 import contextlib
 import logging
 import math
+import os
 import subprocess
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
 
 import cv2
 import numpy as np
@@ -266,19 +268,26 @@ async def blur_jpeg(cam_id: int, data: bytes | None) -> bytes | None:
 MAX_FPS = 15
 # Ab dieser Bildgröße die schnellste Stufe von x264: etwa doppelt so schnell, dafür etwas größere Dateien.
 FAST_PIXELS = 2560 * 1440
+# Kommt der Server mit dem Weichzeichnen nicht hinterher, gehen stufenweise weniger Bilder pro Sekunde durch. Nur die
+# Bildrate sinkt, nicht die Auflösung: Dafür startet nur das Dekodieren neu, der Kodierer und damit Livebild und
+# Aufnahme laufen ohne Unterbrechung weiter.
+LEVELS = [MAX_FPS, 10, 7, 5]
+levels: dict[tuple[int, str], int] = {}  # (Kamera, Stream) -> Stufe, gilt bis zum Neustart oder neuen Zonen
 
 
 def encoder_args(w: int, h: int, fps: float, dst: str, audio: tuple[str, str] | None) -> list[str]:
-    """ffmpeg-Aufruf, der weichgezeichnete Rohbilder kodiert und an go2rtc schickt. audio = (Adresse, Codec) oder None."""
-    gop = max(10, round(min(fps or MAX_FPS, MAX_FPS) * 2))
+    """ffmpeg-Aufruf, der weichgezeichnete Rohbilder kodiert und an go2rtc schickt. audio = (Adresse, Codec) oder None.
+    Schlüsselbilder kommen alle 2 Sekunden nach der Uhr, nicht nach Bildanzahl: Schafft der Server nur wenige Bilder pro
+    Sekunde, müsste der Browser sonst lange auf das erste Bild warten."""
     rate = max(500_000, w * h * 2)  # etwa 7 Mbit/s bei 4 MP, 0,5 Mbit/s im Nebenstream
-    args = [settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin",
+    args = [settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "0",
             "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-use_wallclock_as_timestamps", "1", "-i", "pipe:0"]
     if audio:
         args += ["-rtsp_transport", "tcp", "-timeout", "15000000", "-use_wallclock_as_timestamps", "1", "-i", audio[0]]
     preset = "ultrafast" if w * h > FAST_PIXELS else "veryfast"
     args += ["-map", "0:v:0", "-c:v", "libx264", "-preset", preset, "-tune", "zerolatency", "-crf", "23",
-             "-maxrate", str(rate), "-bufsize", str(rate * 2), "-g", str(gop), "-pix_fmt", "yuv420p", "-fps_mode", "passthrough"]
+             "-maxrate", str(rate), "-bufsize", str(rate * 2), "-g", str(max(10, round(min(fps or MAX_FPS, MAX_FPS) * 2))),
+             "-force_key_frames", "expr:gte(t,n_forced*2)", "-pix_fmt", "yuv420p", "-fps_mode", "passthrough"]
     if audio:
         args += ["-map", "1:a:0", "-c:a", "copy" if audio[1] == "aac" else "aac"]
     return args + ["-f", "rtsp", "-rtsp_transport", "tcp", dst]
@@ -323,6 +332,13 @@ class _Latest(threading.Thread):
                 self._done = True
                 self._cond.notify()
 
+    def counts(self) -> tuple[int, int]:
+        """Gelesene und ausgelassene Bilder seit dem letzten Aufruf."""
+        with self._cond:
+            c, d = self.count, self.dropped
+            self.count = self.dropped = 0
+            return c, d
+
     def get(self, timeout: float) -> bytes | None:
         with self._cond:
             self._cond.wait_for(lambda: self._buf is not None or self._done, timeout)
@@ -337,10 +353,13 @@ class Relay(threading.Thread):
         """src ist die go2rtc-Adresse des Originals ohne Parameter, audio, ob der Ton mit durchgereicht wird."""
         super().__init__(daemon=True, name=f"privacy-{cam_id}-{quality}")
         self.cam_id, self.quality, self.src, self.dst, self.audio = cam_id, quality, src, dst, audio
+        self.stream_name = quality
+        self.on_slow: Callable[[int], None] | None = None  # Dekodieren kommt nicht mit: der Manager senkt die Bildrate der Kamera
         self.state, self.error, self.fps = "starting", "", 0.0
         self.view = "static"  # bei schwenkbaren Kameras: searching, ok oder moving
         self.dropped = self.decoded = 0  # Bilder, die das Weichzeichnen nicht geschafft hat, und alle dekodierten
         self.expected = self.decode_fps = 0.0  # Bilder pro Sekunde, die das Dekodieren liefern sollte und liefert
+        self.level, self.source, self.out = 0, (0, 0, 0), (0, 0, 0)  # Stufe, Kamerabild und weichgezeichnetes Bild (B, H, fps)
         self.frame_ms: deque[float] = deque(maxlen=50)
         self._halt = threading.Event()
         self._procs: list[subprocess.Popen] = []
@@ -378,22 +397,32 @@ class Relay(threading.Thread):
         # Kameras können jede Bildgröße behaupten, deshalb begrenzt. yuv420p braucht gerade Kantenlängen.
         w = min(7680, max(16, info["width"] // 2 * 2))
         h = min(4320, max(16, info["height"] // 2 * 2))
-        if self.quality == "sub" and w > 1280:
-            # Kameras ohne eigenen Nebenstream liefern hier das volle Bild. Für Kacheln reicht 1280 px, das spart Rechenzeit.
-            w, h = 1280, max(16, round(h * 1280 / w / 2) * 2)
+        self.source = (w, h, info.get("fps") or 0)
+        level = min(levels.get((self.cam_id, self.quality), 0), len(LEVELS) - 1)
+        fps_cap = LEVELS[level] if self.quality == "main" else MAX_FPS
+        if self.quality == "sub" and max(w, h) > 1280:
+            # Kameras ohne eigenen Nebenstream liefern hier das volle Bild, für Kacheln reichen 1280 px.
+            k = 1280 / max(w, h)
+            w, h = max(16, round(w * k / 2) * 2), max(16, round(h * k / 2) * 2)
+        self.level, self.out = level, (w, h, fps_cap)
         audio = (self.src + "?audio", info["audio"]) if self.audio and info.get("audio") else None
         # Höchstens MAX_FPS Bilder, schon beim Dekodieren ausgewählt. Kaputte Pakete werden verworfen statt als graue
         # Blöcke weitergereicht.
         # Und erst ab dem ersten Schlüsselbild: Davor liefert der Decoder graue Blöcke, denn go2rtc beginnt den Strom an
         # beliebiger Stelle. Solche Bilder würden weitergereicht und verwirrten die Verfolgung.
-        pick = f"select='gt(st(1,ld(1)+key),0)*(isnan(prev_selected_t)+gte(t-prev_selected_t,{1 / MAX_FPS - 0.004:.4f}))'"
-        dec = subprocess.Popen(
-            [settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-rtsp_transport", "tcp", "-timeout", "15000000",
-             "-fflags", "nobuffer+discardcorrupt", "-i", self.src + "?video", "-an", "-vf", f"{pick},scale={w}:{h}", "-fps_mode", "passthrough",
-             "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 3,
-        )
-        enc = subprocess.Popen(encoder_args(w, h, info.get("fps") or 15, self.dst, audio),
+        def decoder(cap: int):
+            pick = f"select='gt(st(1,ld(1)+key),0)*(isnan(prev_selected_t)+gte(t-prev_selected_t,{1 / cap - 0.004:.4f}))'"
+            return subprocess.Popen(
+                [settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-rtsp_transport", "tcp", "-timeout", "15000000",
+                 "-fflags", "nobuffer+discardcorrupt", "-i", self.src + "?video", "-an", "-vf", f"{pick},scale={w}:{h}",
+                 "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", "pipe:1"],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=w * h * 3,
+            )
+
+        dec = decoder(fps_cap)
+        # Kodieren mit niedriger Priorität: Ist der Server knapp, soll das Dekodieren Vorrang haben. Sonst verwirft go2rtc
+        # Pakete, und es entstehen kaputte Bilder. Ein langsames Kodieren lässt dagegen nur ganze Bilder aus.
+        enc = subprocess.Popen(encoder_args(w, h, fps_cap, self.dst, audio), preexec_fn=lambda: os.nice(10),
                                stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, bufsize=w * h * 3)
         self._procs = [dec, enc]
         n = w * h * 3 // 2
@@ -402,8 +431,15 @@ class Relay(threading.Thread):
         latest = _Latest(dec.stdout, n)
         # So viele Bilder pro Sekunde muss das Dekodieren liefern, wenn es mitkommt (die Auswahl oben lässt jedes k-te durch).
         cam_fps = info.get("fps") or 0
-        self.expected = cam_fps / max(1, math.ceil(cam_fps * (1 / MAX_FPS - 0.004))) if cam_fps else 0.0
-        rate_t, rate_n = time.time(), 0
+
+        def expected(cap: int) -> float:
+            return cam_fps / max(1, math.ceil(cam_fps * (1 / cap - 0.004))) if cam_fps else 0.0
+
+        self.expected = expected(fps_cap)
+        self.dropped = self.decoded = 0
+        self.decode_fps = 0.0
+        rate_t = began = time.time()
+        asked = False
         stamps: deque[float] = deque(maxlen=25)
         first = shields.get(self.cam_id)
         tracker = None
@@ -422,10 +458,34 @@ class Relay(threading.Thread):
                 buf = latest.get(20)
                 if buf is None:
                     return
-                self.dropped, self.decoded = latest.dropped, latest.count
                 if time.time() - rate_t >= 10:
                     # Kommt schon das Dekodieren nicht mit, verwirft go2rtc Pakete, und es entstehen kaputte Bilder.
-                    self.decode_fps, rate_t, rate_n = (latest.count - rate_n) / (time.time() - rate_t), time.time(), latest.count
+                    self.decoded, self.dropped = latest.counts()  # je Messung neu: nur das Jetzt zählt
+                    self.decode_fps, rate_t = self.decoded / (time.time() - rate_t), time.time()
+                    if self.quality == "main" and time.time() - began > 25:
+                        decode_slow = self.expected and self.decode_fps < 0.7 * self.expected
+                        if decode_slow and self.on_slow and not asked:
+                            # Schon das Dekodieren kommt nicht mit. Auf unserer Seite hilft dagegen nichts, jedes Bild der
+                            # Kamera muss entpackt werden. Die Kamera soll weniger liefern.
+                            asked = True
+                            self.on_slow(self.cam_id)
+                        elif not decode_slow and self.behind > 0.3 and level + 1 < len(LEVELS):
+                            # Das Weichzeichnen oder Kodieren ist zu langsam: weniger Bilder pro Sekunde. Nur das
+                            # Dekodieren startet neu, der Kodierer läuft weiter, Livebild und Aufnahme reißen nicht ab.
+                            level += 1
+                            levels[(self.cam_id, self.quality)] = level
+                            fps_cap = LEVELS[level]
+                            log.warning("Privacy zone camera %s: the server cannot keep up, continuing at %s images per second",
+                                        self.cam_id, fps_cap)
+                            dec.kill()
+                            dec.wait()
+                            with contextlib.suppress(Exception):
+                                dec.stdout.close()
+                            dec = decoder(fps_cap)
+                            self._procs = [dec, enc]
+                            latest = _Latest(dec.stdout, n)
+                            self.level, self.out, self.expected = level, (w, h, fps_cap), expected(fps_cap)
+                            began = rate_t = time.time()
                 t0 = time.perf_counter()
                 frame = np.frombuffer(buf, np.uint8).copy()
                 s = shields.get(self.cam_id)
@@ -498,14 +558,14 @@ class Relay(threading.Thread):
     @property
     def behind(self) -> float:
         """Wie weit der Server hinterherhinkt, 0 bis 1: Bilder, die das Weichzeichnen auslassen musste, oder Bilder, die
-        schon das Dekodieren nicht geliefert hat. Ab etwa 0,3 leidet das Bild."""
-        skipped = self.dropped / self.decoded if self.decoded > 100 else 0.0
+        schon das Dekodieren nicht geliefert hat, in den letzten 10 Sekunden. Ab etwa 0,3 leidet das Bild."""
+        skipped = self.dropped / self.decoded if self.decoded > 30 else 0.0
         slow = 1 - self.decode_fps / self.expected if self.expected and self.decode_fps else 0.0
         return max(0.0, skipped, slow)
 
     def status(self) -> dict:
         ms = self.frame_ms
         return {"stream": self.quality, "state": self.state, "error": self.error, "fps": round(self.fps, 1), "view": self.view,
-                "behind": round(self.behind, 2),
+                "behind": round(self.behind, 2), "level": self.level, "source": list(self.source), "out": list(self.out),
                 "frame_ms": round(sum(ms) / len(ms), 1) if ms else None}
 
