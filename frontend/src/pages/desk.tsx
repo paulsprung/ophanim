@@ -6,7 +6,7 @@ import { api, apiPath, DEMO, evColor, evTitle, fDate, fromLocalInput, fTime, lab
 import { useApp, useMessages } from "../app";
 import { locale, t } from "../i18n";
 import { Download } from "../media";
-import { canHevc, LivePlayer, PlaybackPlayer, PlayClock, Talk, type Quality } from "../player";
+import { canHevc, LivePlayer, mainIsH264, PlaybackPlayer, PlayClock, Talk, type Quality } from "../player";
 import { Timeline } from "../timeline";
 import { ask, Check, Dialog, Empty, Field, Seg, toast, useBusy, useLoad } from "../ui";
 import { DateTime, Select, usePop } from "../fields";
@@ -145,7 +145,8 @@ export function Desk() {
   }, [usable.length > 0]);
   const cols = single ? 1 : layout?.cols || bestCols(shown.length, area.w, area.h);
   const one = shown.length === 1 ? shown[0] : null;
-  const quality: Quality = one && hd ? (canHevc ? "main" : "h264") : "sub";
+  // H.265 kann nicht jeder Browser, dann rechnet der Server um. Ist der Hauptstream schon H.264, braucht es das nicht.
+  const quality: Quality = one && hd ? (canHevc || mainIsH264(one) ? "main" : "h264") : "sub";
   const hasAudio = !!one && can(one.id, "audio");
   // Ausschnitt und Lesezeichen gehen auch in der Wand. Bei mehreren Kameras fragt ein Menü, welche gemeint ist.
   const withRec = shown.filter((c) => c.permissions.includes("playback"));

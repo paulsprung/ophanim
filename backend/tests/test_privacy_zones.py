@@ -100,7 +100,8 @@ def test_go2rtc_never_serves_the_original_under_the_usual_names():
     streams = g._streams_for(cam)
     assert streams["cam7_main"] == go2rtc.NOWHERE and streams["cam7_sub"] == go2rtc.NOWHERE
     assert streams["cam7_main_raw"].startswith("rtsp://user:pw@10.0.0.5")
-    assert "raw" not in streams["cam7_h264"]
+    assert "raw" not in streams["cam7_h264"] and "ffmpeg" not in streams["cam7_h264"]  # schon H.264: durchreichen, nicht umrechnen
+    assert streams["cam7_h264"].endswith("/cam7_main")
     # Die tote Quelle führt wirklich nirgends hin.
     assert go2rtc.NOWHERE.startswith("rtsp://127.0.0.1:1/")
     plain = CameraModel(id=8, name="Tor", kind="rtsp", enabled=True, zones=[{**ZONE, "mode": "ignore"}],

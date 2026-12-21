@@ -1,6 +1,6 @@
 import Hls, { type Fragment } from "hls.js";
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { api, apiPath, DEMO } from "./api";
+import { api, apiPath, DEMO, type Camera } from "./api";
 import { t } from "./i18n";
 
 // Der Vergleich steht hier ausgeschrieben, damit der normale Bau die Demo ganz weglässt.
@@ -13,6 +13,8 @@ const MS: typeof MediaSource | undefined = (window as any).ManagedMediaSource ??
 const CODECS = ["avc1.640029", "avc1.64002A", "avc1.640033", "hvc1.1.6.L153.B0", "mp4a.40.2", "mp4a.40.5", "flac", "opus"];
 const supported = (c: string) => !!MS?.isTypeSupported(`video/mp4; codecs="${c}"`);
 export const canHevc = supported("hvc1.1.6.L153.B0");
+/** Hauptstream ist H.264 und läuft in jedem Browser. So bei Kameras mit Privatzone: Ophanim kodiert das Bild neu. */
+export const mainIsH264 = (c: Camera) => !!c.status?.privacy_view || !!c.status?.recorders?.some((r) => r.stream === "main" && r.probe?.codec === "h264");
 
 export type Quality = "sub" | "main" | "h264";
 

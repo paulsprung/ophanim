@@ -135,7 +135,9 @@ class Go2rtc:
                 stream_name(cam.id, "sub_raw"): src["sub"],
                 stream_name(cam.id, "main"): NOWHERE,
                 stream_name(cam.id, "sub"): NOWHERE,
-                stream_name(cam.id, "h264"): f"ffmpeg:{stream_name(cam.id, 'main')}#video=h264#height=1080",
+                # Der weichgezeichnete Hauptstream ist schon H.264. Nur durchreichen: Ein Umrechnen hieße, das ganze Bild
+                # ein zweites Mal zu dekodieren und zu kodieren, und der Browser bliebe bei „Connecting“ stehen.
+                stream_name(cam.id, "h264"): f"rtsp://127.0.0.1:{settings.go2rtc_rtsp_port}/{stream_name(cam.id, 'main')}",
             }
         return {
             stream_name(cam.id, "main"): src["main"],
