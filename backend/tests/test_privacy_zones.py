@@ -119,7 +119,10 @@ def test_encoder_reads_only_from_the_pipe_and_writes_locally():
     small = privacy.encoder_args(640, 360, 15, "rtsp://x/y", None)
     assert small[small.index("-preset") + 1] == "veryfast"  # Nebenstream: bessere Qualität, kostet kaum etwas
     big = privacy.encoder_args(3840, 2160, 25, "rtsp://x/y", None)
-    assert int(big[big.index("-maxrate") + 1]) <= 8_000_000  # 4K füllt die Platte nicht
+    assert int(big[big.index("-maxrate") + 1]) <= 10_000_000  # 4K füllt die Platte nicht
+    assert int(small[small.index("-maxrate") + 1]) >= 1_500_000  # Nebenstream nicht verhungern lassen
+    assert small[small.index("-crf") + 1] < args[args.index("-crf") + 1]  # Nebenstream: bessere Qualitätsstufe
+    assert args[args.index("-vf") + 1].startswith("setpts=")  # Zeitstempel geglättet
     assert big[big.index("-preset") + 1] == "ultrafast"  # 4K: schnellste Stufe, sonst kommt der Server nicht hinterher
     assert privacy.encoder_args(640, 360, 15, "rtsp://x/y", None).count("-i") == 1
 
@@ -403,18 +406,24 @@ def test_health_names_the_overload_and_what_to_set(boss):  # noqa: F811
 
     class Slow:
         stream_name, state, behind, level, source, out = "main", "running", 0.7, 1, (3840, 2160, 25), (2560, 1440, 15)
-        trouble_since = 0.0
+        trouble_since, full_res = 0.0, False
 
     manager.relays[cid] = [Slow()]
     try:
         with session() as db:
             found = [f for f in health.security_findings(db) if "keep up" in f["text"]]
         assert found and "3840×2160" in found[0]["text"] and "at most 15 images" in found[0]["text"]
+        assert found[0]["link"].endswith(f"/cameras/{cid}/settings")
+        # Volle Auflösung gewählt: Der Hinweis rät, sie auszuschalten.
+        Slow.full_res = True
+        with session() as db:
+            found = [f for f in health.security_findings(db) if "keep up" in f["text"]]
+        assert "full resolution" in found[0]["text"] and found[0]["link"].endswith("/detection")
+        Slow.full_res = False
         # Nur kurz gehakt (unter einer Minute) und volle Stufe: kein Hinweis.
         Slow.level, Slow.trouble_since = 0, time.time() - 20
         with session() as db:
             assert not [f for f in health.security_findings(db) if "keep up" in f["text"]]
-        assert found[0]["link"].endswith(f"/cameras/{cid}/settings")
     finally:
         manager.relays.pop(cid, None)
 
@@ -451,10 +460,9 @@ def test_camera_frame_rate_is_lowered_once_when_decoding_is_too_slow(boss):  # n
         manager.links.pop(cid, None)
 
 
-def test_latest_frame_reader_never_hands_out_a_torn_image():
+def test_frame_reader_never_hands_out_a_torn_image_and_keeps_order():
     """Das Dekodieren schreibt in feste Puffer, ohne Kopie. Ein ausgegebenes Bild darf nie halb überschrieben sein."""
     import io
-    import threading as _th
 
     n = 64 * 1024
     data = b"".join(bytes([i]) * n for i in range(200))
@@ -464,15 +472,16 @@ def test_latest_frame_reader_never_hands_out_a_torn_image():
             time.sleep(0.0005)
             return super().readinto(b[: n // 4])  # in Stücken, wie aus einer Pipe
 
-    lat = privacy._Latest(Slow(data), n)
+    frames = privacy._Frames(Slow(data), n, 1 / 15)
     seen = []
-    while (b := lat.get(2)) is not None:
+    while (b := frames.get(2)) is not None:
         first = b[0]
         time.sleep(0.003)  # langsames Weichzeichnen, der Leser schreibt derweil weiter
         assert b.count(first) == n, "Bild wurde während der Verarbeitung überschrieben"
         seen.append(first)
-    assert seen == sorted(seen) and len(seen) > 10  # immer das neueste, in der richtigen Reihenfolge
-    assert not any(t.name == "privacy-read" and t.is_alive() for t in _th.enumerate() if t is lat)
+    assert seen == sorted(seen) and len(seen) > 10  # in der richtigen Reihenfolge, Überlauf lässt die ältesten weg
+    read, dropped = frames.counts()
+    assert read == 200 and dropped == 200 - len(seen)
 
 
 def test_audio_only_when_it_is_recorded():
@@ -487,3 +496,17 @@ def test_audio_only_when_it_is_recorded():
     assert "-max_interleave_delta" in with_audio
     assert "-map" in with_audio and "1:a:0" in with_audio
     assert "1:a:0" not in privacy.encoder_args(2560, 1440, 15, "rtsp://x/y", None)
+
+
+def test_full_resolution_is_a_camera_setting(boss):  # noqa: F811
+    cid = add_cam()
+    cam = boss.get(f"/api/cameras/{cid}").json()
+    assert cam["privacy_full_res"] is False  # ab Werk höchstens 2560 px
+    base = {k: cam[k] for k in ("name", "location", "kind", "host", "channel", "username", "transport", "enabled", "position", "record_mode",
+                                "record_sub", "record_audio", "record_schedule", "retention_hours", "event_retention_hours", "pre_seconds",
+                                "post_seconds", "detect_camera", "detect_server", "detect_labels", "detect_motion_events", "detect_threshold",
+                                "motion_sensitivity")}
+    assert boss.put(f"/api/cameras/{cid}", json={**base, "zones": [ZONE], "privacy_full_res": True}).status_code == 200
+    assert boss.get(f"/api/cameras/{cid}").json()["privacy_full_res"] is True
+    r = privacy.Relay(cid, "main", "rtsp://x", "rtsp://y", False, full_res=True)
+    assert r.full_res and r.status()["full_res"]

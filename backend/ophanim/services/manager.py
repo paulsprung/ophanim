@@ -124,7 +124,7 @@ class Manager:
                 # eine leere Tonspur. Mit ihr wartete ffmpeg auf Tonpakete und der Browser auf Ton, und HD blieb bei
                 # „Connecting“ stehen.
                 self.relays[cam_id] = [privacy.Relay(cam_id, q, self.go2rtc.raw_url(cam_id, q), self.go2rtc.publish_url(cam_id, q),
-                                                     q == "main" and cam.record_audio)
+                                                     q == "main" and cam.record_audio, full_res=q == "main" and cam.privacy_full_res)
                                        for q in ("main", "sub")]
                 for r in self.relays[cam_id]:
                     r.on_slow = self._privacy_slow

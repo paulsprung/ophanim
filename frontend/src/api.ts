@@ -21,6 +21,8 @@ export interface CamStatus {
   recorders: { stream: string; state: string; error: string; last_segment: number; probe: { codec: string; width: number; height: number; fps: number } | null }[];
   detector: { state: string; fps: number; motion: number } | null;
   /** Privatzonen: wo sie gerade im Bild liegen. Bei schwenkbaren Kameras wandern sie mit. zones null: Lage unklar, alles weich. */
+  /** Weichzeichnen je Stream: Zustand, Bildrate, Auflösung der Kamera (source) und des Ergebnisses (out). */
+  privacy?: { stream: string; state: string; fps: number; source?: number[]; out?: number[]; full_res?: boolean }[] | null;
   privacy_view?: { tracking: boolean; state: "static" | "ok" | "moving" | "searching"; zones: [number, number][][] | null } | null;
 }
 export interface Zone { name: string; mode: "include" | "ignore" | "privacy"; points: [number, number][]; labels: string[]; dwell: number }
@@ -34,6 +36,7 @@ export interface CameraFull extends Camera {
   record_schedule: Sched[]; retention_hours: number; event_retention_hours: number; pre_seconds: number; post_seconds: number;
   detect_camera: boolean; detect_server: boolean; detect_labels: string[]; detect_motion_events: boolean; detect_threshold: number;
   motion_sensitivity: number; zones: Zone[]; has_password: boolean; has_main_url: boolean; has_sub_url: boolean; face_recognition: boolean;
+  privacy_full_res: boolean;
 }
 export interface Ev {
   id: number; camera_id: number; label: string; sources: string[]; start: number; end: number | null; score: number; zone: string;

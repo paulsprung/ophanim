@@ -60,6 +60,7 @@ class CameraIn(BaseModel):
     detect_camera: bool = True
     detect_server: bool = True
     face_recognition: bool = False
+    privacy_full_res: bool = False
     detect_labels: list[str] = ["person", "vehicle", "animal"]
     detect_motion_events: bool = False
     detect_threshold: float = Field(0.5, ge=0.2, le=0.95)
@@ -74,6 +75,7 @@ SECRET_FIELDS = {"password", "main_url", "sub_url"}
 # Vor- und Nachlauf und die Erkennung bestimmen, welche Aufnahmen bei reiner Ereignis-Aufnahme überhaupt bleiben. Dazu
 # gehören auch Mindestsicherheit und Bewegungsempfindlichkeit: ganz hoch bzw. ganz niedrig, und es entsteht kein Ereignis mehr.
 ADMIN_FIELDS = {"enabled", "record_mode", "record_audio", "record_schedule", "retention_hours", "event_retention_hours", "face_recognition",
+                "privacy_full_res",
                 "pre_seconds", "post_seconds", "detect_camera", "detect_server", "detect_labels", "detect_motion_events", "zones",
                 "detect_threshold", "motion_sensitivity", "record_sub"}
 LONG_FIELDS = {"zones", "record_schedule", "detect_labels"}

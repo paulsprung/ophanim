@@ -140,11 +140,18 @@ def security_findings(db: Session, names: bool = True) -> list[dict]:
             stuck = main and main.trouble_since and now() - main.trouble_since > 60
             if main and main.source[0] and (stuck or main.level):
                 w, h, _fps = main.source
-                add("medium", _("{name}: the server cannot keep up with the privacy zone ({w}×{h} from the camera). "
-                                "Ophanim uses {ofps} images per second for now. Set the camera's main stream to at most 15 "
-                                "images per second and 2560×1440, or give the server more CPU cores.",
-                                name=cam.name, w=w, h=h, ofps=main.out[2]), cam.name)
-                out[-1]["link"] = f"/admin/cameras/{cam.id}/settings"
+                if main.full_res:
+                    # Wer volle Auflösung gewählt hat, kommt mit 1440p am schnellsten wieder ins Lot.
+                    add("medium", _("{name}: the server cannot keep up with the privacy zone at full resolution ({w}×{h}). "
+                                    "Ophanim uses {ofps} images per second for now. Turn off full resolution for the privacy zone, "
+                                    "or give the server more CPU cores.", name=cam.name, w=w, h=h, ofps=main.out[2]), cam.name)
+                    out[-1]["link"] = f"/admin/cameras/{cam.id}/detection"
+                else:
+                    add("medium", _("{name}: the server cannot keep up with the privacy zone ({w}×{h} from the camera). "
+                                    "Ophanim uses {ofps} images per second for now. Set the camera's main stream to at most 15 "
+                                    "images per second and 2560×1440, or give the server more CPU cores.",
+                                    name=cam.name, w=w, h=h, ofps=main.out[2]), cam.name)
+                    out[-1]["link"] = f"/admin/cameras/{cam.id}/settings"
             if manager.detector.model.session is None:
                 add("medium", _("{name}: without the server AI, people in front of the privacy zone stay blurred.", name=cam.name), cam.name)
         link = manager.links.get(cam.id)

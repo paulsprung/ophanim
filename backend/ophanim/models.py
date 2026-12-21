@@ -127,6 +127,8 @@ class Camera(Base):
     zones: Mapped[list] = mapped_column(JSON, default=list)
     # Bekannte Personen an ihrem Gesicht erkennen. Aus, bis ein Administrator es je Kamera einschaltet.
     face_recognition: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Privatzone: Weichzeichnen und Aufnahme in voller Auflösung statt höchstens 2560 px. Kostet gut doppelt so viel.
+    privacy_full_res: Mapped[bool] = mapped_column(Boolean, default=False)
     info: Mapped[dict] = mapped_column(JSON, default=dict)
     created_at: Mapped[float] = mapped_column(Float, default=now)
 

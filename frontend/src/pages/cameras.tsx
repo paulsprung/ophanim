@@ -326,7 +326,7 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
     return cam.zones.map((z) => (z.mode === "privacy" && z.points.length >= 3 && view.zones![i] ? { ...z, points: view.zones![i++].map(([x, y]) => [Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4] as [number, number]) } : z));
     // Nur neu, wenn sich die gespeicherten Zonen ändern. Sonst würde eine Kamerafahrt mitten ins Bearbeiten springen.
   }, [JSON.stringify(cam.zones)]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { f, set, dirty, reset } = useDraft({ detect_camera: cam.detect_camera, detect_server: cam.detect_server, detect_labels: cam.detect_labels, detect_motion_events: cam.detect_motion_events, detect_threshold: cam.detect_threshold, motion_sensitivity: cam.motion_sensitivity, zones: zonesNow, face_recognition: !!cam.face_recognition });
+  const { f, set, dirty, reset } = useDraft({ detect_camera: cam.detect_camera, detect_server: cam.detect_server, detect_labels: cam.detect_labels, detect_motion_events: cam.detect_motion_events, detect_threshold: cam.detect_threshold, motion_sensitivity: cam.motion_sensitivity, zones: zonesNow, face_recognition: !!cam.face_recognition, privacy_full_res: !!cam.privacy_full_res });
   const [busy, save] = useSave(cam, reload);
   const ctl = useControls(cam);
   const camAi = ctl.data?.filter((c) => c.group === "camera-ai") ?? [];
@@ -363,13 +363,27 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
       {/* Privatzonen wirken auch ohne Server-KI, deshalb steht der Abschnitt immer da. */}
       <Section title={t("Zones")} about={`${f.detect_server ? t("Watch: events only trigger here. Ignore: never here.") : t("Without server AI, only privacy zones apply.")} ${t("Privacy zone: blurred before anything is stored or shown.")} ${cam.info?.ptz || cam.info?.zoom ? t("Watch and ignore zones apply only in the home position, privacy zones move with the camera.") : ""}`}>
         <ZoneEditor cam={cam} zones={f.zones} server={f.detect_server} onChange={(zones) => set({ ...f, zones })} />
-        {f.zones.some((z) => z.mode === "privacy") && <PrivacyNotes cam={cam} server={f.detect_server} camAi={cam.kind === "reolink" && f.detect_camera} view={view} />}
+        {f.zones.some((z) => z.mode === "privacy") && <>
+          <div className="settings" style={{ marginTop: 12 }}>
+            <Row label={t("Privacy zone in full resolution")} hint={fullResHint(cam)}>
+              <input type="checkbox" className="switch" role="switch" checked={f.privacy_full_res} disabled={!admin} onChange={(e) => set({ ...f, privacy_full_res: e.target.checked })} />
+            </Row>
+          </div>
+          <PrivacyNotes cam={cam} server={f.detect_server} camAi={cam.kind === "reolink" && f.detect_camera} view={view} />
+        </>}
       </Section>
       </fieldset>
       <SaveBar dirty={dirty} busy={busy} onReset={reset} />
     </form>
   );
 }
+
+/** Mit Privatzone wird der Hauptstream neu kodiert, ab Werk höchstens in 2560×1440. Die volle Auflösung kostet gut doppelt so viel. */
+const fullResHint = (cam: CameraFull) => {
+  const src = cam.status?.privacy?.find((r) => r.stream === "main")?.source;
+  const res = src && src[0] ? t("The camera sends {w}×{h}.", { w: src[0], h: src[1] }) : "";
+  return `${t("Blurs and records in the camera's full resolution, for example 4K, instead of at most 2560×1440. Needs about twice the CPU time and storage.")} ${res}`.trim();
+};
 
 /** Was eine Privatzone kostet und wo das Original trotzdem noch liegt. Knapp, weil es neben dem Editor steht. */
 function PrivacyNotes({ cam, server, camAi, view }: { cam: CameraFull; server: boolean; camAi: boolean; view?: CamStatus["privacy_view"] }) {

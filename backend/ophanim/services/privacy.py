@@ -281,28 +281,55 @@ levels: dict[tuple[int, str], int] = {}  # (Kamera, Stream) -> Stufe, gilt bis z
 # Ein Schlüsselbild alle 4 Sekunden. An jedem springt die Bildqualität sichtbar, besonders im verrauschten Nachtbild.
 # Ein neuer Zuschauer wartet dafür höchstens 4 Sekunden auf das erste Bild.
 KEY_EVERY = 4
-# Zeitliche Rauschminderung vor dem Weichzeichnen und Kodieren. Rauschen kostet die meisten Bits; ohne es reicht die
-# Datenrate für ein gleichmäßiges Bild, und das Pumpen am Schlüsselbild wird deutlich schwächer. Etwa 11 ms je Bild bei 1440p.
-DENOISE = "hqdn3d=4:3:10:8"
+# Rauschminderung vor dem Weichzeichnen und Kodieren. Rauschen kostet die meisten Bits; ohne es reicht die Datenrate für ein
+# gleichmäßiges Bild, und das Pumpen am Schlüsselbild wird schwächer. Nur leicht: Stärker verschmiert es im Nachtbild feine
+# Kanten und zieht Schlieren hinter Bewegungen. Im Nebenstream noch schwächer, das Verkleinern mittelt dort schon viel Rauschen
+# weg. Etwa 10 ms je Bild bei 1440p.
+DENOISE = {"main": "hqdn3d=3:2:7:5", "sub": "hqdn3d=1.5:1:4:3"}
+
+
+def smooth_pts(gap: float) -> str:
+    """Filter, der die Zeitstempel des Kodierers glättet. Er stempelt jedes Bild mit der Ankunftszeit; kommt ein Bild ein paar
+    Millisekunden früher oder später, weil der Server gerade etwas anderes tut, ruckelt das Bild sichtbar. Der Filter schätzt
+    den Bildabstand (Register 1) und setzt jedes Bild auf die Vorhersage, nur zu 15 % zur echten Ankunft hin verschoben. So
+    bleiben die Abstände gleichmäßig und das Bild läuft trotzdem nicht der Uhr davon. Bei einer Lücke von über einer Sekunde
+    gilt wieder die echte Zeit. Der geschätzte Abstand bleibt zwischen dem der höchsten und dem der niedrigsten Stufe, damit
+    ihn ein Schub schnell nacheinander ankommender Bilder nicht auf null drückt."""
+    keep = "st(0,T)"
+    lo, hi = 0.8 / MAX_FPS, 1.25 / LEVELS[-1]
+    smooth = (f"st(2,ld(0)+ld(1))*0+st(1,clip(ld(1)+0.05*(T-ld(0)-ld(1)),{lo:.4f},{hi:.4f}))*0"
+              "+st(0,max(ld(2)+0.15*(T-ld(2)),ld(0)+0.5*ld(1)))")
+    return f"setpts='if(eq(N,0),st(1,{gap:.5f})*0+{keep},if(gt(abs(T-ld(0)-ld(1)),1),{keep},{smooth}))/TB'"
 
 
 def encoder_args(w: int, h: int, fps: float, dst: str, audio: tuple[str, str] | None) -> list[str]:
     """ffmpeg-Aufruf, der weichgezeichnete Rohbilder kodiert und an go2rtc schickt. audio = (Adresse, Codec) oder None.
     Schlüsselbilder kommen nach der Uhr, nicht nach Bildanzahl: Schafft der Server nur wenige Bilder pro Sekunde, müsste der
     Browser sonst lange auf das erste Bild warten."""
-    # Obergrenze der Datenrate: etwa 2,5 Mbit/s bei 1080p, 4,4 bei 1440p, höchstens 8 bei 4K, mindestens 0,5 im Nebenstream.
-    # Mehr bringt bei Überwachungsbildern kaum etwas und füllte nur die Platte.
-    rate = min(8_000_000, max(500_000, round(w * h * 1.2)))
+    # Obergrenze der Datenrate: etwa 4 Mbit/s bei 1080p, 7 bei 1440p, höchstens 10 bei 4K, mindestens 1,5 im Nebenstream.
+    # Das Bild ist schon einmal von der Kamera komprimiert; ein zweites Mal mit knapper Rate verliert sichtbar Feinheiten,
+    # besonders im verrauschten Nachtbild. Meist bleibt die Rate weit darunter, die Grenze greift vor allem bei Bewegung.
+    rate = min(10_000_000, max(1_500_000, round(w * h * 2)))
+    small = w * h <= FAST_PIXELS
     args = [settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "0",
-            "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-use_wallclock_as_timestamps", "1", "-i", "pipe:0"]
+            # Zeitbasis 1 ms: Ohne Angabe nimmt ffmpeg für Rohvideo 25 Bilder pro Sekunde an und rundet jeden Zeitstempel auf
+            # 40 ms. 15 Bilder pro Sekunde passen nicht in dieses Raster, die Abstände sprängen zwischen 40 und 80 ms, und
+            # das Bild ruckelte.
+            "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-framerate", "1000", "-use_wallclock_as_timestamps", "1",
+            "-i", "pipe:0"]
     if audio:
         args += ["-rtsp_transport", "tcp", "-timeout", "15000000", "-use_wallclock_as_timestamps", "1", "-i", audio[0]]
-    preset = "ultrafast" if w * h > FAST_PIXELS else "veryfast"
+    preset = "veryfast" if small else "ultrafast"
     # Kein "-tune zerolatency": Das teilt jedes Bild in Streifen statt mehrere Bilder parallel zu kodieren und nutzt viele
     # Kerne schlecht. Ohne B-Bilder und ohne Vorausschau bleibt die Verzögerung trotzdem klein (ein paar Bilder). Den
     # Entblockungsfilter schaltet "ultrafast" ab, er kostet wenig und glättet den Sprung an jedem Schlüsselbild.
     params = "bframes=0:rc-lookahead=0:sync-lookahead=0" + (":deblock=0,0" if preset == "ultrafast" else "")
-    args += ["-map", "0:v:0", "-c:v", "libx264", "-preset", preset, "-x264-params", params, "-crf", "23",
+    # Qualitätsstufe: im Nebenstream kostet bessere Qualität kaum Rechenzeit und wenig Platz.
+    args += ["-map", "0:v:0", "-vf", smooth_pts(1 / max(1, min(fps or MAX_FPS, MAX_FPS))), "-c:v", "libx264", "-preset", preset,
+             "-x264-params", params, "-crf", "20" if small else "22",
+             # Zeitbasis des Kodierers wie bei RTSP: Ohne Angabe rät ffmpeg eine Bildrate aus den ersten Bildern und rundet alle
+             # Zeitstempel auf dieses Raster, etwa 33 ms. Dann sprängen die Abstände wieder.
+             "-enc_time_base", "1/90000",
              "-maxrate", str(rate), "-bufsize", str(rate * 2), "-g", str(max(10, round(min(fps or MAX_FPS, MAX_FPS) * KEY_EVERY))),
              "-force_key_frames", f"expr:gte(t,n_forced*{KEY_EVERY})", "-pix_fmt", "yuv420p", "-fps_mode", "passthrough"]
     if audio:
@@ -350,39 +377,49 @@ class _Speed(threading.Thread):
                     last = (now, us)
 
 
-class _Latest(threading.Thread):
-    """Liest Rohbilder aus einer Pipe und behält nur das neueste. get() wartet auf ein neues Bild."""
+class _Frames(threading.Thread):
+    """Liest Rohbilder aus einer Pipe in eine kurze Warteschlange (Jitter-Puffer). Der Decoder liefert schubweise, mehrere
+    Bilder kurz nacheinander und dann eine Pause. Aus der Warteschlange gibt das Relay sie im gleichmäßigen Takt weiter.
+    Läuft sie über, weil das Weichzeichnen nicht mitkommt, fällt das älteste Bild weg."""
 
-    def __init__(self, stream, n: int):
+    QUEUE = 4
+
+    def __init__(self, stream, n: int, interval: float):
         super().__init__(daemon=True, name="privacy-read")
         self.stream, self.n = stream, n
         self.count = self.dropped = 0
-        self._buf: bytearray | None = None
+        self.interval = interval  # mittlerer Abstand zwischen zwei Bildern, gleitend gemessen
+        self._queue: deque[bytearray] = deque()
         self._held: bytearray | None = None
         self._done = False
+        self._last = 0.0
         self._cond = threading.Condition()
         self.start()
 
     def run(self) -> None:
-        # Drei Puffer im Wechsel, direkt hinein gelesen: keine Kopie je Bild. Einer wird gerade gelesen, einer liegt bereit,
-        # einer ist beim Weichzeichnen.
-        bufs = [bytearray(self.n) for _ in range(3)]
+        # Puffer im Wechsel, direkt hinein gelesen: keine Kopie je Bild. Einer wird gelesen, bis zu QUEUE warten, einer ist
+        # gerade beim Weichzeichnen.
+        bufs = [bytearray(self.n) for _ in range(self.QUEUE + 2)]
         try:
             while True:
                 with self._cond:
-                    # Weder das Bild beim Weichzeichnen noch das bereitliegende: Von dreien ist immer eins frei.
-                    b = next(x for x in bufs if x is not self._held and x is not self._buf)
+                    b = next(x for x in bufs if x is not self._held and all(x is not q for q in self._queue))
                 view, got = memoryview(b), 0
                 while got < self.n:
                     k = self.stream.readinto(view[got:])
                     if not k:
                         return
                     got += k
+                now = time.monotonic()
                 with self._cond:
                     self.count += 1
-                    if self._buf is not None:
+                    if self._last:
+                        self.interval += 0.05 * (min(now - self._last, 1.0) - self.interval)
+                    self._last = now
+                    if len(self._queue) >= self.QUEUE:
+                        self._queue.popleft()
                         self.dropped += 1
-                    self._buf = b
+                    self._queue.append(b)
                     self._cond.notify()
         except (OSError, ValueError):
             return
@@ -398,11 +435,16 @@ class _Latest(threading.Thread):
             self.count = self.dropped = 0
             return c, d
 
-    def get(self, timeout: float) -> bytearray | None:
-        """Das neueste Bild. Es gehört dem Aufrufer bis zum nächsten get()."""
+    @property
+    def backlog(self) -> int:
         with self._cond:
-            self._cond.wait_for(lambda: self._buf is not None or self._done, timeout)
-            b, self._buf = self._buf, None
+            return len(self._queue)
+
+    def get(self, timeout: float) -> bytearray | None:
+        """Das älteste wartende Bild. Es gehört dem Aufrufer bis zum nächsten get()."""
+        with self._cond:
+            self._cond.wait_for(lambda: self._queue or self._done, timeout)
+            b = self._queue.popleft() if self._queue else None
             self._held = b
             return b
 
@@ -410,11 +452,12 @@ class _Latest(threading.Thread):
 class Relay(threading.Thread):
     """Liest einen Originalstream, zeichnet die Privatzonen weich und schreibt ihn unter dem gewohnten Namen zurück."""
 
-    def __init__(self, cam_id: int, quality: str, src: str, dst: str, audio: bool):
+    def __init__(self, cam_id: int, quality: str, src: str, dst: str, audio: bool, full_res: bool = False):
         """src ist die go2rtc-Adresse des Originals ohne Parameter, audio, ob der Ton mit durchgereicht wird."""
         super().__init__(daemon=True, name=f"privacy-{cam_id}-{quality}")
         self.cam_id, self.quality, self.src, self.dst, self.audio = cam_id, quality, src, dst, audio
         self.stream_name = quality
+        self.full_res = full_res  # Hauptstream in voller Auflösung statt höchstens MAX_SIDE
         self.on_slow: Callable[[int], None] | None = None  # Dekodieren kommt nicht mit: der Manager senkt die Bildrate der Kamera
         self.state, self.error, self.fps = "starting", "", 0.0
         self.view = "static"  # bei schwenkbaren Kameras: searching, ok oder moving
@@ -465,9 +508,10 @@ class Relay(threading.Thread):
         level = min(levels.get((self.cam_id, self.quality), 0), len(LEVELS) - 1)
         fps_cap = LEVELS[level] if self.quality == "main" else MAX_FPS
         # Nebenstream: Kameras ohne eigenen liefern hier das volle Bild, für Kacheln reichen 1280 px. Hauptstream: höchstens
-        # 2560 px. 4K weichzuzeichnen und neu zu kodieren kostet mehr als doppelt so viel und überfordert viele Server.
-        side = 1280 if self.quality == "sub" else MAX_SIDE
-        if max(w, h) > side:
+        # 2560 px. 4K weichzuzeichnen und neu zu kodieren kostet mehr als doppelt so viel und überfordert viele Server. Wer
+        # die volle Auflösung will, schaltet sie je Kamera ein (privacy_full_res).
+        side = 1280 if self.quality == "sub" else None if self.full_res else MAX_SIDE
+        if side and max(w, h) > side:
             k = side / max(w, h)
             w, h = max(16, round(w * k / 2) * 2), max(16, round(h * k / 2) * 2)
         self.level, self.out = level, (w, h, fps_cap)
@@ -483,7 +527,7 @@ class Relay(threading.Thread):
             pick = (f"select='gt(st(1,ld(1)+key),0)*if(gte(t,ld(0)),st(0,max(ld(0)+{step:.5f},t-{step / 2:.5f}))*0+1,0)'")
             return subprocess.Popen(
                 [settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-rtsp_transport", "tcp", "-timeout", "15000000",
-                 "-fflags", "nobuffer+discardcorrupt", "-i", self.src + "?video", "-an", "-vf", f"{pick},scale={w}:{h}:flags=area,{DENOISE}",
+                 "-fflags", "nobuffer+discardcorrupt", "-i", self.src + "?video", "-an", "-vf", f"{pick},scale={w}:{h}:flags=area,{DENOISE[self.quality]}",
                  "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-progress", "pipe:2", "-stats_period", "5",
                  "pipe:1"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=w * h * 3,
@@ -493,13 +537,16 @@ class Relay(threading.Thread):
         pace = _Speed(dec.stderr)
         # Kodieren mit niedriger Priorität: Ist der Server knapp, soll das Dekodieren Vorrang haben. Sonst verwirft go2rtc
         # Pakete, und es entstehen kaputte Bilder. Ein langsames Kodieren lässt dagegen nur ganze Bilder aus.
+        # Ungepuffert (bufsize=0): Mit einem Puffer von mehr als einem Bild lag jedes zweite Bild im Puffer und ging erst mit
+        # dem nächsten hinaus. Der Kodierer stempelt nach Ankunft, die Abstände sprangen, und das Bild ruckelte.
         enc = subprocess.Popen(encoder_args(w, h, fps_cap, self.dst, audio), preexec_fn=lambda: os.nice(10),
-                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, bufsize=w * h * 3)
+                               stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, bufsize=0)
         self._procs = [dec, enc]
         n = w * h * 3 // 2
         # Das Dekodieren liest immer mit voller Geschwindigkeit, auch wenn das Weichzeichnen hinterherhinkt. Sonst verwirft
         # go2rtc Pakete, und im Bild stehen graue Blöcke. Ist das Weichzeichnen zu langsam, fällt ein ganzes Bild weg.
-        latest = _Latest(dec.stdout, n)
+        latest = _Frames(dec.stdout, n, 1 / fps_cap)
+        next_at = 0.0  # wann das nächste Bild an den Kodierer geht
         # So viele Bilder pro Sekunde muss das Dekodieren liefern, wenn es mitkommt (die Auswahl oben lässt jedes k-te durch).
         cam_fps = info.get("fps") or 0
 
@@ -570,7 +617,7 @@ class Relay(threading.Thread):
                                     f.close()
                             dec = decoder(fps_cap)
                             self._procs = [dec, enc]
-                            latest, pace = _Latest(dec.stdout, n), _Speed(dec.stderr)
+                            latest, pace = _Frames(dec.stdout, n, 1 / fps_cap), _Speed(dec.stderr)
                             self.level, self.out, self.expected = level, (w, h, fps_cap), expected(fps_cap)
                             began = rate_t = time.time()
                     if time.time() - reported > 60 and (self.behind > 0.3 or level or self.full or self.large or pace.errors):
@@ -634,8 +681,20 @@ class Relay(threading.Thread):
                 else:
                     s.apply_yuv(frame, w, h, openings, s.zones)
                 self.frame_ms.append((time.perf_counter() - t0) * 1000)
+                # Gleichmäßiger Takt: Der Kodierer stempelt jedes Bild mit der Uhrzeit, zu der es ankommt. Kämen sie im Schub,
+                # spielte der Browser ruckelnd ab. Wartet mehr als ein Bild, etwas schneller, damit die Verzögerung klein bleibt.
+                gap, now = latest.interval, time.monotonic()
+                if next_at < now - 2 * gap:
+                    next_at = now  # nach einer Pause oder einem Aussetzer neu ansetzen, nicht hinterherhetzen
+                wait = next_at - now
+                if wait > 0:
+                    self._halt.wait(min(wait, gap * 2))
+                # Fester Fahrplan: das nächste Bild einen Abstand später. Wartet mehr als eins, etwas früher.
+                next_at += gap * (0.8 if latest.backlog > 1 else 1.0)
                 try:
-                    enc.stdin.write(frame.data)
+                    view, off = memoryview(frame).cast("B"), 0
+                    while off < len(view):  # ungepuffert schreibt ein Aufruf womöglich nur einen Teil
+                        off += enc.stdin.write(view[off:]) or 0
                 except (BrokenPipeError, ValueError):
                     err = enc.stderr.read().decode(errors="replace").strip().splitlines() if enc.stderr else []
                     raise RuntimeError(err[-1][-200:] if err else _("The encoder stopped")) from None
@@ -676,6 +735,6 @@ class Relay(threading.Thread):
     def status(self) -> dict:
         ms = self.frame_ms
         return {"stream": self.quality, "state": self.state, "error": self.error, "fps": round(self.fps, 1), "view": self.view,
-                "behind": round(self.behind, 2), "level": self.level, "speed": self.speed, "decode_fps": round(self.decode_fps, 1), "source": list(self.source), "out": list(self.out),
+                "behind": round(self.behind, 2), "level": self.level, "full_res": self.full_res, "speed": self.speed, "decode_fps": round(self.decode_fps, 1), "source": list(self.source), "out": list(self.out),
                 "frame_ms": round(sum(ms) / len(ms), 1) if ms else None}
 
