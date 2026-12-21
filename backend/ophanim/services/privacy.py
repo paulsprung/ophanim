@@ -483,7 +483,7 @@ class Relay(threading.Thread):
             pick = (f"select='gt(st(1,ld(1)+key),0)*if(gte(t,ld(0)),st(0,max(ld(0)+{step:.5f},t-{step / 2:.5f}))*0+1,0)'")
             return subprocess.Popen(
                 [settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-rtsp_transport", "tcp", "-timeout", "15000000",
-                 "-fflags", "nobuffer+discardcorrupt", "-i", self.src + "?video", "-an", "-vf", f"{pick},scale={w}:{h}:flags=fast_bilinear,{DENOISE}",
+                 "-fflags", "nobuffer+discardcorrupt", "-i", self.src + "?video", "-an", "-vf", f"{pick},scale={w}:{h}:flags=area,{DENOISE}",
                  "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-progress", "pipe:2", "-stats_period", "5",
                  "pipe:1"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=w * h * 3,
