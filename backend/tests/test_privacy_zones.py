@@ -300,3 +300,52 @@ def test_tracking_shield_without_fresh_position_blurs_everything(tmp_path, monke
     assert s.current() == [WINDOW]
     s.publish([WINDOW], 0.0, "ok", t=time.time() - 10)  # Relay steht seit 10 s
     assert s.current() is None and s.known() == [WINDOW]
+
+
+def test_fast_blurred_move_never_leaves_the_zone_behind(tmp_path, monkeypatch):
+    """Gemeldet von einer echten Reolink: Nach einer schnellen Fahrt blieb die Zone an ihrer alten Bildstelle stehen.
+    Jetzt ist sie in jedem Bild entweder am Fenster oder, solange die Lage unklar ist, wird alles weichgezeichnet."""
+    tr, _ = _tracker(tmp_path, monkeypatch, start=(1300, 500, 1.0))
+    rng = np.random.default_rng(7)
+
+    def shot(cx, smear, t):
+        g, win = _view(cx, 500, 1.0, t)
+        if smear:
+            k = np.full((1, smear), 1 / smear, np.float32)
+            g = cv2.filter2D(g, -1, k)  # Bewegungsunschärfe
+        g = cv2.add(g, rng.integers(0, 12, g.shape, dtype=np.uint8))  # Rauschen
+        g = cv2.imdecode(cv2.imencode(".jpg", g, [cv2.IMWRITE_JPEG_QUALITY, 35])[1], cv2.IMREAD_GRAYSCALE)  # Kompression
+        return g, win
+
+    cx, frames = 1300, []
+    frames += [(cx, 0)] * 45
+    for _ in range(9):  # 0,6 s, 35 Pixel pro Bild, stark verwischt
+        cx += 70
+        frames.append((cx, 100))
+    frames += [(cx, 0)] * 60
+    for _ in range(9):
+        cx -= 70
+        frames.append((cx, 100))
+    frames += [(cx, 0)] * 60
+    for i, (x, smear) in enumerate(frames):
+        g, win = shot(x, smear, i / 15)
+        polys = tr.step(g, [], t=i / 15)
+        if polys is not None:
+            assert _err(polys, win) < 12, f"Bild {i}: Zone {_err(polys, win):.0f} px neben dem Fenster"
+    assert polys is not None and _err(polys, win) < 2  # am Ende wieder genau
+
+
+def test_sub_stream_follower_tracks_without_map_and_adopts_main(tmp_path, monkeypatch):
+    """Der Nebenstream folgt der Bewegung selbst (ohne Verzögerung) und übernimmt die genaue Lage vom Hauptstream."""
+    monkeypatch.setattr(privacy_track.settings, "data_dir", tmp_path)
+    g, win = _view(1500, 500, 1.0, 0)
+    f = privacy_track.Tracker([win], None, follower=True)
+    assert f.step(g, [], t=0) is None  # ohne Lage vom Hauptstream weiß er nichts
+    f.adopt(np.eye(3))
+    cx = 1500
+    for i in range(1, 50):
+        cx += 10
+        g, truth = _view(cx, 500, 1.0, i / 15)
+        polys = f.step(g, [], t=i / 15)
+        assert polys is not None and _err(polys, truth) < 4
+    assert not tmp_path.joinpath("privacy").exists()  # der Nebenstream legt keine Karte an
