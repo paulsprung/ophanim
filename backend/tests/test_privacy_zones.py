@@ -400,12 +400,17 @@ def test_health_names_the_overload_and_what_to_set(boss):  # noqa: F811
 
     class Slow:
         stream_name, state, behind, level, source, out = "main", "running", 0.7, 1, (3840, 2160, 25), (2560, 1440, 15)
+        trouble_since = 0.0
 
     manager.relays[cid] = [Slow()]
     try:
         with session() as db:
             found = [f for f in health.security_findings(db) if "keep up" in f["text"]]
         assert found and "3840×2160" in found[0]["text"] and "at most 15 images" in found[0]["text"]
+        # Nur kurz gehakt (unter einer Minute) und volle Stufe: kein Hinweis.
+        Slow.level, Slow.trouble_since = 0, time.time() - 20
+        with session() as db:
+            assert not [f for f in health.security_findings(db) if "keep up" in f["text"]]
         assert found[0]["link"].endswith(f"/cameras/{cid}/settings")
     finally:
         manager.relays.pop(cid, None)

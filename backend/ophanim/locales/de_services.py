@@ -231,5 +231,5 @@ DE: dict[str, str] = {
     "{name}: the SD card records the privacy zone without the blur.": "{name}: Die SD-Karte nimmt die Privatzone ohne Weichzeichnen auf.",
     "The camera stream ended": "Der Kamerastream ist abgebrochen",
     "The encoder stopped": "Das Kodieren wurde abgebrochen",
-    "{name}: the server cannot keep up with the privacy zone at {w}×{h} and {fps} images per second. Ophanim uses {ofps} images per second for now. Set the camera's main stream to at most 15 images per second and 2560×1440, or give the server more CPU cores.": "{name}: Der Server kommt mit der Privatzone bei {w}×{h} und {fps} Bildern pro Sekunde nicht hinterher. Ophanim nutzt vorerst {ofps} Bilder pro Sekunde. Stell den Hauptstream der Kamera auf höchstens 15 Bilder pro Sekunde und 2560×1440, oder gib dem Server mehr CPU-Kerne.",
+    "{name}: the server cannot keep up with the privacy zone ({w}×{h} from the camera). Ophanim uses {ofps} images per second for now. Set the camera's main stream to at most 15 images per second and 2560×1440, or give the server more CPU cores.": "{name}: Der Server kommt mit der Privatzone nicht hinterher ({w}×{h} von der Kamera). Ophanim nutzt vorerst {ofps} Bilder pro Sekunde. Stell den Hauptstream der Kamera auf höchstens 15 Bilder pro Sekunde und 2560×1440, oder gib dem Server mehr CPU-Kerne."
 }

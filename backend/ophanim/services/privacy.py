@@ -306,7 +306,7 @@ def _gap(a: np.ndarray, b: np.ndarray) -> float:
 
 
 class _Speed(threading.Thread):
-    """Liest die Fortschrittsmeldungen von ffmpeg (-progress) und merkt sich das Tempo gegenüber Echtzeit."""
+    """Liest die Fortschrittsmeldungen von ffmpeg (-progress) und merkt sich das aktuelle Tempo gegenüber Echtzeit."""
 
     def __init__(self, stream):
         super().__init__(daemon=True, name="privacy-speed")
@@ -314,12 +314,19 @@ class _Speed(threading.Thread):
         self.start()
 
     def run(self) -> None:
+        # ffmpegs eigenes "speed=" ist ein Durchschnitt seit dem Start, samt Verbindungsaufbau. Gebraucht wird das Tempo
+        # jetzt: wie viel Videozeit seit der letzten Meldung verarbeitet wurde, geteilt durch die vergangene Uhrzeit.
+        last: tuple[float, int] | None = None
         with contextlib.suppress(OSError, ValueError):
             for raw in self.stream:
                 line = raw.decode(errors="replace").strip()
-                if line.startswith("speed=") and line.endswith("x"):
-                    with contextlib.suppress(ValueError):
-                        self.value = float(line[6:-1])
+                if not line.startswith("out_time_us="):
+                    continue
+                with contextlib.suppress(ValueError):
+                    us, now = int(line[12:]), time.monotonic()
+                    if last and now - last[0] > 1:
+                        self.value = (us - last[1]) / 1e6 / (now - last[0])
+                    last = (now, us)
 
 
 class _Latest(threading.Thread):
@@ -393,6 +400,7 @@ class Relay(threading.Thread):
         self.dropped = self.decoded = 0  # Bilder, die das Weichzeichnen nicht geschafft hat, und alle dekodierten
         self.expected = self.decode_fps = 0.0  # Bilder pro Sekunde, die das Dekodieren liefern sollte und liefert
         self.speed: float | None = None  # Tempo des Dekodierens gegenüber Echtzeit (1,0 = kommt mit)
+        self.trouble_since = 0.0  # seit wann es hakt (0 = gerade nicht)
         self.level, self.source, self.out = 0, (0, 0, 0), (0, 0, 0)  # Stufe, Kamerabild und weichgezeichnetes Bild (B, H, fps)
         self.frame_ms: deque[float] = deque(maxlen=50)
         self._halt = threading.Event()
@@ -507,6 +515,11 @@ class Relay(threading.Thread):
                     # Livestrom 1,0. Die Bildrate der Kamera taugt dafür nicht: Nachts belichten viele Kameras länger und
                     # liefern weniger Bilder, als sie angeben.
                     self.speed = pace.value
+                    # Für den Hinweis: erst, wenn es mindestens eine Minute anhält. Kurz nach einem Neustart hakt es immer.
+                    if self.behind > 0.3:
+                        self.trouble_since = self.trouble_since or time.time()
+                    elif self.behind < 0.2:
+                        self.trouble_since = 0.0
                     if self.quality == "main" and time.time() - began > 25:
                         decode_slow = self.speed is not None and self.speed < 0.9
                         if decode_slow and self.on_slow and not asked:
@@ -626,6 +639,6 @@ class Relay(threading.Thread):
     def status(self) -> dict:
         ms = self.frame_ms
         return {"stream": self.quality, "state": self.state, "error": self.error, "fps": round(self.fps, 1), "view": self.view,
-                "behind": round(self.behind, 2), "level": self.level, "source": list(self.source), "out": list(self.out),
+                "behind": round(self.behind, 2), "level": self.level, "speed": self.speed, "decode_fps": round(self.decode_fps, 1), "source": list(self.source), "out": list(self.out),
                 "frame_ms": round(sum(ms) / len(ms), 1) if ms else None}
 
