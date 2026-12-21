@@ -166,7 +166,9 @@ class Shield:
 
     def mask(self, w: int, h: int, openings, polys, pad: float = 0.0) -> tuple[np.ndarray, tuple[int, int, int, int]]:
         """Maske in Bildgröße: 255 = weichzeichnen, dazu das umschließende Rechteck. polys None: das ganze Bild."""
-        grow = max(1, w // 400) + round(pad)
+        # Der Rand wächst mit dem Tempo der Kamera, aber höchstens um 4 % der Bildbreite. Sonst könnte ein einzelner falscher
+        # Schritt die Zone über das ganze Bild ziehen.
+        grow = max(1, w // 400) + min(round(pad), w // 25)
         key = (w, h, grow, None if polys is None else tuple(round(v * 2000) for z in polys for p in z for v in p), tuple(openings))
         hit = self._masks.get(key)
         if hit is not None:
@@ -313,6 +315,7 @@ class _Speed(threading.Thread):
     def __init__(self, stream):
         super().__init__(daemon=True, name="privacy-speed")
         self.stream, self.value = stream, None
+        self.errors, self.last_error = 0, ""
         self.start()
 
     def run(self) -> None:
@@ -322,6 +325,10 @@ class _Speed(threading.Thread):
         with contextlib.suppress(OSError, ValueError):
             for raw in self.stream:
                 line = raw.decode(errors="replace").strip()
+                if line.startswith("["):  # Meldung des Decoders: beschädigte oder fehlende Daten im Strom der Kamera
+                    self.errors += 1
+                    self.last_error = line[:160]
+                    continue
                 if not line.startswith("out_time_us="):
                     continue
                 with contextlib.suppress(ValueError):
@@ -403,6 +410,7 @@ class Relay(threading.Thread):
         self.expected = self.decode_fps = 0.0  # Bilder pro Sekunde, die das Dekodieren liefern sollte und liefert
         self.speed: float | None = None  # Tempo des Dekodierens gegenüber Echtzeit (1,0 = kommt mit)
         self.trouble_since = 0.0  # seit wann es hakt (0 = gerade nicht)
+        self.full = self.large = 0  # Bilder ganz weich (Lage unklar) und mit sehr großer Zone, seit der letzten Logzeile
         self.level, self.source, self.out = 0, (0, 0, 0), (0, 0, 0)  # Stufe, Kamerabild und weichgezeichnetes Bild (B, H, fps)
         self.frame_ms: deque[float] = deque(maxlen=50)
         self._halt = threading.Event()
@@ -553,14 +561,17 @@ class Relay(threading.Thread):
                             latest, pace = _Latest(dec.stdout, n), _Speed(dec.stderr)
                             self.level, self.out, self.expected = level, (w, h, fps_cap), expected(fps_cap)
                             began = rate_t = time.time()
-                    if time.time() - reported > 60 and (self.behind > 0.3 or level):
-                        # Damit sich der Engpass aus dem Log ablesen lässt.
+                    if time.time() - reported > 60 and (self.behind > 0.3 or level or self.full or self.large or pace.errors):
+                        # Damit sich aus dem Log ablesen lässt, was hakt: Dekodieren, Weichzeichnen, Verfolgung oder der Strom.
                         reported = time.time()
                         ms = self.frame_ms
                         log.info("Privacy zone camera %s (%s): camera %sx%s at %s/s, decoding at %s x real time, %.1f images/s, "
-                                 "blurred %.1f/s, %.0f ms per image, skipped %d of %d, level %s", self.cam_id, self.quality,
-                                 *self.source, self.speed, self.decode_fps, self.fps, sum(ms) / len(ms) if ms else 0,
-                                 self.dropped, self.decoded, level)
+                                 "blurred %.1f/s, %.0f ms per image, skipped %d of %d, level %s, whole image blurred %d, "
+                                 "large zone %d, decoder errors %d%s", self.cam_id, self.quality, *self.source,
+                                 None if self.speed is None else round(self.speed, 2), self.decode_fps, self.fps,
+                                 sum(ms) / len(ms) if ms else 0, self.dropped, self.decoded, level, self.full, self.large,
+                                 pace.errors, f" (last: {pace.last_error})" if pace.errors else "")
+                        self.full = self.large = pace.errors = 0
                 t0 = time.perf_counter()
                 frame = np.frombuffer(buf, np.uint8)  # beschreibbar, keine Kopie (siehe _Latest)
                 s = shields.get(self.cam_id)
@@ -575,6 +586,7 @@ class Relay(threading.Thread):
                         log.info("Privacy zone camera %s: %s", self.cam_id,
                                  "position unclear, whole image blurred" if tracker.state == "searching" else "zone found, following the camera")
                     self.view = tracker.state
+                    self._count(polys)
                     s.apply_yuv(frame, w, h, openings, polys, tracker.blur_speed)
                 elif tracker:
                     main_H, main_state, main_speed = s.main_view()
@@ -605,6 +617,7 @@ class Relay(threading.Thread):
                         # wenigen Bilder lieber alles weich.
                         polys = None
                     self.view = tracker.state if polys is not None else "searching"
+                    self._count(polys)
                     s.apply_yuv(frame, w, h, openings, polys, speed)
                 else:
                     s.apply_yuv(frame, w, h, openings, s.zones)
@@ -629,6 +642,16 @@ class Relay(threading.Thread):
             for f in (dec.stdout, dec.stderr, enc.stdin, enc.stderr):
                 with contextlib.suppress(Exception):
                     f.close()
+
+    def _count(self, polys) -> None:
+        """Für die Diagnose: Bilder, die ganz oder fast ganz weichgezeichnet wurden."""
+        if polys is None:
+            self.full += 1
+        elif polys:
+            xs = [x for z in polys for x, _y in z]
+            ys = [y for z in polys for _x, y in z]
+            if (min(max(xs), 1) - max(min(xs), 0)) * (min(max(ys), 1) - max(min(ys), 0)) > 0.6:
+                self.large += 1
 
     @property
     def behind(self) -> float:
