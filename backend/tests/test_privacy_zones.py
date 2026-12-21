@@ -441,3 +441,27 @@ def test_camera_frame_rate_is_lowered_once_when_decoding_is_too_slow(boss):  # n
         assert row and row.user == "system" and "fps_main=15" in row.detail
     finally:
         manager.links.pop(cid, None)
+
+
+def test_latest_frame_reader_never_hands_out_a_torn_image():
+    """Das Dekodieren schreibt in feste Puffer, ohne Kopie. Ein ausgegebenes Bild darf nie halb überschrieben sein."""
+    import io
+    import threading as _th
+
+    n = 64 * 1024
+    data = b"".join(bytes([i]) * n for i in range(200))
+
+    class Slow(io.BytesIO):
+        def readinto(self, b):
+            time.sleep(0.0005)
+            return super().readinto(b[: n // 4])  # in Stücken, wie aus einer Pipe
+
+    lat = privacy._Latest(Slow(data), n)
+    seen = []
+    while (b := lat.get(2)) is not None:
+        first = b[0]
+        time.sleep(0.003)  # langsames Weichzeichnen, der Leser schreibt derweil weiter
+        assert b.count(first) == n, "Bild wurde während der Verarbeitung überschrieben"
+        seen.append(first)
+    assert seen == sorted(seen) and len(seen) > 10  # immer das neueste, in der richtigen Reihenfolge
+    assert not any(t.name == "privacy-read" and t.is_alive() for t in _th.enumerate() if t is lat)

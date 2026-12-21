@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 from reolink_aio.exceptions import CredentialsInvalidError, LoginError, ReolinkError
 from sqlalchemy import func, select
 
-from .. import audit, permissions
+from .. import audit, i18n, permissions
 from ..config import settings
 from ..db import now
 from ..i18n import _
@@ -425,6 +425,10 @@ async def controls(cid: int, c: Ctx = Depends(ctx)):
     return _link(cid).controls()
 
 
+# Einstellungen, nach denen die Kamera ihren Videostrom neu aufbaut.
+STREAM_CONTROLS = {"encoding", "bitrate_main", "fps_main", "bitrate_sub", "fps_sub"}
+
+
 class ControlIn(BaseModel):
     key: str = Field(max_length=60)
     value: bool | int | str
@@ -441,7 +445,15 @@ async def set_control(cid: int, body: ControlIn, c: Ctx = Depends(ctx)):
     link = _link(cid)
     await _cmd(c, lambda: link.set_control(body.key, body.value))
     audit.by(c, "camera_setting", cam.name, f"{body.key}={body.value}")
-    return link.controls()
+    out = link.controls()
+    if body.key in STREAM_CONTROLS and privacy.zones_of(cam):
+        # Die Kamera startet ihren Strom neu. Das Weichzeichnen danach auch: mit den neuen Werten und wieder voller Stufe.
+        async def again():
+            await asyncio.sleep(8)
+            await manager.apply(cid)
+
+        i18n.detached(again())
+    return out
 
 
 # ---------------------------------------------------------------- SD-Karte

@@ -167,6 +167,9 @@ class Manager:
         log.warning("%s: the server cannot decode the main stream fast enough for the privacy zone, frame rate lowered from %s to %s",
                     name, ctl["value"], target)
         await asyncio.to_thread(audit.log, "system", "", "camera_setting", name, f"fps_main={target} (privacy zone, was {ctl['value']})")
+        # Die Kamera baut ihren Strom neu auf. Danach das Weichzeichnen neu starten, mit der neuen Bildrate und voller Stufe.
+        await asyncio.sleep(8)
+        await self.apply(cam_id)
 
     def _shield(self, cam: Camera) -> bool:
         from .privacy_track import remove_map
