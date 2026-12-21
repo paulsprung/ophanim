@@ -97,7 +97,7 @@ function RuleDialog({ r, users, webhook, onClose, onSaved }: { r: Rule; users: U
   const can = new Set([...ALWAYS, ...chosen.flatMap(camLabels), ...f.labels]);
   const rest = Object.keys(LABELS).filter((l) => !can.has(l)), hidden = rest.length > 0;
   const shown = [...Object.keys(LABELS).filter((l) => can.has(l)), ...(more ? rest : [])];
-  const zones = [...new Set(chosen.flatMap((c) => (full[c.id]?.zones ?? []).filter((z) => z.mode !== "ignore").map((z) => z.name)))];
+  const zones = [...new Set(chosen.flatMap((c) => (full[c.id]?.zones ?? []).filter((z) => z.mode === "include").map((z) => z.name)))];
   // Ein gespeicherter Name, den es an keiner der Kameras mehr gibt, bleibt wählbar, ist aber als solcher erkennbar.
   const lost = !!f.zone && !zones.includes(f.zone);
   const zoneOpts = [{ value: "", label: t("All zones") }, ...zones.map((z) => ({ value: z, label: z })), ...(lost ? [{ value: f.zone, label: Object.keys(full).length ? t("{name} (not found)", { name: f.zone }) : f.zone }] : [])];

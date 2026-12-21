@@ -164,7 +164,13 @@ Three things to know when granting permissions:
 
 - Defaults: 72 hours retention, **audio off** (§ 201 StGB).
 - Signs (Art. 13 GDPR), an entry in the record of processing activities and often co-determination by the works council (§ 87 (1) no. 6 BetrVG) are required.
-- The camera itself blacks out privacy zones: draw the areas in the Reolink app, turn them on and off in Ophanim.
+- Privacy zones in Ophanim (camera page, Detection, Zones) blur windows and similar areas before anything is recorded, shown
+  or saved as an image. A person in the room in front of the zone becomes sharp; whoever lies entirely inside the zone counts
+  as outside (no event, no face recognition). The rule: someone in the room reaches below the lower edge of the zone, someone
+  outside behind the glass does not. Only the server AI sees the original, in memory. The camera's SD card records without
+  the blur, so Ophanim neither shows nor imports it for such a camera. Costs about one to two CPU cores per camera.
+- Alternatively the camera itself blacks out privacy zones (always black, also when someone stands in front): draw the areas
+  in the Reolink app, turn them on and off in Ophanim.
 - The audit log records who viewed or exported which camera and when. Each entry carries a checksum over itself and its
   predecessor, computed with a key from `secret.key`. Changed, truncated or recomputed entries show up in the check. Anyone
   with root on the server also has the key and can get around this.
@@ -316,6 +322,7 @@ Two independent code reviews found vulnerabilities before release. All known one
 - Talk needs a camera whose RTSP service offers a back channel. With Reolink this depends on model and firmware.
 - Not every browser plays H.265. Live view is then transcoded on the server (costs CPU), for playback use SD.
 - Server AI zones are image coordinates. On pan-tilt cameras they only fit in the home position.
+- A privacy zone only lets people through who the server AI recognises. Without it, or while it misses someone, the zone stays blurred.
 
 ## Development
 

@@ -62,6 +62,7 @@ const de: Record<string, string> = {
   "Person in Hof at night": "Person nachts im Hof",
   "Premises": "Betriebsgelände",
   "Door": "Tür",
+  "Window": "Fenster",
   "UPS and air conditioning": "USV und Klima",
   "Barrier": "Schranke",
   "Gatehouse": "Pförtner",

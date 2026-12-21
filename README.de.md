@@ -165,7 +165,13 @@ Drei Dinge solltest du beim Vergeben wissen:
 
 - Voreinstellung: 72 Stunden Aufbewahrung, **Ton aus** (§ 201 StGB).
 - Hinweisschilder (Art. 13 DSGVO), Eintrag ins Verarbeitungsverzeichnis und oft Mitbestimmung des Betriebsrats (§ 87 Abs. 1 Nr. 6 BetrVG) sind nötig.
-- Privatzonen schwärzt die Kamera selbst: Flächen in der Reolink-App zeichnen, in Ophanim ein- und ausschalten.
+- Privatzonen in Ophanim (Kameraseite, Erkennung, Zonen) zeichnen Fenster und Ähnliches weich, bevor etwas aufgenommen, gezeigt oder
+  als Bild gespeichert wird. Wer im Raum vor der Zone steht, wird scharf. Wer ganz in der Zone liegt, gilt als draußen (kein Ereignis,
+  keine Gesichtserkennung). Die Regel: Wer im Raum steht, reicht unter den unteren Rand der Zone, wer draußen hinter der Scheibe ist,
+  nicht. Das Original sieht nur die Server-KI, im Arbeitsspeicher. Die SD-Karte der Kamera nimmt ohne Weichzeichnen auf, deshalb zeigt
+  und übernimmt Ophanim sie bei so einer Kamera nicht. Kostet etwa ein bis zwei CPU-Kerne je Kamera.
+- Alternativ schwärzt die Kamera Privatzonen selbst (immer schwarz, auch wenn jemand davor steht): Flächen in der Reolink-App zeichnen,
+  in Ophanim ein- und ausschalten.
 - Das Protokoll hält fest, wer wann welche Kamera angesehen oder exportiert hat. Jeder Eintrag trägt eine Prüfsumme über sich und seinen
   Vorgänger, berechnet mit einem Schlüssel aus `secret.key`. Geänderte, am Ende abgeschnittene oder neu berechnete Einträge fallen bei der
   Prüfung auf. Wer Root auf dem Server hat, hat auch den Schlüssel und kann das umgehen.
@@ -314,6 +320,7 @@ Zwei unabhängige Prüfungen des Codes haben vor der Veröffentlichung Lücken g
 - Durchsagen brauchen eine Kamera, deren RTSP-Dienst einen Rückkanal anbietet. Das ist bei Reolink je nach Modell und Firmware verschieden.
 - H.265 spielt nicht jeder Browser ab. Live wird dann auf dem Server umgerechnet (kostet CPU), in der Wiedergabe nimmst du SD.
 - Zonen der Server-KI sind Bildkoordinaten. Bei schwenkbaren Kameras passen sie nur in der Grundposition.
+- Eine Privatzone lässt nur Personen durch, die die Server-KI erkennt. Ohne sie, oder solange sie jemanden übersieht, bleibt die Zone unscharf.
 
 ## Entwicklung
 

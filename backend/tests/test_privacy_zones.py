@@ -1,0 +1,184 @@
+"""Privatzonen: Weichzeichnen, Freigabe für Personen im Raum, keine Wege am Weichzeichnen vorbei."""
+
+import asyncio
+import time
+
+import cv2
+import numpy as np
+from test_app import Camera, add_cam, boss, clean, client, session  # noqa: F401
+
+from ophanim.models import Camera as CameraModel
+from ophanim.services import go2rtc, privacy
+from ophanim.services.detector import CameraDetector
+
+# Fenster wie im Serverraum: Scheibe oben in der Mitte, darunter Wand und Heizkörper.
+WINDOW = [(0.27, 0.10), (0.61, 0.10), (0.61, 0.56), (0.27, 0.56)]
+ZONE = {"name": "Fenster", "mode": "privacy", "points": WINDOW, "labels": [], "dwell": 0}
+
+
+def _cam(**kw) -> Camera:
+    return CameraModel(id=7, name="Serverraum", kind="rtsp", enabled=True, zones=[ZONE], **kw)
+
+
+def test_rule_inside_room_or_behind_the_glass():
+    z = [WINDOW]
+    # Im Raum vor dem Fenster: reicht weit unter das Fensterbrett.
+    assert privacy.in_room((0.35, 0.25, 0.50, 0.95), z)
+    # Draußen auf der Straße: klein und ganz in der Scheibe.
+    assert not privacy.in_room((0.40, 0.40, 0.42, 0.48), z)
+    # Draußen direkt an der Scheibe: die Wand verdeckt den Unterkörper, der Rahmen endet am Fensterbrett.
+    assert not privacy.in_room((0.35, 0.20, 0.50, 0.56), z)
+    # Knapp darunter reicht nicht, es braucht einen deutlichen Abstand.
+    assert not privacy.in_room((0.35, 0.20, 0.50, 0.575), z)
+    # Neben dem Fenster: ohnehin im Raum.
+    assert privacy.in_room((0.70, 0.30, 0.80, 0.90), z)
+
+
+def _frame(w=320, h=180) -> np.ndarray:
+    rng = np.random.default_rng(1)
+    return rng.integers(0, 255, (h, w, 3), np.uint8)
+
+
+def _detail(img: np.ndarray, x1, y1, x2, y2) -> float:
+    h, w = img.shape[:2]
+    roi = img[int(y1 * h):int(y2 * h), int(x1 * w):int(x2 * w)].astype(np.float32)
+    return float(np.abs(np.diff(roi, axis=1)).mean())
+
+
+def test_zone_is_blurred_and_rest_untouched():
+    s = privacy.Shield([WINDOW])
+    raw = _frame()
+    out = s.apply(raw.copy(), openings=[])
+    assert _detail(out, 0.3, 0.15, 0.58, 0.5) < _detail(raw, 0.3, 0.15, 0.58, 0.5) / 4
+    assert np.array_equal(out[150:, :], raw[150:, :])  # unter dem Fenster bleibt alles, wie es ist
+    assert np.array_equal(out[:, 260:], raw[:, 260:])
+
+
+def test_person_in_room_is_sharp_and_hold_expires():
+    s = privacy.Shield([WINDOW])
+    person = (0.38, 0.25, 0.48, 0.95)
+    s.people([person], t=100.0)
+    assert s.openings(t=100.5) and not s.openings(t=100.0 + privacy.HOLD + 0.1)
+    raw = _frame()
+    out = s.apply(raw.copy(), openings=[person])
+    assert np.array_equal(out[60:100, 125:150], raw[60:100, 125:150])  # Oberkörper vor der Scheibe: scharf
+    assert _detail(out, 0.28, 0.15, 0.32, 0.5) < _detail(raw, 0.28, 0.15, 0.32, 0.5) / 4  # daneben: weich
+
+
+def test_window_beside_the_person_stays_blurred():
+    """Wer draußen direkt neben der Person im Raum vorbeigeht, bleibt unscharf. Frei wird nur eine Ellipse um die Person."""
+    s = privacy.Shield([WINDOW])
+    raw = _frame()
+    out = s.apply(raw.copy(), openings=[(0.38, 0.25, 0.48, 0.95)])
+    assert _detail(out, 0.51, 0.2, 0.58, 0.5) < _detail(raw, 0.51, 0.2, 0.58, 0.5) / 4  # rechts neben der Person
+    assert not np.array_equal(out[46:52, 122:126], raw[46:52, 122:126])  # Ecke neben dem Kopf
+
+
+def test_moving_person_leaves_no_sharp_trail():
+    s = privacy.Shield([WINDOW])
+    s.people([(0.30, 0.25, 0.40, 0.95)], t=10.0)
+    s.people([(0.33, 0.25, 0.43, 0.95)], t=10.2)
+    assert len(s.openings(t=10.3)) == 1
+
+
+def test_yuv_relay_frame_blurs_all_planes():
+    s = privacy.Shield([WINDOW])
+    w, h = 320, 180
+    frame = np.random.default_rng(2).integers(0, 255, w * h * 3 // 2, np.uint8)
+    before = frame.copy()
+    s.apply_yuv(frame, w, h, [])
+    y0, y1 = before[:w * h].reshape(h, w), frame[:w * h].reshape(h, w)
+    assert np.abs(np.diff(y1[30:90, 100:180].astype(int), axis=1)).mean() < np.abs(np.diff(y0[30:90, 100:180].astype(int), axis=1)).mean() / 4
+    u0, u1 = before[w * h:w * h * 5 // 4].reshape(h // 2, w // 2), frame[w * h:w * h * 5 // 4].reshape(h // 2, w // 2)
+    assert not np.array_equal(u0[15:45, 50:90], u1[15:45, 50:90])
+    assert np.array_equal(y0[150:], y1[150:])
+
+
+def test_go2rtc_never_serves_the_original_under_the_usual_names():
+    cam = _cam(main_url=__import__("ophanim.security", fromlist=["x"]).encrypt("rtsp://user:pw@10.0.0.5/main"))
+    g = go2rtc.Go2rtc()
+    streams = g._streams_for(cam)
+    assert streams["cam7_main"] == go2rtc.NOWHERE and streams["cam7_sub"] == go2rtc.NOWHERE
+    assert streams["cam7_main_raw"].startswith("rtsp://user:pw@10.0.0.5")
+    assert "raw" not in streams["cam7_h264"]
+    # Die tote Quelle führt wirklich nirgends hin.
+    assert go2rtc.NOWHERE.startswith("rtsp://127.0.0.1:1/")
+    plain = CameraModel(id=8, name="Tor", kind="rtsp", enabled=True, zones=[{**ZONE, "mode": "ignore"}],
+                        main_url=cam.main_url)
+    assert set(g._streams_for(plain)) == {"cam8_main", "cam8_sub", "cam8_h264"}
+
+
+def test_encoder_reads_only_from_the_pipe_and_writes_locally():
+    args = privacy.encoder_args(2560, 1440, 20, "rtsp://127.0.0.1:8554/cam7_main", ("rtsp://127.0.0.1:8554/cam7_main_raw?audio", "aac"))
+    assert args[args.index("-i") + 1] == "pipe:0"
+    assert args[-1] == "rtsp://127.0.0.1:8554/cam7_main"
+    assert "-g" in args and args[args.index("-g") + 1] == "40"
+    assert privacy.encoder_args(640, 360, 15, "rtsp://x/y", None).count("-i") == 1
+
+
+def test_camera_snapshot_is_blurred():
+    privacy.shields[7] = privacy.Shield([WINDOW])
+    try:
+        ok, jpg = cv2.imencode(".jpg", _frame(640, 360))
+        out = asyncio.run(privacy.blur_jpeg(7, jpg.tobytes()))
+        img = cv2.imdecode(np.frombuffer(out, np.uint8), cv2.IMREAD_COLOR)
+        raw = cv2.imdecode(np.frombuffer(jpg.tobytes(), np.uint8), cv2.IMREAD_COLOR)
+        assert _detail(img, 0.3, 0.15, 0.58, 0.5) < _detail(raw, 0.3, 0.15, 0.58, 0.5) / 4
+        # Unlesbares gibt es nicht ungefiltert zurück.
+        assert asyncio.run(privacy.blur_jpeg(7, b"kein bild")) is None
+    finally:
+        privacy.shields.pop(7, None)
+    assert asyncio.run(privacy.blur_jpeg(7, b"egal")) == b"egal"  # ohne Zone unverändert
+
+
+def _detector(**kw) -> CameraDetector:
+    cam = _cam(detect_labels=["person"], detect_threshold=0.5, detect_motion_events=False, motion_sensitivity=50, detect_server=True, **kw)
+    reports = []
+    shield = privacy.Shield(privacy.zones_of(cam))
+    d = CameraDetector(cam, "rtsp://127.0.0.1/cam7_sub_raw", 640, 360, None, lambda *a: reports.append(a), shield)
+    d.reports = reports
+    return d
+
+
+def test_detector_frees_people_in_room_and_ignores_people_outside():
+    d = _detector()
+    size = np.array([d.w, d.h, d.w, d.h], np.float32)
+    outside = np.array([0.40, 0.40, 0.42, 0.48]) * size
+    inside = np.array([0.35, 0.25, 0.50, 0.95]) * size
+    d._free([("person", 0.9, outside)], 50.0)
+    assert d.shield.openings(t=50.1) == []
+    d._free([("person", 0.9, inside), ("vehicle", 0.9, inside)], 50.0)
+    assert len(d.shield.openings(t=50.1)) == 1
+    # Ereignisse: draußen zählt nicht, drinnen schon.
+    tr = type("T", (), {"label": "person", "zones": {}})()
+    assert d._zone(tr, [0.40, 0.40, 0.42, 0.48], 50.0) is None
+    assert d._zone(tr, [0.35, 0.25, 0.50, 0.95], 50.0) == ""
+    # Bewegung hinter der Scheibe zählt nicht.
+    assert d._mask is not None and d._mask[int(0.3 * d.h), int(0.4 * d.w)] == 0 and d._mask[int(0.9 * d.h), int(0.4 * d.w)] == 255
+
+
+def test_detector_without_server_ai_only_frees():
+    d = _detector()
+    cam = _cam(detect_labels=["person"], detect_threshold=0.5, detect_motion_events=True, motion_sensitivity=50, detect_server=False)
+    d2 = CameraDetector(cam, "x", 640, 360, None, lambda *a: None, privacy.Shield(privacy.zones_of(cam)))
+    assert d2.labels == set() and not d2.want_motion and d2.shield is not None
+    assert d.labels == {"person"}
+
+
+def test_privacy_zone_via_api_and_sd_card_is_closed(boss):  # noqa: F811
+    cid = add_cam()
+    cam = boss.get(f"/api/cameras/{cid}").json()
+    base = {k: cam[k] for k in ("name", "location", "kind", "host", "channel", "username", "transport", "enabled", "position", "record_mode",
+                                "record_sub", "record_audio", "record_schedule", "retention_hours", "event_retention_hours", "pre_seconds",
+                                "post_seconds", "detect_camera", "detect_server", "detect_labels", "detect_motion_events", "detect_threshold",
+                                "motion_sensitivity")}
+    assert boss.put(f"/api/cameras/{cid}", json={**base, "zones": [{**ZONE, "mode": "peek"}]}).status_code == 422
+    r = boss.put(f"/api/cameras/{cid}", json={**base, "zones": [ZONE]})
+    assert r.status_code == 200, r.text
+    assert boss.get(f"/api/cameras/{cid}").json()["zones"][0]["mode"] == "privacy"
+    t = time.time()
+    for path in (f"/api/cameras/{cid}/sd?start={t - 600}&end={t}", f"/api/cameras/{cid}/sd/stream?start={t - 600}&end={t - 60}"):
+        r = boss.get(path)
+        assert r.status_code == 409 and "privacy zone" in r.json()["detail"], path
+    r = boss.post(f"/api/cameras/{cid}/sd/import", json={"start": t - 600, "end": t - 60})
+    assert r.status_code == 409

@@ -61,10 +61,16 @@ export function place(a: Actor, t: number) {
   const p = scene(a.cam).path[a.lane], f = Math.min(1, Math.max(0, (t - a.start) / (a.end - a.start))), k = a.cam === 6 ? Math.min(1, f / 0.18, (1 - f) / 0.18) : a.dir ? f : 1 - f;
   const x = p.x1 + (p.x2 - p.x1) * k, y = p.y1 + (p.y2 - p.y1) * k;
   const depth = 0.55 + 0.45 * Math.min(1, Math.max(0, (y - 0.5) / 0.45)), h = p.size * depth * (a.label === "animal" ? 0.28 : a.label === "vehicle" ? 0.8 : 1);
-  const w = h * (a.label === "vehicle" ? 2.3 : a.label === "animal" ? 1.7 : 0.42) * (9 / 16);
+  const w = h * (a.label === "vehicle" ? 2.3 : a.label === "animal" ? 1.7 : 0.32) * (9 / 16);
   return { x, y, w, h, left: a.cam === 6 ? (p.x2 < p.x1) === f < 0.82 : (p.x2 < p.x1) === a.dir, still: a.cam === 6 && k >= 1 };
 }
 const boxOf = (a: Actor, t: number): [number, number, number, number] => { const p = place(a, t); return [Math.max(0, p.x - p.w / 2), Math.max(0, p.y - p.h), Math.min(1, p.x + p.w / 2), Math.min(1, p.y)]; };
+
+/** Privatzonen je Kamera, von demo/api.ts gesetzt. Gezeichnet wird wie auf dem Server: weich, außer Personen im Raum. */
+export const privacy: Record<number, [number, number][][]> = {};
+const inside = (x: number, y: number, pts: [number, number][]) => { let r = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) r = !r; } return r; };
+/** Dieselbe Regel wie services/privacy.py: Wer im Raum steht, reicht unter den unteren Rand der Zone. */
+export const inRoom = (fx: number, fy: number, zones: [number, number][][]) => !zones.some((z) => inside(fx, Math.min(fy, 0.999), z) || inside(fx, Math.min(fy, 0.999) - 0.03, z));
 
 export const edits = new Map<number, Partial<Ev>>();
 export const extra: Ev[] = [];
@@ -147,6 +153,13 @@ function background(id: number, night: boolean): HTMLCanvasElement {
     for (let i = 0; i <= 10; i++) { const x = 300 + i * 42; g.strokeStyle = "rgb(0 0 0 / 16%)"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, 330); g.lineTo(-160 + i * 131, H); g.stroke(); }
     for (const y of [346, 368, 398, 438, 492]) { g.strokeStyle = "rgb(0 0 0 / 16%)"; g.beginPath(); g.moveTo(300 - (y - 330) * 2.2, y); g.lineTo(720 + (y - 330) * 2.05, y); g.stroke(); }
     poly("#a2abad", 720, 92, W, 0, W, 455, 720, 330); rect("#adb5b6", 300, 92, 420, 238);
+    // Fenster zum Hof: draußen Himmel, Bäume, das Nachbarhaus und ein Gehweg. In Ophanim ist es eine Privatzone.
+    rect("#c4cbcb", 312, 150, 242, 120);
+    rect(grad(0, 156, 0, 262, "#9fb7c6", "#c9d6da"), 318, 156, 230, 106);
+    rect("#d8d2c4", 448, 166, 100, 70); for (let i = 0; i < 6; i++) rect("#7d8b92", 458 + (i % 3) * 30, 176 + Math.floor(i / 3) * 28, 16, 18);
+    for (let i = 0; i < 9; i++) { g.fillStyle = `hsl(${96 + rnd(i, 3, 60) * 20} 22% ${30 + rnd(i, 4, 60) * 10}%)`; g.beginPath(); g.arc(322 + i * 16, 222 - rnd(i, 5, 60) * 14, 14 + rnd(i, 6, 60) * 8, 0, 7); g.fill(); }
+    rect("#8e9192", 318, 236, 230, 26); rect("#a7a9a8", 318, 236, 230, 4);
+    rect("#c4cbcb", 430, 156, 6, 106); rect("#b2babb", 306, 268, 254, 8);
     // Tür mit Sichtfenster und Zutrittsleser
     rect("#4f5a5e", 566, 148, 104, 184); rect("#6e7c80", 573, 155, 90, 177); rect("#b9ccd2", 586, 172, 34, 62); rect("#2c3336", 648, 244, 8, 20); rect("#1d2426", 682, 226, 16, 26); rect("#3fbf7a", 687, 231, 6, 4);
     g.fillStyle = "#e8b53c"; g.beginPath(); g.moveTo(640, 108); g.lineTo(660, 140); g.lineTo(620, 140); g.fill(); g.fillStyle = "#1d1d1d"; g.font = "800 20px sans-serif"; g.fillText("!", 636, 137);
@@ -247,8 +260,10 @@ export function render(cv: HTMLCanvasElement, cam: number, t: number, live: bool
   g.drawImage(background(cam, dark), 0, 0);
   if (live && st.light && dark && !s.indoor) { const r = g.createRadialGradient(W / 2, H * 0.75, 30, W / 2, H * 0.75, 520); r.addColorStop(0, "rgb(255 244 214 / 42%)"); r.addColorStop(1, "rgb(255 244 214 / 0%)"); g.globalCompositeOperation = "lighter"; g.fillStyle = r; g.fillRect(0, 0, W, H); g.globalCompositeOperation = "source-over"; }
   if (cam === 6) for (let i = 0; i < 110; i++) if (rnd(i, Math.floor(t * 3), 77) > 0.4) { const r = i % 5, f = 0.14 + (Math.floor(i / 5) % 4) * 0.06, u = Math.floor(i / 20) + (i % 11), xs = [300, 246, 182, 104, 8, -110], ts = [128, 112, 94, 72, 44, 8], bs = [336, 358, 386, 420, 464, 520], x = xs[r + 1] + (xs[r] - xs[r + 1]) * f, top = ts[r + 1] + (ts[r] - ts[r + 1]) * f, bot = bs[r + 1] + (bs[r] - bs[r + 1]) * f, sz = 1.6 + r * 0.5; g.fillStyle = mono ? "#f2f2f2" : i % 6 ? "#4fd08a" : i % 4 ? "#4aa3ff" : "#f2b441"; g.fillRect(x, top + (bot - top) * (0.08 + u * 0.054), sz, sz); }
+  if (cam === 6 && !dark) passerBy(g, t);
   for (const a of actors(cam, t, t + 0.01)) drawActor(g, a, t, mono);
   g.restore();
+  if (privacy[cam]?.length) frost(g, cv, privacy[cam], actors(cam, t, t + 0.01).map((a) => place(a, t)));
   g.globalAlpha = mono ? 1 : 0.6;
   const n = grain(), ox = Math.floor(Math.random() * 110), oy = Math.floor(Math.random() * 110);
   for (let x = -ox; x < W; x += 220) for (let y = -oy; y < H; y += 220) g.drawImage(n, x, y);
@@ -257,6 +272,39 @@ export function render(cv: HTMLCanvasElement, cam: number, t: number, live: bool
   g.font = "600 17px ui-monospace, Consolas, monospace";
   g.fillStyle = "rgb(0 0 0 / 60%)"; const txt = `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)} ${d.slice(11, 19)}`;
   g.fillText(txt, W - 211, 31); g.fillStyle = "#fff"; g.fillText(txt, W - 212, 30);
+}
+
+/** Draußen vor dem Fenster des Serverraums geht alle 50 Sekunden jemand vorbei. */
+function passerBy(g: CanvasRenderingContext2D, t: number) {
+  const k = (t % 50) / 13;
+  if (k >= 1) return;
+  const x = 310 + k * 250, y = 258;
+  g.save(); g.beginPath(); g.rect(318, 156, 230, 106); g.clip();
+  g.fillStyle = "#3d4a63"; g.fillRect(x - 6, y - 36, 12, 24); g.fillStyle = "#2b2f36"; g.fillRect(x - 5, y - 13, 4, 13); g.fillRect(x + 1, y - 13, 4, 13);
+  g.fillStyle = "#d6a98a"; g.beginPath(); g.arc(x, y - 42, 6, 0, 7); g.fill();
+  g.restore();
+}
+
+/** Weichzeichnen wie auf dem Server: auf 1/48 der Breite verkleinern und wieder vergrößern. Personen im Raum bleiben scharf. */
+const small = document.createElement("canvas");
+function frost(g: CanvasRenderingContext2D, cv: HTMLCanvasElement, zones: [number, number][][], people: ReturnType<typeof place>[]) {
+  small.width = Math.round(W / 48); small.height = Math.round(H / 48);
+  const s = small.getContext("2d")!;
+  s.imageSmoothingQuality = "high"; s.drawImage(cv, 0, 0, small.width, small.height);
+  g.save();
+  g.beginPath();
+  for (const z of zones) { z.forEach(([x, y], i) => (i ? g.lineTo(x * W, y * H) : g.moveTo(x * W, y * H))); g.closePath(); }
+  g.clip();
+  const open = people.filter((p) => inRoom(p.x, p.y, zones));
+  if (open.length) {
+    g.beginPath(); g.rect(0, 0, W, H);
+    // Wie auf dem Server: eine Ellipse um den etwas erweiterten Rahmen, nicht das ganze Rechteck.
+    for (const p of open) { const w = p.w * 1.1, top = p.y - p.h * 1.05, rx = (w / 2) * 1.1 * W, ry = ((p.y - top) / 2) * 1.1 * H; g.moveTo(p.x * W + rx, ((top + p.y) / 2) * H); g.ellipse(p.x * W, ((top + p.y) / 2) * H, rx, ry, 0, 0, Math.PI * 2); }
+    g.clip("evenodd");
+  }
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+  g.drawImage(small, 0, 0, W, H);
+  g.restore();
 }
 
 const imgCache = new Map<string, string>();

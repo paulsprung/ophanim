@@ -18,7 +18,7 @@ from ..db import now
 from ..i18n import _
 from ..models import Camera, CameraGroup, Segment
 from ..security import Ctx, Slots, admin, alarm_limiter, check_fresh, command_limiter, command_slots, ctx, decrypt, encrypt, fresh_admin
-from ..services import reolink, schedule
+from ..services import privacy, reolink, schedule
 from ..services.go2rtc import valid_host, valid_stream_url
 from ..services.manager import manager
 from ..services.media import probe, run_ffmpeg
@@ -29,7 +29,8 @@ router = APIRouter(prefix="/api/cameras")
 
 class Zone(BaseModel):
     name: str = Field(max_length=80)
-    mode: str = Field("include", pattern="^(include|ignore)$")
+    # privacy: Fenster und Ähnliches, wird vor dem Speichern weichgezeichnet. Siehe services/privacy.py.
+    mode: str = Field("include", pattern="^(include|ignore|privacy)$")
     points: list[tuple[float, float]] = Field(min_length=3, max_length=40)
     labels: list[str] = []
     dwell: float = Field(0, ge=0, le=600)
@@ -285,6 +286,12 @@ async def test(body: TestIn, c: Ctx = Depends(fresh_admin)):
 # ---------------------------------------------------------------- Bedienung
 
 
+def _no_privacy_zone(cam: Camera) -> None:
+    """Die SD-Karte nimmt das Original auf. Bei einer Kamera mit Privatzone zeigt Ophanim es deshalb nicht."""
+    if privacy.zones_of(cam):
+        raise HTTPException(409, _("This camera has a privacy zone. The SD card records it without the blur, so Ophanim does not show or import it."))
+
+
 def _link(cid: int) -> reolink.ReolinkLink:
     link = manager.links.get(cid)
     if not link:
@@ -444,6 +451,7 @@ async def set_control(cid: int, body: ControlIn, c: Ctx = Depends(ctx)):
 async def sd_list(cid: int, start: float, end: float, c: Ctx = Depends(ctx)):
     _finite(start, end)
     a = permissions.require(c.db, c.user, cid, "playback")
+    _no_privacy_zone(c.db.get(Camera, cid))
     start = max(start, a.earliest())
     if end <= start or end - start > 2 * 86400:
         raise HTTPException(400, _("Choose a period of at most two days."))
@@ -461,6 +469,7 @@ async def sd_stream(cid: int, start: float, end: float, c: Ctx = Depends(ctx)):
     _finite(start, end)
     cam, a = permissions.get_camera(c.db, c.user, cid, "playback")
     # Ansehen ist kein Export: höchstens eine halbe Stunde am Stück. Längeres geht über den Export mit seiner Freigabe.
+    _no_privacy_zone(cam)
     if start < a.earliest() or end <= start or end - start > SD_PREVIEW_SECONDS:
         raise HTTPException(400, _("You can view at most 30 minutes of the SD card at a time."))
     if "audio" not in a.permissions:
@@ -503,6 +512,7 @@ def sd_import_cap(seconds: float) -> int:
 async def sd_import(cid: int, body: SdImportIn, c: Ctx = Depends(ctx)):
     """Übernimmt eine Aufnahme der SD-Karte in das Archiv, zum Beispiel nach einem Serverausfall."""
     cam, a = permissions.get_camera(c.db, c.user, cid, "configure")
+    _no_privacy_zone(cam)
     # Wer übernimmt, holt alte Aufnahmen ins Archiv. Das darf nur, wer sie auch ansehen (und hören) darf.
     if "playback" not in a.permissions:
         raise HTTPException(403, _("You do not have permission to view recordings of this camera."))

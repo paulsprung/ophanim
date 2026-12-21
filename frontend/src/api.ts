@@ -21,7 +21,7 @@ export interface CamStatus {
   recorders: { stream: string; state: string; error: string; last_segment: number; probe: { codec: string; width: number; height: number; fps: number } | null }[];
   detector: { state: string; fps: number; motion: number } | null;
 }
-export interface Zone { name: string; mode: "include" | "ignore"; points: [number, number][]; labels: string[]; dwell: number }
+export interface Zone { name: string; mode: "include" | "ignore" | "privacy"; points: [number, number][]; labels: string[]; dwell: number }
 export interface Sched { days: number[]; start: string; end: string }
 export interface Camera {
   id: number; name: string; location: string; kind: "reolink" | "rtsp"; enabled: boolean; position: number; group_ids: number[];

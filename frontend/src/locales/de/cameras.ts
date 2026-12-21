@@ -227,5 +227,16 @@ const de: Record<string, string> = {
   "Add people": "Personen hinzufügen",
   "Uses a full-resolution frame when a person is detected.": "Nutzt ein Bild in voller Auflösung, sobald eine Person erkannt wird.",
   "People do not trigger an event here, so nobody is recognised.": "Personen lösen hier kein Ereignis aus, also wird niemand erkannt.",
+  "Without server AI, only privacy zones apply.": "Ohne Server-KI wirken nur Privatzonen.",
+  "Privacy zone: blurred before anything is stored or shown.": "Privatzone: wird weichgezeichnet, bevor etwas gespeichert oder gezeigt wird.",
+  "People in the room in front of the zone become sharp once they reach below its lower edge. Whoever lies entirely inside the zone counts as outside: no event, no face recognition.": "Wer im Raum vor der Zone steht und unter ihren unteren Rand reicht, wird scharf. Wer ganz in der Zone liegt, gilt als draußen: kein Ereignis, keine Gesichtserkennung.",
+  "Ophanim re-encodes this camera for it. That takes about one to two CPU cores, and the live view is about half a second behind.": "Ophanim kodiert das Bild dieser Kamera dafür neu. Das braucht etwa ein bis zwei CPU-Kerne, und das Livebild kommt etwa eine halbe Sekunde später.",
+  "Without server AI, nobody becomes sharp. Recording still works.": "Ohne Server-KI wird niemand scharf. Die Aufnahme läuft trotzdem.",
+  "The camera AI also sees through the window and can report events from outside. Use only the server AI for this camera.": "Die Kamera-KI sieht auch durchs Fenster und kann Ereignisse von draußen melden. Nutze für diese Kamera nur die Server-KI.",
+  "The camera's SD card records without the blur. Ophanim does not show it for this camera.": "Die SD-Karte der Kamera nimmt ohne Weichzeichnen auf. Ophanim zeigt sie für diese Kamera nicht an.",
+  "Turn off SD recording": "SD-Aufnahme ausschalten",
+  "Privacy zone {n}": "Privatzone {n}",
+  "Privacy zone": "Privatzone",
+  "This camera has a privacy zone. The SD card records it without the blur, so Ophanim does not show or import it.": "Diese Kamera hat eine Privatzone. Die SD-Karte nimmt sie ohne Weichzeichnen auf, deshalb zeigt und übernimmt Ophanim sie nicht.",
 };
 export default de;

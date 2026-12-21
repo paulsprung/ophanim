@@ -226,4 +226,9 @@ DE: dict[str, str] = {
     "{name}, event {id}, {score} % match": "{name}, Ereignis {id}, {score} % Übereinstimmung",
     "person #{pid}, event {id}, {score} % match": "Person #{pid}, Ereignis {id}, {score} % Übereinstimmung",
     "The camera sent a response that is too large.": "Die Kamera hat eine zu große Antwort geschickt.",
+    "{name}: the privacy zone cannot be applied, so there is no picture.": "{name}: Die Privatzone lässt sich nicht anwenden, deshalb gibt es kein Bild.",
+    "{name}: without the server AI, people in front of the privacy zone stay blurred.": "{name}: Ohne Server-KI bleiben Personen vor der Privatzone unscharf.",
+    "{name}: the SD card records the privacy zone without the blur.": "{name}: Die SD-Karte nimmt die Privatzone ohne Weichzeichnen auf.",
+    "The camera stream ended": "Der Kamerastream ist abgebrochen",
+    "The encoder stopped": "Das Kodieren wurde abgebrochen",
 }

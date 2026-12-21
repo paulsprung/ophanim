@@ -57,6 +57,12 @@ def stream_name(cam_id: int, quality: str) -> str:
     return f"cam{cam_id}_{quality}"
 
 
+# Quelle der Ziel-Streams einer Kamera mit Privatzone. go2rtc nimmt eingespeiste Bilder nur unter einem Namen an, den es
+# kennt, und ein Stream braucht eine Quelle. Diese führt absichtlich ins Leere: Läuft das Weichzeichnen nicht, gibt es
+# kein Bild, und go2rtc greift nie auf das Original zurück.
+NOWHERE = "rtsp://127.0.0.1:1/ophanim-privacy"
+
+
 def redact(text: str) -> str:
     """Zugangsdaten aus Stream-Adressen gehören nicht ins Log."""
     text = re.sub(r"//[^/@\s]+@", "//***@", text)
@@ -87,6 +93,13 @@ class Go2rtc:
     def rtsp_url(self, cam_id: int, quality: str, audio: bool = False) -> str:
         return f"rtsp://127.0.0.1:{settings.go2rtc_rtsp_port}/{stream_name(cam_id, quality)}?video" + ("&audio" if audio else "")
 
+    def publish_url(self, cam_id: int, quality: str) -> str:
+        return f"rtsp://127.0.0.1:{settings.go2rtc_rtsp_port}/{stream_name(cam_id, quality)}"
+
+    def raw_url(self, cam_id: int, quality: str) -> str:
+        """Original einer Kamera mit Privatzone, ohne Parameter. Nur das Weichzeichnen und die Erkennung lesen es."""
+        return f"rtsp://127.0.0.1:{settings.go2rtc_rtsp_port}/{stream_name(cam_id, quality + '_raw')}"
+
     def ws_url(self, cam_id: int, quality: str) -> str:
         return f"ws://127.0.0.1:{self._port}/api/ws?src={stream_name(cam_id, quality)}"
 
@@ -113,6 +126,17 @@ class Go2rtc:
         src = sources(cam)
         if self.talk:
             return {stream_name(cam.id, "talk"): src["sub"]}
+        from .privacy import zones_of
+
+        if zones_of(cam):
+            # Originale unter eigenem Namen, die gewohnten Namen bekommen das weichgezeichnete Bild. Siehe privacy.py.
+            return {
+                stream_name(cam.id, "main_raw"): src["main"],
+                stream_name(cam.id, "sub_raw"): src["sub"],
+                stream_name(cam.id, "main"): NOWHERE,
+                stream_name(cam.id, "sub"): NOWHERE,
+                stream_name(cam.id, "h264"): f"ffmpeg:{stream_name(cam.id, 'main')}#video=h264#height=1080",
+            }
         return {
             stream_name(cam.id, "main"): src["main"],
             stream_name(cam.id, "sub"): src["sub"],
@@ -230,6 +254,11 @@ class Go2rtc:
         wanted = self._streams_for(cam)
         async with self._lock:
             async with httpx.AsyncClient(timeout=5, trust_env=False, auth=self._auth) as cl:
+                # Privatzone entfernt: die Originale unter eigenem Namen verschwinden.
+                for q in ("main_raw", "sub_raw"):
+                    name = stream_name(cam.id, q)
+                    if name not in wanted and self._streams.pop(name, None):
+                        await cl.delete(f"{self._api}/api/streams", params={"src": name})
                 for name, src in wanted.items():
                     if self._streams.get(name) == src:
                         continue
@@ -243,7 +272,7 @@ class Go2rtc:
     async def remove(self, cam_id: int) -> None:
         async with self._lock:
             async with httpx.AsyncClient(timeout=5, trust_env=False, auth=self._auth) as cl:
-                for q in (("talk",) if self.talk else ("h264", "main", "sub")):
+                for q in (("talk",) if self.talk else ("h264", "main", "sub", "main_raw", "sub_raw")):
                     name = stream_name(cam_id, q)
                     if self._streams.pop(name, None):
                         await cl.delete(f"{self._api}/api/streams", params={"src": name})

@@ -351,32 +351,55 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
         </div>
         {cam.record_mode === "events" && nothingTriggers({ ...f, kind: cam.kind }) && <div className="note warn">{t("Nothing triggers an event here, so nothing is recorded. Turn on an AI and a trigger.")}</div>}
       </Section>
-      {f.detect_server && <Section title={t("Zones")} about={`${t("Watch: events only trigger here. Ignore: never here.")} ${t("On PTZ cameras, zones apply only in the home position.")}`}><ZoneEditor cam={cam} zones={f.zones} onChange={(zones) => set({ ...f, zones })} /></Section>}
+      {/* Privatzonen wirken auch ohne Server-KI, deshalb steht der Abschnitt immer da. */}
+      <Section title={t("Zones")} about={`${f.detect_server ? t("Watch: events only trigger here. Ignore: never here.") : t("Without server AI, only privacy zones apply.")} ${t("Privacy zone: blurred before anything is stored or shown.")} ${t("On PTZ cameras, zones apply only in the home position.")}`}>
+        <ZoneEditor cam={cam} zones={f.zones} server={f.detect_server} onChange={(zones) => set({ ...f, zones })} />
+        {f.zones.some((z) => z.mode === "privacy") && <PrivacyNotes cam={cam} server={f.detect_server} camAi={cam.kind === "reolink" && f.detect_camera} />}
+      </Section>
       </fieldset>
       <SaveBar dirty={dirty} busy={busy} onReset={reset} />
     </form>
   );
 }
 
-function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; onChange: (z: Zone[]) => void }) {
+/** Was eine Privatzone kostet und wo das Original trotzdem noch liegt. Knapp, weil es neben dem Editor steht. */
+function PrivacyNotes({ cam, server, camAi }: { cam: CameraFull; server: boolean; camAi: boolean }) {
+  return (
+    <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+      <div className="note">
+        <span className="line">{t("People in the room in front of the zone become sharp once they reach below its lower edge. Whoever lies entirely inside the zone counts as outside: no event, no face recognition.")}</span>
+        <span className="line">{t("Ophanim re-encodes this camera for it. That takes about one to two CPU cores, and the live view is about half a second behind.")}</span>
+      </div>
+      {!server && <div className="note warn">{t("Without server AI, nobody becomes sharp. Recording still works.")}</div>}
+      {camAi && <div className="note warn">{t("The camera AI also sees through the window and can report events from outside. Use only the server AI for this camera.")}</div>}
+      {cam.kind === "reolink" && <div className="note warn">{t("The camera's SD card records without the blur. Ophanim does not show it for this camera.")} <Link to={`/admin/cameras/${cam.id}/sd`}>{t("Turn off SD recording")}</Link></div>}
+    </div>
+  );
+}
+
+function ZoneEditor({ cam, zones, server, onChange }: { cam: CameraFull; zones: Zone[]; server: boolean; onChange: (z: Zone[]) => void }) {
   const [draft, setDraft] = useState<[number, number][] | null>(null);
   const [drag, setDrag] = useState<[number, number] | null>(null);
   const pos = (e: React.PointerEvent): [number, number] => { const r = e.currentTarget.getBoundingClientRect(); return [Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (e.clientY - r.top) / r.height))]; };
   const patch = (i: number, p: Partial<Zone>) => onChange(zones.map((z, j) => (i === j ? { ...z, ...p } : z)));
-  // Ignorieren ist grau und schraffiert, nicht rot: Rot steht nur für Löschen.
-  const col = (z: Zone) => (z.mode === "ignore" ? "var(--ink-3)" : "#57c2ad");
+  // Ignorieren ist grau und schraffiert, nicht rot: Rot steht nur für Löschen. Privatzonen sind mattiert wie Milchglas.
+  const col = (z: Zone) => (z.mode === "ignore" ? "var(--ink-3)" : z.mode === "privacy" ? "#fff" : "#57c2ad");
+  const privacy = zones.filter((z) => z.mode === "privacy");
   const P = (pts: [number, number][]) => pts.map(([x, y]) => `${x * 1600},${y * 900}`).join(" ");
-  const finish = () => { if (draft && draft.length >= 3) onChange([...zones, { name: t("Zone {n}", { n: zones.length + 1 }), mode: "include", points: draft, labels: [], dwell: 0 }]); setDraft(null); };
+  const finish = () => { if (draft && draft.length >= 3) onChange([...zones, { name: server ? t("Zone {n}", { n: zones.length + 1 }) : t("Privacy zone {n}", { n: zones.length + 1 }), mode: server ? "include" : "privacy", points: draft, labels: [], dwell: 0 }]); setDraft(null); };
   return (
     <div className="stack">
       <div className="zone-edit">
         <Img path={apiPath`/cameras/${cam.id}/snapshot.jpg`} alt={t("Current camera image")} draggable={false} />
+        {/* Vorschau der Weichzeichnung: dasselbe Bild unscharf, auf die Privatzonen beschnitten. */}
+        {!!privacy.length && <Img path={apiPath`/cameras/${cam.id}/snapshot.jpg`} alt="" className="zone-frost" draggable={false} style={{ clipPath: `url(#zone-frost-${cam.id})` }} />}
         <svg viewBox="0 0 1600 900" preserveAspectRatio="none"
           onPointerDown={(e) => { if (draft) setDraft([...draft, pos(e)]); }}
           onPointerMove={(e) => { if (drag) { const [i, k] = drag, p = pos(e); patch(i, { points: zones[i].points.map((q, j) => (j === k ? p : q)) }); } }}
           onPointerUp={() => setDrag(null)} onPointerLeave={() => setDrag(null)}>
-          <defs><pattern id="zone-hatch" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="28" height="28" style={{ fill: "var(--ink-3)", fillOpacity: 0.25 }} /><rect width="9" height="28" style={{ fill: "var(--ink-3)", fillOpacity: 0.8 }} /></pattern></defs>
-          {zones.map((z, i) => <g key={i}><polygon points={P(z.points)} strokeWidth={4} style={z.mode === "ignore" ? { fill: "url(#zone-hatch)", stroke: col(z), strokeWidth: 5, strokeDasharray: "18 10" } : { fill: col(z), fillOpacity: 0.24, stroke: col(z) }} />
+          <defs><clipPath id={`zone-frost-${cam.id}`} clipPathUnits="objectBoundingBox">{privacy.map((z, i) => <polygon key={i} points={z.points.map(([x, y]) => `${x},${y}`).join(" ")} />)}</clipPath>
+            <pattern id="zone-hatch" width="28" height="28" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="28" height="28" style={{ fill: "var(--ink-3)", fillOpacity: 0.25 }} /><rect width="9" height="28" style={{ fill: "var(--ink-3)", fillOpacity: 0.8 }} /></pattern></defs>
+          {zones.map((z, i) => <g key={i}><polygon points={P(z.points)} strokeWidth={4} style={z.mode === "ignore" ? { fill: "url(#zone-hatch)", stroke: col(z), strokeWidth: 5, strokeDasharray: "18 10" } : z.mode === "privacy" ? { fill: "#fff", fillOpacity: 0.12, stroke: col(z), strokeWidth: 4 } : { fill: col(z), fillOpacity: 0.24, stroke: col(z) }} />
             {!draft && z.points.map(([x, y], k) => <circle key={k} cx={x * 1600} cy={y * 900} r={13} fill="#fff" strokeWidth={4} style={{ stroke: col(z), cursor: "grab" }} onPointerDown={(e) => { e.stopPropagation(); setDrag([i, k]); }} />)}</g>)}
           {draft && <g><polyline points={P(draft)} fill="none" stroke="#fff" strokeWidth={5} />{draft.map(([x, y], k) => <circle key={k} cx={x * 1600} cy={y * 900} r={12} fill="#0e7766" stroke="#fff" strokeWidth={4} />)}</g>}
         </svg>
@@ -384,9 +407,9 @@ function ZoneEditor({ cam, zones, onChange }: { cam: CameraFull; zones: Zone[]; 
       {draft ? <div className="row"><span className="grow muted">{t("Click the image to set corners ({n} set).", { n: draft.length })}</span><button type="button" className="btn" onClick={() => setDraft(null)}>{t("Discard")}</button><button type="button" className="btn primary" disabled={draft.length < 3} onClick={finish}>{t("Finish zone")}</button></div>
         : <div><button type="button" className="btn" onClick={() => setDraft([])}><Plus size={17} />{t("Draw zone")}</button></div>}
       {!!zones.length && <div className="settings">{zones.map((z, i) => (
-        <div className="zone-row" key={i} style={{ "--c": col(z) } as React.CSSProperties}>
+        <div className="zone-row" key={i} style={{ "--c": z.mode === "privacy" ? "var(--ink-2)" : col(z) } as React.CSSProperties}>
           <input className="input" aria-label={t("Zone name")} value={z.name} onChange={(e) => patch(i, { name: e.target.value })} />
-          <Select label={t("Zone type")} value={z.mode} onChange={(v) => patch(i, { mode: v as Zone["mode"] })} options={[{ value: "include", label: t("Watch") }, { value: "ignore", label: t("Ignore") }]} />
+          <Select label={t("Zone type")} value={z.mode} onChange={(v) => patch(i, { mode: v as Zone["mode"] })} options={[...(server || z.mode !== "privacy" ? [{ value: "include", label: t("Watch") }, { value: "ignore", label: t("Ignore") }] : []), { value: "privacy", label: t("Privacy zone") }]} />
           {/* Zweite Zeile: was die Zone erkennt und wie lange jemand verweilen muss. So bleibt die erste Zeile auch auf Deutsch und bei 1100 px heil. */}
           {z.mode === "include" && <div className="zone-more">
             <Chips label={t("Detects")} value={z.labels.length ? z.labels : ["person", "vehicle", "animal"]} options={["person", "vehicle", "animal"].map((l) => ({ value: l, label: labelName(l) }))} onChange={(v) => patch(i, { labels: v.length === 3 ? [] : v })} />
@@ -479,18 +502,22 @@ function SdCard({ cam }: { cam: CameraFull }) {
   const [copied, setCopied] = useState<Set<number>>(() => new Set());
   const ctl = useControls(cam);
   const sd = ctl.data?.filter((c) => c.group === "sd-card") ?? [];
+  // Die Karte nimmt das Original auf. Mit Privatzone zeigt Ophanim sie nicht, nur der Schalter zum Abschalten bleibt.
+  const shielded = cam.zones.some((z) => z.mode === "privacy");
   useEffect(() => {
+    if (shielded) return;
     let off = false;
     setList(null); setErr("");
     const a = fromLocalInput(`${day}T00:00`);
     api(apiPath`/cameras/${cam.id}/sd?start=${a}&end=${a + 86399}`).then((r) => !off && setList(r)).catch((e) => !off && setErr(e.message));
     return () => { off = true; };
-  }, [day, cam.id]);
+  }, [day, cam.id, shielded]);
   const trig = (x: string) => ({ person: t("Person"), vehicle: t("Vehicle"), animal: t("Animal"), motion: t("Motion"), visitor: t("Doorbell"), package: t("Package"), face: t("Face") } as Record<string, string>)[x] ?? x;
   return (
     <div className="stack" style={{ gap: 16 }}>
       {!!sd.length && <Section title={t("Settings")}><div className="settings"><CtlRows ctl={ctl} items={sd} /></div></Section>}
-      <Section flush title={t("Recordings on the card")} about={t("Recordings that exist only on the camera's SD card, for example from a time without connection.")} action={<span style={{ width: 170 }}><DateTime date label={t("Day")} value={day} max={toLocalInput(Date.now() / 1000).slice(0, 10)} onChange={(v) => v && setDay(v)} /></span>}>
+      {shielded ? <Section title={t("Recordings on the card")}><div className="note">{t("This camera has a privacy zone. The SD card records it without the blur, so Ophanim does not show or import it.")}</div></Section>
+      : <Section flush title={t("Recordings on the card")} about={t("Recordings that exist only on the camera's SD card, for example from a time without connection.")} action={<span style={{ width: 170 }}><DateTime date label={t("Day")} value={day} max={toLocalInput(Date.now() / 1000).slice(0, 10)} onChange={(v) => v && setDay(v)} /></span>}>
         {err && <div className="note bad" style={{ margin: "0 20px 12px" }}>{err}</div>}
         {!list && !err && <p className="muted" style={{ padding: "0 20px 12px" }}>{t("Reading the SD card.")}</p>}
         {list && !list.length && <Empty title={t("No recordings on this day")}><p>{t("No card inserted or SD recording is off.")}</p></Empty>}
@@ -498,7 +525,7 @@ function SdCard({ cam }: { cam: CameraFull }) {
           <tr key={f.start}><td className="num">{fTime(f.start)}</td><td className="num">{fDuration(f.end - f.start)}</td><td className="opt">{f.triggers.map(trig).join(", ") || t("Schedule")}</td><td className="opt num">{fBytes(f.size)}</td>
             <td><div className="row" style={{ justifyContent: "flex-end" }}><button className="btn quiet" onClick={() => setPlay(`/api${apiPath`/cameras/${cam.id}/sd/stream?start=${f.start}&end=${f.end}`}`)}>{t("View")}</button>{copied.has(f.start) ? <span className="muted small">{t("Copied")}</span> : <button className="btn" disabled={busy} onClick={() => run(async () => { await api(apiPath`/cameras/${cam.id}/sd/import`, "POST", { start: f.start, end: f.end }); setCopied((s) => new Set(s).add(f.start)); toast(t("Recording copied to Ophanim.")); })}>{t("Copy to Ophanim")}</button>}</div></td></tr>))}</tbody></table></div>}
         {play && <Dialog wide title={t("Recording from the SD card")} onClose={() => setPlay(null)}><video src={play} controls autoPlay style={{ width: "100%", background: "var(--well)", aspectRatio: "16/9" }} /></Dialog>}
-      </Section>
+      </Section>}
     </div>
   );
 }

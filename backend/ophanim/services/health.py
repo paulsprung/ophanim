@@ -10,7 +10,7 @@ from ..db import now
 from ..i18n import _
 from ..models import Camera, Segment, User
 from ..security import user_active
-from . import schedule
+from . import privacy, schedule
 from .manager import manager
 
 
@@ -132,11 +132,20 @@ def security_findings(db: Session, names: bool = True) -> list[dict]:
             if not ai or (not cam.detect_labels and not cam.detect_motion_events):
                 add("medium", _("{name}: event recording is on, but nothing triggers an event.", name=cam.name), cam.name)
                 out[-1]["link"] = f"/admin/cameras/{cam.id}/detection"
+        shielded = cam.enabled and bool(privacy.zones_of(cam))
+        if shielded:
+            if any(r.state == "error" for r in manager.relays.get(cam.id, [])):
+                add("high", _("{name}: the privacy zone cannot be applied, so there is no picture.", name=cam.name), cam.name)
+            if manager.detector.model.session is None:
+                add("medium", _("{name}: without the server AI, people in front of the privacy zone stay blurred.", name=cam.name), cam.name)
         link = manager.links.get(cam.id)
         if link and link.host:
             try:
                 if link.host.supported(cam.channel, "push") and link.host.push_enabled(cam.channel):
                     add("medium", _("Push via the Reolink cloud is on."), cam.name)
+                if shielded and link.host.supported(cam.channel, "recording") and link.host.recording_enabled(cam.channel):
+                    add("medium", _("{name}: the SD card records the privacy zone without the blur.", name=cam.name), cam.name)
+                    out[-1]["link"] = f"/admin/cameras/{cam.id}/sd"
             except Exception:  # Zustand gerade nicht lesbar
                 pass
     order = {"high": 0, "medium": 1, "low": 2}

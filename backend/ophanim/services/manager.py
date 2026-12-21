@@ -10,7 +10,7 @@ from .. import appsettings, i18n
 from ..config import settings
 from ..db import now, session
 from ..models import Camera
-from . import retention
+from . import privacy, retention
 from .bus import bus
 from .detector import DetectorService
 from .events import EventManager
@@ -37,6 +37,7 @@ class Manager:
         self.alarms = AlarmEngine()
         self.links: dict[int, ReolinkLink] = {}
         self.recorders: dict[int, list[Recorder]] = {}
+        self.relays: dict[int, list[privacy.Relay]] = {}
         self._detect_jobs: dict[int, asyncio.Task] = {}
         self._down_since: dict[int, float] = {}
         self._reported: set[int] = set()
@@ -66,6 +67,8 @@ class Manager:
         self.exports.start()
         with session() as db:
             cams = list(db.scalars(select(Camera).where(Camera.enabled.is_(True))))
+        for cam in cams:
+            self._shield(cam)
         await self.go2rtc.start(cams)
         if self.talk:
             await self.talk.start(cams)
@@ -81,7 +84,7 @@ class Manager:
         for t in [*self._tasks, *self._detect_jobs.values()]:
             t.cancel()
         self.detector.stop()
-        ids = {*self.recorders, *self.links}
+        ids = {*self.recorders, *self.links, *self.relays}
         await asyncio.gather(*(self._stop_camera(cid) for cid in ids), return_exceptions=True)
         if not settings.no_services:
             await self.events.stop()
@@ -99,12 +102,14 @@ class Manager:
             with session() as db:
                 cam = db.get(Camera, cam_id)
             if not cam or not cam.enabled:
+                privacy.shields.pop(cam_id, None)
                 await self.go2rtc.remove(cam_id)
                 if self.talk:
                     await self.talk.remove(cam_id)
                 return
             self._labels[cam_id] = set(cam.detect_labels or [])
             self._motion[cam_id] = cam.detect_motion_events
+            shielded = self._shield(cam)
             try:
                 await self.go2rtc.apply(cam)
                 if self.talk:
@@ -113,19 +118,36 @@ class Manager:
                 log.error("%s: stream could not be set up: %s", cam.name, type(e).__name__)
             if cam.kind == "reolink":
                 self.links[cam_id] = ReolinkLink(cam, self._camera_signal, self._camera_state)
+            if shielded:
+                # Ton nur im Hauptstream, wie bei der Kamera selbst. Ob jemand ihn hört, entscheiden Rechte und Aufnahme.
+                self.relays[cam_id] = [privacy.Relay(cam_id, q, self.go2rtc.raw_url(cam_id, q), self.go2rtc.publish_url(cam_id, q), q == "main")
+                                       for q in ("main", "sub")]
+                for r in self.relays[cam_id]:
+                    r.start()
             if cam.record_mode != "off":
                 recs = [Recorder(cam, "main", self.go2rtc.rtsp_url(cam_id, "main", cam.record_audio))]
                 # Ohne eigenen Nebenstream wäre die zweite Aufnahme nur eine Kopie.
                 if cam.record_sub and (cam.kind == "reolink" or cam.sub_url):
                     recs.append(Recorder(cam, "sub", self.go2rtc.rtsp_url(cam_id, "sub", cam.record_audio)))
                 self.recorders[cam_id] = recs
-            if cam.detect_server:
+            # Mit Privatzone läuft die Erkennung auch ohne Server-KI für Ereignisse: Nur sie gibt Personen im Raum frei.
+            if cam.detect_server or shielded:
                 self._detect_jobs[cam_id] = i18n.detached(self._start_detector(cam))
+
+    def _shield(self, cam: Camera) -> bool:
+        zones = privacy.zones_of(cam) if cam.enabled else []
+        if zones:
+            privacy.shields[cam.id] = privacy.Shield(zones)
+        else:
+            privacy.shields.pop(cam.id, None)
+        return bool(zones)
 
     async def _stop_camera(self, cam_id: int) -> None:
         if job := self._detect_jobs.pop(cam_id, None):
             job.cancel()
         self.detector.stop_camera(cam_id)
+        for r in self.relays.pop(cam_id, []):
+            r.stop()
         for r in self.recorders.pop(cam_id, []):
             await r.stop()
         if link := self.links.pop(cam_id, None):
@@ -133,6 +155,7 @@ class Manager:
 
     async def remove(self, cam_id: int) -> None:
         await self._stop_camera(cam_id)
+        privacy.shields.pop(cam_id, None)
         if not settings.no_services:
             await self.go2rtc.remove(cam_id)
             if self.talk:
@@ -144,17 +167,22 @@ class Manager:
     async def _start_detector(self, cam: Camera) -> None:
         from .media import probe
 
-        url = self.go2rtc.rtsp_url(cam.id, "sub")
+        # Mit Privatzone sieht die Erkennung das Original, sonst könnte sie niemanden vor dem Fenster freigeben.
+        shield = privacy.shield(cam.id)
+        url = self.go2rtc.raw_url(cam.id, "sub") + "?video" if shield else self.go2rtc.rtsp_url(cam.id, "sub")
         while True:
             info = await probe(url)
             if info:
-                self.detector.start_camera(cam, url, info["width"], info["height"], self._server_detection)
+                self.detector.start_camera(cam, url, info["width"], info["height"], self._server_detection, shield)
                 return
             await asyncio.sleep(15)
 
     # ---------------- Meldungen
 
     def _server_detection(self, cam_id, label, score, box, zone, frame) -> None:
+        # Das Ereignisbild kommt aus dem Original der Erkennung und wird hier, noch im Erkennungs-Thread, weichgezeichnet.
+        if frame is not None and (s := privacy.shield(cam_id)):
+            frame = s.apply(frame.copy())
         self._loop.call_soon_threadsafe(self.events.detection, cam_id, label, score, box, zone, frame)
 
     def _faces_wanted(self, cam_id: int) -> bool:
@@ -179,6 +207,11 @@ class Manager:
         img = await decode_untrusted(data)
         if img is None:
             return None
+        if s := privacy.shield(cam_id):
+            # Gesichter hinter der Scheibe werden nicht erkannt. Frei bleibt nur der Rahmen der Person im Raum.
+            if not box:
+                return None
+            img = await asyncio.to_thread(s.apply, img, [box])
         return await asyncio.to_thread(faces.identify, img, box)
 
     def _camera_signal(self, cam_id: int, label: str, on: bool) -> None:
@@ -221,22 +254,27 @@ class Manager:
             "recorders": [{"stream": r.stream, "state": r.state, "error": r.error, "last_segment": r.last_segment, "probe": r.probe}
                           for r in self.recorders.get(cam_id, [])],
             "detector": {"state": d.state, "fps": round(d.fps, 1), "motion": round(d.motion_level, 4)} if d else None,
+            "privacy": [r.status() for r in self.relays.get(cam_id, [])] or None,
         }
 
     def status(self) -> dict[int, dict]:
-        ids = {*self.recorders, *self.links, *self.detector.cams}
+        ids = {*self.recorders, *self.links, *self.detector.cams, *self.relays}
         return {cid: self.camera_status(cid) for cid in ids}
 
     async def snapshot(self, cam_id: int) -> bytes | None:
-        """Aktuelles Standbild: zuerst aus der Erkennung, dann von der Kamera, zuletzt aus dem Stream."""
+        """Aktuelles Standbild: zuerst von der Kamera, dann aus der Erkennung, zuletzt aus dem Stream.
+        Bei einer Kamera mit Privatzone werden die ersten beiden weichgezeichnet, der Stream ist es schon."""
         link = self.links.get(cam_id)
         if link and link.online and (data := await link.snapshot()) and len(data) < 15 * 1024 * 1024 and (info := image_size(data)) and info[0] == "jpeg":
-            return data
+            if out := await privacy.blur_jpeg(cam_id, data):
+                return out
         d = self.detector.cams.get(cam_id)
         if d and d.frame is not None and now() - d.last_frame < 5:
             import cv2
 
-            ok, jpg = await asyncio.to_thread(cv2.imencode, ".jpg", d.frame)
+            s = privacy.shield(cam_id)
+            frame = d.frame
+            ok, jpg = await asyncio.to_thread(lambda: cv2.imencode(".jpg", s.apply(frame.copy()) if s else frame))
             if ok:
                 return jpg.tobytes()
         return await self.go2rtc.frame(cam_id)

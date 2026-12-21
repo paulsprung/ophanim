@@ -17,6 +17,7 @@ import numpy as np
 from ..config import settings
 from ..i18n import _
 from ..models import Camera
+from . import privacy
 
 log = logging.getLogger("ophanim.detector")
 
@@ -147,14 +148,18 @@ Report = Callable[[int, str, float, list[float] | None, str, np.ndarray | None],
 
 
 class CameraDetector(threading.Thread):
-    def __init__(self, cam: Camera, url: str, width: int, height: int, model: Model, report: Report):
+    def __init__(self, cam: Camera, url: str, width: int, height: int, model: Model, report: Report, shield: "privacy.Shield | None" = None):
         super().__init__(daemon=True, name=f"detector-{cam.id}")
         self.cam_id, self.url, self.model, self.report = cam.id, url, model, report
-        self.labels = set(cam.detect_labels or [])
+        # Mit Privatzone läuft die Erkennung auch ohne Server-KI, dann aber nur, um Personen im Raum freizugeben.
+        events = cam.detect_server
+        self.shield = shield
+        self.labels = set(cam.detect_labels or []) if events else set()
         self.threshold = cam.detect_threshold
-        self.want_motion = cam.detect_motion_events
+        self.want_motion = cam.detect_motion_events and events
         self.sensitivity = max(1, min(100, cam.motion_sensitivity))
-        self.zones = [z for z in (cam.zones or []) if len(z.get("points", [])) >= 3]
+        self.zones = [z for z in (cam.zones or []) if len(z.get("points", [])) >= 3 and z.get("mode") != "privacy"]
+        self.privacy = shield.zones if shield else []
         self.w = 640
         # Kameras können jede Bildgröße behaupten, deshalb begrenzt.
         self.h = min(1280, max(160, int(round(640 * height / max(width, 1) / 2)) * 2))
@@ -171,14 +176,16 @@ class CameraDetector(threading.Thread):
         self._settle_until = 0.0
         self._mask = self._build_mask()
         self._tick = 0
+        self._room_seen = 0.0
 
     def _build_mask(self) -> np.ndarray | None:
-        ignore = [z for z in self.zones if z.get("mode") == "ignore"]
+        # Bewegung hinter einer Privatzone (Bäume, Autos draußen) zählt nicht, wie in einer Zone zum Ignorieren.
+        ignore = [z["points"] for z in self.zones if z.get("mode") == "ignore"] + self.privacy
         if not ignore:
             return None
         mask = np.full((self.h, self.w), 255, np.uint8)
-        for z in ignore:
-            pts = np.array([[int(x * self.w), int(y * self.h)] for x, y in z["points"]], np.int32)
+        for points in ignore:
+            pts = np.array([[int(x * self.w), int(y * self.h)] for x, y in points], np.int32)
             cv2.fillPoly(mask, [pts], 0)
         return mask
 
@@ -269,16 +276,28 @@ class CameraDetector(threading.Thread):
             if self.want_motion:
                 box = [region[0] / self.w, region[1] / self.h, region[2] / self.w, region[3] / self.h]
                 self.report(self.cam_id, "motion", min(1.0, self.motion_level * 10), box, "", frame)
-        if not self.labels or self.model.session is None:
+        if not (self.labels or self.shield) or self.model.session is None:
             return
-        if t - self._last_motion > 3 and not any(t - tr.last < 2 and tr.confirmed for tr in self._tracks):
+        # Wer vor dem Fenster still steht, macht keine Bewegung mehr. Solange jemand freigegeben ist, wird weiter gesucht.
+        if t - self._last_motion > 3 and not any(t - tr.last < 2 and tr.confirmed for tr in self._tracks) and t - self._room_seen > 3:
             self._tracks = []
             return
         self._tick += 1
-        if self._tick % 2:  # 2,5 Durchläufe pro Sekunde reichen
+        # 2,5 Durchläufe pro Sekunde reichen für Ereignisse. Für die Freigabe vor einer Privatzone jedes Bild.
+        if self._tick % 2 and not self.shield:
             return
         dets = self._infer(frame, region)
+        if self.shield:
+            self._free(dets, t)
         self._update_tracks(dets, frame, t)
+
+    def _free(self, dets, t: float) -> None:
+        """Personen im Raum für das Weichzeichnen freigeben. Wer ganz in einer Privatzone liegt, ist draußen."""
+        size = np.array([self.w, self.h, self.w, self.h], np.float32)
+        room = [b / size for label, _s, b in dets if label == "person" and privacy.in_room(b / size, self.privacy)]
+        if room:
+            self._room_seen = t
+            self.shield.people(room, t)
 
     def _infer(self, frame: np.ndarray, region) -> list[tuple[str, float, np.ndarray]]:
         # Kleine, entfernte Objekte: in den bewegten Ausschnitt hineinzoomen, abwechselnd mit dem ganzen Bild.
@@ -340,6 +359,9 @@ class CameraDetector(threading.Thread):
         fx, fy = (box[0] + box[2]) / 2, min(box[3], 0.999)
         if any(z.get("mode") == "ignore" and in_polygon(fx, fy, z["points"]) for z in self.zones):
             return None
+        # Draußen hinter der Scheibe: kein Ereignis, keine Gesichtserkennung, keine Meldung.
+        if self.privacy and not privacy.in_room(box, self.privacy):
+            return None
         include = [z for z in self.zones if z.get("mode") != "ignore"]
         if not include:
             return ""
@@ -359,11 +381,11 @@ class DetectorService:
         self.model = Model()
         self.cams: dict[int, CameraDetector] = {}
 
-    def start_camera(self, cam: Camera, url: str, width: int, height: int, report: Report) -> None:
+    def start_camera(self, cam: Camera, url: str, width: int, height: int, report: Report, shield=None) -> None:
         self.stop_camera(cam.id)
-        if self.model.session is None and not cam.detect_motion_events:
+        if self.model.session is None and not (cam.detect_motion_events and cam.detect_server):
             return
-        d = CameraDetector(cam, url, width, height, self.model, report)
+        d = CameraDetector(cam, url, width, height, self.model, report, shield)
         self.cams[cam.id] = d
         d.start()
 
