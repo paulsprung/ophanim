@@ -134,6 +134,10 @@ class Shield:
             polys, _speed, t, _state = self._view
         return polys if time.time() - t < 3 else None  # Relay steht: lieber alles weich
 
+    def speed(self) -> float:
+        with self._lock:
+            return self._view[1]
+
     def known(self) -> list:
         """Zuletzt sichere Lage. Nur für die Frage, ob jemand im Raum steht, nie fürs Weichzeichnen."""
         with self._lock:
@@ -324,7 +328,9 @@ class Relay(threading.Thread):
         stamps: deque[float] = deque(maxlen=25)
         first = shields.get(self.cam_id)
         tracker = None
-        if first is not None and first.track:
+        # Verfolgt wird nur im Hauptstream: Er ist scharf und gut kodiert. Der Nebenstream übernimmt dessen Lage. Würde er
+        # selbst suchen, fände er im schwach kodierten Bild die Zone womöglich nicht und wäre dann ganz weichgezeichnet.
+        if first is not None and first.track and self.quality == "main":
             from .privacy_track import SIZE, Tracker
 
             tracker = Tracker(first.zones, first.map)
@@ -346,6 +352,9 @@ class Relay(threading.Thread):
                     s.publish(polys, tracker.speed, tracker.state)
                     self.view = tracker.state
                     s.apply_yuv(frame, w, h, openings, polys, tracker.speed)
+                elif s.track:
+                    self.view = s.describe()["state"]
+                    s.apply_yuv(frame, w, h, openings, s.current(), s.speed())
                 else:
                     s.apply_yuv(frame, w, h, openings, s.zones)
                 self.frame_ms.append((time.perf_counter() - t0) * 1000)
