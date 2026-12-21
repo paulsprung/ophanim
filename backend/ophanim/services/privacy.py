@@ -279,7 +279,9 @@ def encoder_args(w: int, h: int, fps: float, dst: str, audio: tuple[str, str] | 
     """ffmpeg-Aufruf, der weichgezeichnete Rohbilder kodiert und an go2rtc schickt. audio = (Adresse, Codec) oder None.
     Schlüsselbilder kommen alle 2 Sekunden nach der Uhr, nicht nach Bildanzahl: Schafft der Server nur wenige Bilder pro
     Sekunde, müsste der Browser sonst lange auf das erste Bild warten."""
-    rate = max(500_000, w * h * 2)  # etwa 7 Mbit/s bei 4 MP, 0,5 Mbit/s im Nebenstream
+    # Obergrenze der Datenrate: etwa 2,5 Mbit/s bei 1080p, 4,4 bei 1440p, höchstens 8 bei 4K, mindestens 0,5 im Nebenstream.
+    # Mehr bringt bei Überwachungsbildern kaum etwas und füllte nur die Platte.
+    rate = min(8_000_000, max(500_000, round(w * h * 1.2)))
     args = [settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "0",
             "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{w}x{h}", "-use_wallclock_as_timestamps", "1", "-i", "pipe:0"]
     if audio:

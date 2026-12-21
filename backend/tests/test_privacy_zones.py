@@ -116,6 +116,7 @@ def test_encoder_reads_only_from_the_pipe_and_writes_locally():
     assert "-g" in args and args[args.index("-g") + 1] == "30"  # höchstens 15 Bilder pro Sekunde, alle 2 s ein Schlüsselbild
     assert args[args.index("-preset") + 1] == "veryfast"
     big = privacy.encoder_args(3840, 2160, 25, "rtsp://x/y", None)
+    assert int(big[big.index("-maxrate") + 1]) <= 8_000_000  # 4K füllt die Platte nicht
     assert big[big.index("-preset") + 1] == "ultrafast"  # 4K: schnellste Stufe, sonst kommt der Server nicht hinterher
     assert privacy.encoder_args(640, 360, 15, "rtsp://x/y", None).count("-i") == 1
 
