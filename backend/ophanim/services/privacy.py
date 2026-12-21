@@ -265,8 +265,9 @@ async def blur_jpeg(cam_id: int, data: bytes | None) -> bytes | None:
 # Höchstens so viele Bilder pro Sekunde (genauer: mindestens so viel Abstand) gehen durch das Weichzeichnen. Für Überwachung
 # reicht das, und eine Kamera mit 4K und 25 Bildern pro Sekunde wäre sonst für viele Server zu viel.
 MAX_FPS = 15
-# Ab dieser Bildgröße die schnellste Stufe von x264: etwa doppelt so schnell, dafür etwas größere Dateien.
-FAST_PIXELS = 2560 * 1440
+# Ab dieser Bildgröße die schnellste Stufe von x264: etwa doppelt so schnell, dafür etwas größere Dateien (die Obergrenze
+# der Datenrate bleibt). Ab 1080p: Auf älteren Xeons war schon 1440p mit "veryfast" der Engpass.
+FAST_PIXELS = 1280 * 720
 # Kommt der Server mit dem Weichzeichnen nicht hinterher, gehen stufenweise weniger Bilder pro Sekunde durch. Nur die
 # Bildrate sinkt, nicht die Auflösung: Dafür startet nur das Dekodieren neu, der Kodierer und damit Livebild und
 # Aufnahme laufen ohne Unterbrechung weiter.
@@ -293,7 +294,8 @@ def encoder_args(w: int, h: int, fps: float, dst: str, audio: tuple[str, str] | 
              "-maxrate", str(rate), "-bufsize", str(rate * 2), "-g", str(max(10, round(min(fps or MAX_FPS, MAX_FPS) * 2))),
              "-force_key_frames", "expr:gte(t,n_forced*2)", "-pix_fmt", "yuv420p", "-fps_mode", "passthrough"]
     if audio:
-        args += ["-map", "1:a:0", "-c:a", "copy" if audio[1] == "aac" else "aac"]
+        # Nicht auf Tonpakete warten: Kommt der Ton stockend, ginge sonst auch das Bild nur stoßweise hinaus.
+        args += ["-map", "1:a:0", "-c:a", "copy" if audio[1] == "aac" else "aac", "-max_interleave_delta", "0"]
     return args + ["-f", "rtsp", "-rtsp_transport", "tcp", dst]
 
 

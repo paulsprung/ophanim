@@ -120,8 +120,11 @@ class Manager:
             if cam.kind == "reolink":
                 self.links[cam_id] = ReolinkLink(cam, self._camera_signal, self._camera_state)
             if shielded:
-                # Ton nur im Hauptstream, wie bei der Kamera selbst. Ob jemand ihn hört, entscheiden Rechte und Aufnahme.
-                self.relays[cam_id] = [privacy.Relay(cam_id, q, self.go2rtc.raw_url(cam_id, q), self.go2rtc.publish_url(cam_id, q), q == "main")
+                # Ton nur, wenn er aufgenommen werden soll, und nur im Hauptstream. Ist das Mikrofon aus, schickt manche Kamera
+                # eine leere Tonspur. Mit ihr wartete ffmpeg auf Tonpakete und der Browser auf Ton, und HD blieb bei
+                # „Connecting“ stehen.
+                self.relays[cam_id] = [privacy.Relay(cam_id, q, self.go2rtc.raw_url(cam_id, q), self.go2rtc.publish_url(cam_id, q),
+                                                     q == "main" and cam.record_audio)
                                        for q in ("main", "sub")]
                 for r in self.relays[cam_id]:
                     r.on_slow = self._privacy_slow

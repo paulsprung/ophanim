@@ -114,7 +114,9 @@ def test_encoder_reads_only_from_the_pipe_and_writes_locally():
     assert args[args.index("-i") + 1] == "pipe:0"
     assert args[-1] == "rtsp://127.0.0.1:8554/cam7_main"
     assert "-g" in args and args[args.index("-g") + 1] == "30"  # höchstens 15 Bilder pro Sekunde, alle 2 s ein Schlüsselbild
-    assert args[args.index("-preset") + 1] == "veryfast"
+    assert args[args.index("-preset") + 1] == "ultrafast"  # ab 1080p die schnellste Stufe
+    small = privacy.encoder_args(640, 360, 15, "rtsp://x/y", None)
+    assert small[small.index("-preset") + 1] == "veryfast"  # Nebenstream: bessere Qualität, kostet kaum etwas
     big = privacy.encoder_args(3840, 2160, 25, "rtsp://x/y", None)
     assert int(big[big.index("-maxrate") + 1]) <= 8_000_000  # 4K füllt die Platte nicht
     assert big[big.index("-preset") + 1] == "ultrafast"  # 4K: schnellste Stufe, sonst kommt der Server nicht hinterher
@@ -470,3 +472,17 @@ def test_latest_frame_reader_never_hands_out_a_torn_image():
         seen.append(first)
     assert seen == sorted(seen) and len(seen) > 10  # immer das neueste, in der richtigen Reihenfolge
     assert not any(t.name == "privacy-read" and t.is_alive() for t in _th.enumerate() if t is lat)
+
+
+def test_audio_only_when_it_is_recorded():
+    """Eine leere Tonspur (Mikrofon aus) ließ HD bei „Connecting“ stehen. Ton nur, wenn er aufgenommen wird."""
+    import inspect
+
+    from ophanim.services import manager as mgr
+
+    src = inspect.getsource(mgr.Manager.apply)
+    assert 'q == "main" and cam.record_audio' in src
+    with_audio = privacy.encoder_args(2560, 1440, 15, "rtsp://x/y", ("rtsp://x/raw?audio", "aac"))
+    assert "-max_interleave_delta" in with_audio
+    assert "-map" in with_audio and "1:a:0" in with_audio
+    assert "1:a:0" not in privacy.encoder_args(2560, 1440, 15, "rtsp://x/y", None)
