@@ -41,6 +41,8 @@ PC_STILL = 0.5  # so eindeutig muss sie sein, um nach einem Aussetzer „Kamera 
 PC_MOVE = 0.3  # so deutlich, um eine verwischte Fahrt grob zu überbrücken
 CONFIRM = 3.0  # so lange darf die Lage nach einer Fahrt unbestätigt bleiben, dann wird alles weich
 MIN_PAIR = 15  # Übereinstimmungen zwischen dem Bild vor und nach einer Fahrt
+MIN_SEED = 100  # so viele Merkmale braucht das Bezugsbild. Ein graues Bild vom Anfang eines Streams hat fast keine.
+MAP_VERSION = 2  # Karten älterer Versionen werden verworfen (1.0.0 konnte sie aus einem grauen Startbild anlegen)
 
 
 def zones_hash(zones) -> str:
@@ -96,10 +98,10 @@ class Map:
     def load(self) -> bool:
         try:
             with np.load(self.path, allow_pickle=False) as d:
-                if str(d["zhash"]) != self.zhash:
+                if "version" not in d.files or int(d["version"]) != MAP_VERSION or str(d["zhash"]) != self.zhash:
                     return False
                 self.pts, self.desc, self.sets = d["pts"].astype(np.float32), d["desc"].astype(np.uint8), d["sets"].astype(np.int16)
-            return len(self.pts) >= MIN_ANCHOR and self.desc.shape[1:] == (32,) and len(self.desc) == len(self.pts) == len(self.sets)
+            return len(self.pts) >= MIN_SEED and self.desc.shape[1:] == (32,) and len(self.desc) == len(self.pts) == len(self.sets)
         except (OSError, KeyError, ValueError):
             return False
 
@@ -108,7 +110,7 @@ class Map:
         tmp = self.path.with_suffix(".tmp.npz")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "wb") as f:
-            np.savez(f, zhash=np.array(self.zhash), pts=self.pts, desc=self.desc, sets=self.sets)
+            np.savez(f, zhash=np.array(self.zhash), version=np.array(MAP_VERSION), pts=self.pts, desc=self.desc, sets=self.sets)
         os.replace(tmp, self.path)
 
     def seed(self, pts: np.ndarray, desc: np.ndarray) -> None:
@@ -143,7 +145,8 @@ class Tracker:
     """Folgt einer Kamera Bild für Bild. step() gibt die Zonen im aktuellen Bild zurück, oder None, wenn unklar ist, wo sie sind."""
 
     def __init__(self, zones, fmap: Map | None, follower: bool = False):
-        """follower: nur Bild-zu-Bild-Verfolgung, ohne Karte. Die genaue Lage kommt von außen (adopt), siehe privacy.Relay."""
+        """follower: Bild-zu-Bild-Verfolgung für den Nebenstream. Die genaue Lage kommt von außen (adopt, siehe privacy.Relay).
+        Die Karte liest er nur, wenn von außen nichts kommt, und lernt nie dazu."""
         self.zones, self.map, self.follower = zones, fmap, follower
         self.H: np.ndarray | None = None  # Bezugsbild -> aktuelles Bild, normiert
         self.last_H: np.ndarray | None = None
@@ -261,8 +264,17 @@ class Tracker:
 
     def _follow(self, gray: np.ndarray, people, t: float) -> list | None:
         if self.H is None:
-            self._prev, self._pts = gray, None
-            return None
+            # Normalerweise kommt die Lage vom Hauptstream. Fehlt sie (Hauptstream startet neu, zu langsam), selbst in der
+            # Karte suchen, einmal pro Sekunde. Die Karte bleibt dabei unangetastet.
+            found = None
+            if self.map is not None and not self.map.empty and t - self._anchored >= 1.0:
+                self._anchored = t
+                h, w = gray.shape
+                found = self._anchor(gray, self._allowed(w, h, self.last_H, people))
+            if not found:
+                self._prev, self._pts, self.state = gray, None, "searching"
+                return None
+            self.H, self.rough, self.moving, self.speed = found[0], False, False, 0.0
         if self._prev is not None and self._prev.shape == gray.shape and not self._track(gray, t):
             self._pts = None
             if not self._phase(gray, people, t):
@@ -291,11 +303,14 @@ class Tracker:
             return self._follow(gray, people, t)
         h, w = gray.shape
         if self.map.empty:
-            # Erstes Bild nach dem Speichern der Zone: Es ist das Bezugsbild. Merkmale des Raums merken.
+            # Erstes brauchbares Bild nach dem Speichern der Zone: Es ist das Bezugsbild. Merkmale des Raums merken. Ein
+            # Bild ohne Struktur (grau, schwarz, kaputt) taugt nicht dazu, dann bleibt alles weich bis zum nächsten.
+            pts, desc = self._orb_of(gray, self._allowed(w, h, np.eye(3), people))
+            if desc is None or len(pts) < MIN_SEED:
+                self.state, self._prev = "searching", None
+                return None
             self.H = np.eye(3)
-            pts, desc = self._orb_of(gray, self._allowed(w, h, self.H, people))
-            if desc is not None and len(pts) >= MIN_ANCHOR:
-                self.map.seed((pts / (w, h)).astype(np.float32), desc)
+            self.map.seed((pts / (w, h)).astype(np.float32), desc)
         if self.H is None:
             # Suchen: zuerst im Vergleich mit dem Bild vor der Fahrt, dann in der Karte. Ein paar Mal pro Sekunde reicht.
             if t - self._anchored < 0.3:

@@ -112,7 +112,10 @@ def test_encoder_reads_only_from_the_pipe_and_writes_locally():
     args = privacy.encoder_args(2560, 1440, 20, "rtsp://127.0.0.1:8554/cam7_main", ("rtsp://127.0.0.1:8554/cam7_main_raw?audio", "aac"))
     assert args[args.index("-i") + 1] == "pipe:0"
     assert args[-1] == "rtsp://127.0.0.1:8554/cam7_main"
-    assert "-g" in args and args[args.index("-g") + 1] == "40"
+    assert "-g" in args and args[args.index("-g") + 1] == "30"  # höchstens 15 Bilder pro Sekunde, alle 2 s ein Schlüsselbild
+    assert args[args.index("-preset") + 1] == "veryfast"
+    big = privacy.encoder_args(3840, 2160, 25, "rtsp://x/y", None)
+    assert big[big.index("-preset") + 1] == "ultrafast"  # 4K: schnellste Stufe, sonst kommt der Server nicht hinterher
     assert privacy.encoder_args(640, 360, 15, "rtsp://x/y", None).count("-i") == 1
 
 
@@ -271,7 +274,7 @@ def test_found_again_after_restart_and_map_holds_no_image(tmp_path, monkeypatch)
     g, _win = _view(1500, 500, 1.0, 0)
     tr.step(g, [], t=0)
     with np.load(fmap.path) as d:
-        assert set(d.files) == {"zhash", "pts", "desc", "sets"}  # nur Merkmale, kein Bild
+        assert set(d.files) == {"zhash", "version", "pts", "desc", "sets"}  # nur Merkmale, kein Bild
     # Ophanim war aus, jemand hat die Kamera gedreht und gezoomt.
     again = privacy_track.Map(5, fmap.zhash)
     assert again.load()
@@ -349,3 +352,37 @@ def test_sub_stream_follower_tracks_without_map_and_adopts_main(tmp_path, monkey
         polys = f.step(g, [], t=i / 15)
         assert polys is not None and _err(polys, truth) < 4
     assert not tmp_path.joinpath("privacy").exists()  # der Nebenstream legt keine Karte an
+
+
+def test_sub_stream_finds_zone_in_map_when_main_is_missing(tmp_path, monkeypatch):
+    tr, fmap = _tracker(tmp_path, monkeypatch)
+    g, win = _view(1500, 500, 1.0, 0)
+    tr.step(g, [], t=0)  # der Hauptstream hat die Karte angelegt, liefert dann aber nichts mehr
+    f = privacy_track.Tracker(tr.zones, fmap, follower=True)
+    g, win = _view(1620, 520, 1.1, 1)
+    polys = f.step(g, [], t=10)
+    assert polys is not None and _err(polys, win) < 10
+    n = len(fmap.pts)
+    for i in range(1, 30):
+        f.step(_view(1620, 520, 1.1, i)[0], [], t=10 + i)
+    assert len(fmap.pts) == n  # er lernt nicht dazu
+
+
+def test_grey_start_frame_is_never_the_reference(tmp_path, monkeypatch):
+    """go2rtc beginnt den Strom an beliebiger Stelle, die ersten Bilder sind grau. Daraus darf keine Karte entstehen."""
+    tr, fmap = _tracker(tmp_path, monkeypatch)
+    grey = np.full((360, 640), 128, np.uint8)
+    for i in range(5):
+        assert tr.step(grey, [], t=i / 15) is None  # nichts bekannt: alles weich
+    assert fmap.empty
+    g, win = _view(1500, 500, 1.0, 1)
+    polys = tr.step(g, [], t=1)
+    assert polys is not None and _err(polys, win) < 1 and len(fmap.pts) >= privacy_track.MIN_SEED
+
+
+def test_map_from_older_version_is_discarded(tmp_path, monkeypatch):
+    monkeypatch.setattr(privacy_track.settings, "data_dir", tmp_path)
+    m = privacy_track.Map(4, "abc")
+    m.path.parent.mkdir(parents=True)
+    np.savez(m.path, zhash=np.array("abc"), pts=np.zeros((200, 2), np.float32), desc=np.zeros((200, 32), np.uint8), sets=np.zeros(200, np.int16))
+    assert not m.load()  # 1.0.0 schrieb keine Version und konnte aus einem grauen Bild stammen

@@ -231,4 +231,5 @@ DE: dict[str, str] = {
     "{name}: the SD card records the privacy zone without the blur.": "{name}: Die SD-Karte nimmt die Privatzone ohne Weichzeichnen auf.",
     "The camera stream ended": "Der Kamerastream ist abgebrochen",
     "The encoder stopped": "Das Kodieren wurde abgebrochen",
+    "{name}: the server cannot keep up with the privacy zone and leaves out images. Lower the resolution or frame rate of the camera's main stream.": "{name}: Der Server kommt mit der Privatzone nicht hinterher und lässt Bilder aus. Senke Auflösung oder Bildrate des Hauptstreams der Kamera.",
 }
