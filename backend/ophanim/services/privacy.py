@@ -278,10 +278,18 @@ MAX_SIDE = 2560  # längste Seite des weichgezeichneten Hauptstreams
 levels: dict[tuple[int, str], int] = {}  # (Kamera, Stream) -> Stufe, gilt bis zum Neustart oder neuen Zonen
 
 
+# Ein Schlüsselbild alle 4 Sekunden. An jedem springt die Bildqualität sichtbar, besonders im verrauschten Nachtbild.
+# Ein neuer Zuschauer wartet dafür höchstens 4 Sekunden auf das erste Bild.
+KEY_EVERY = 4
+# Zeitliche Rauschminderung vor dem Weichzeichnen und Kodieren. Rauschen kostet die meisten Bits; ohne es reicht die
+# Datenrate für ein gleichmäßiges Bild, und das Pumpen am Schlüsselbild wird deutlich schwächer. Etwa 11 ms je Bild bei 1440p.
+DENOISE = "hqdn3d=4:3:10:8"
+
+
 def encoder_args(w: int, h: int, fps: float, dst: str, audio: tuple[str, str] | None) -> list[str]:
     """ffmpeg-Aufruf, der weichgezeichnete Rohbilder kodiert und an go2rtc schickt. audio = (Adresse, Codec) oder None.
-    Schlüsselbilder kommen alle 2 Sekunden nach der Uhr, nicht nach Bildanzahl: Schafft der Server nur wenige Bilder pro
-    Sekunde, müsste der Browser sonst lange auf das erste Bild warten."""
+    Schlüsselbilder kommen nach der Uhr, nicht nach Bildanzahl: Schafft der Server nur wenige Bilder pro Sekunde, müsste der
+    Browser sonst lange auf das erste Bild warten."""
     # Obergrenze der Datenrate: etwa 2,5 Mbit/s bei 1080p, 4,4 bei 1440p, höchstens 8 bei 4K, mindestens 0,5 im Nebenstream.
     # Mehr bringt bei Überwachungsbildern kaum etwas und füllte nur die Platte.
     rate = min(8_000_000, max(500_000, round(w * h * 1.2)))
@@ -291,10 +299,12 @@ def encoder_args(w: int, h: int, fps: float, dst: str, audio: tuple[str, str] | 
         args += ["-rtsp_transport", "tcp", "-timeout", "15000000", "-use_wallclock_as_timestamps", "1", "-i", audio[0]]
     preset = "ultrafast" if w * h > FAST_PIXELS else "veryfast"
     # Kein "-tune zerolatency": Das teilt jedes Bild in Streifen statt mehrere Bilder parallel zu kodieren und nutzt viele
-    # Kerne schlecht. Ohne B-Bilder und ohne Vorausschau bleibt die Verzögerung trotzdem klein (ein paar Bilder).
-    args += ["-map", "0:v:0", "-c:v", "libx264", "-preset", preset, "-x264-params", "bframes=0:rc-lookahead=0:sync-lookahead=0", "-crf", "23",
-             "-maxrate", str(rate), "-bufsize", str(rate * 2), "-g", str(max(10, round(min(fps or MAX_FPS, MAX_FPS) * 2))),
-             "-force_key_frames", "expr:gte(t,n_forced*2)", "-pix_fmt", "yuv420p", "-fps_mode", "passthrough"]
+    # Kerne schlecht. Ohne B-Bilder und ohne Vorausschau bleibt die Verzögerung trotzdem klein (ein paar Bilder). Den
+    # Entblockungsfilter schaltet "ultrafast" ab, er kostet wenig und glättet den Sprung an jedem Schlüsselbild.
+    params = "bframes=0:rc-lookahead=0:sync-lookahead=0" + (":deblock=0,0" if preset == "ultrafast" else "")
+    args += ["-map", "0:v:0", "-c:v", "libx264", "-preset", preset, "-x264-params", params, "-crf", "23",
+             "-maxrate", str(rate), "-bufsize", str(rate * 2), "-g", str(max(10, round(min(fps or MAX_FPS, MAX_FPS) * KEY_EVERY))),
+             "-force_key_frames", f"expr:gte(t,n_forced*{KEY_EVERY})", "-pix_fmt", "yuv420p", "-fps_mode", "passthrough"]
     if audio:
         # Nicht auf Tonpakete warten: Kommt der Ton stockend, ginge sonst auch das Bild nur stoßweise hinaus.
         args += ["-map", "1:a:0", "-c:a", "copy" if audio[1] == "aac" else "aac", "-max_interleave_delta", "0"]
@@ -325,7 +335,9 @@ class _Speed(threading.Thread):
         with contextlib.suppress(OSError, ValueError):
             for raw in self.stream:
                 line = raw.decode(errors="replace").strip()
-                if line.startswith("["):  # Meldung des Decoders: beschädigte oder fehlende Daten im Strom der Kamera
+                # Meldung des Decoders: beschädigte oder fehlende Daten im Strom der Kamera. Doppelte Zeitstempel am Ausgang
+                # sind harmlos (die Bildauswahl behält sie bei) und zählen nicht.
+                if line.startswith("[") and "non monotonically increasing dts" not in line:
                     self.errors += 1
                     self.last_error = line[:160]
                     continue
@@ -471,7 +483,7 @@ class Relay(threading.Thread):
             pick = (f"select='gt(st(1,ld(1)+key),0)*if(gte(t,ld(0)),st(0,max(ld(0)+{step:.5f},t-{step / 2:.5f}))*0+1,0)'")
             return subprocess.Popen(
                 [settings.ffmpeg_bin, "-hide_banner", "-loglevel", "error", "-nostdin", "-rtsp_transport", "tcp", "-timeout", "15000000",
-                 "-fflags", "nobuffer+discardcorrupt", "-i", self.src + "?video", "-an", "-vf", f"{pick},scale={w}:{h}:flags=fast_bilinear",
+                 "-fflags", "nobuffer+discardcorrupt", "-i", self.src + "?video", "-an", "-vf", f"{pick},scale={w}:{h}:flags=fast_bilinear,{DENOISE}",
                  "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-progress", "pipe:2", "-stats_period", "5",
                  "pipe:1"],
                 stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=w * h * 3,

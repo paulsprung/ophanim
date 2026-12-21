@@ -113,7 +113,8 @@ def test_encoder_reads_only_from_the_pipe_and_writes_locally():
     args = privacy.encoder_args(2560, 1440, 20, "rtsp://127.0.0.1:8554/cam7_main", ("rtsp://127.0.0.1:8554/cam7_main_raw?audio", "aac"))
     assert args[args.index("-i") + 1] == "pipe:0"
     assert args[-1] == "rtsp://127.0.0.1:8554/cam7_main"
-    assert "-g" in args and args[args.index("-g") + 1] == "30"  # höchstens 15 Bilder pro Sekunde, alle 2 s ein Schlüsselbild
+    assert "-g" in args and args[args.index("-g") + 1] == "60"  # höchstens 15 Bilder pro Sekunde, alle 4 s ein Schlüsselbild
+    assert "deblock=0,0" in args[args.index("-x264-params") + 1]  # gegen das Pumpen am Schlüsselbild
     assert args[args.index("-preset") + 1] == "ultrafast"  # ab 1080p die schnellste Stufe
     small = privacy.encoder_args(640, 360, 15, "rtsp://x/y", None)
     assert small[small.index("-preset") + 1] == "veryfast"  # Nebenstream: bessere Qualität, kostet kaum etwas
