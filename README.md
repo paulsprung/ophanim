@@ -169,6 +169,8 @@ Three things to know when granting permissions:
   as outside (no event, no face recognition). The rule: someone in the room reaches below the lower edge of the zone, someone
   outside behind the glass does not. Only the server AI sees the original, in memory. The camera's SD card records without
   the blur, so Ophanim neither shows nor imports it for such a camera. Costs about one to two CPU cores per camera.
+- With a privacy zone the video is re-encoded: at most 15 images per second and 2560×1440, up to about 7 Mbit/s (80 GB per day).
+  The switch "Privacy zone in full resolution" keeps for example 4K, up to 10 Mbit/s and about twice the CPU time.
 - On cameras that pan or zoom, the privacy zone stays on the window while the camera moves: Ophanim follows the image frame by
   frame and finds the zone again after a restart from a map of features of the room (no image is stored). If it loses the
   zone, the whole image is blurred until it finds it again.

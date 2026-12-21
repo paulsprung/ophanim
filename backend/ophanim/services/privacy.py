@@ -32,6 +32,8 @@ log = logging.getLogger("ophanim.privacy")
 
 # So lange bleibt eine Person nach dem letzten Treffer frei. Die Erkennung sieht 5 Bilder pro Sekunde, das überbrückt Aussetzer.
 HOLD = 1.5
+# Fährt die Kamera, nur so lange: Der freigegebene Ausschnitt steht fest im Bild, und das Fenster könnte darunter wandern.
+HOLD_MOVING = 0.5
 # So weit muss der Personenrahmen unter die Zone reichen (Anteil der Bildhöhe), damit die Person als im Raum gilt.
 ROOM_MARGIN = 0.03
 # Frei wird eine Ellipse um den Personenrahmen, nicht das ganze Rechteck: Neben Kopf und Schultern liegt sonst Fenster, und
@@ -78,6 +80,35 @@ def _overlap(a, b) -> bool:
 
 _CURRENT = object()
 
+# Vergleich zweier Bilder derselben Kamera: Zeigen sie dieselbe Ansicht? Haupt- und Nebenstream und Standbilder kommen
+# unterschiedlich verzögert an. Nach einem Schwenk gilt die Lage aus dem einen Bild für das andere erst, wenn beide
+# dasselbe zeigen. An echten Nachtbildern gemessen: gleiche Ansicht 0,93 bis 0,96 bei unter 0,3 % Versatz.
+VIEW_SIZE = (320, 180)
+VIEW_RESP = 0.4  # so eindeutig muss der Vergleich sein
+VIEW_SAME = 0.008  # höchstens so viel Versatz, als Anteil der Bildgröße
+LAG = 3.0  # weiter liegen die Streams nicht auseinander
+_hann = cv2.createHanningWindow(VIEW_SIZE, cv2.CV_32F)
+
+
+def _edges(img: np.ndarray) -> np.ndarray:
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY) if img.ndim == 3 else img
+    g = cv2.GaussianBlur(cv2.resize(g, (640, 360), interpolation=cv2.INTER_AREA), (5, 5), 0)
+    g = cv2.resize(g, VIEW_SIZE, interpolation=cv2.INTER_AREA).astype(np.float32)
+    return cv2.magnitude(cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3), cv2.Sobel(g, cv2.CV_32F, 0, 1, ksize=3))
+
+
+def view_shift(a: np.ndarray, b: np.ndarray) -> tuple[float, float] | None:
+    """Um wie viel b gegenüber a verschoben ist (Anteil der Bildgröße), None, wenn sie nicht zusammenpassen."""
+    (dx, dy), resp = cv2.phaseCorrelate(_edges(a), _edges(b), _hann)
+    return (dx / VIEW_SIZE[0], dy / VIEW_SIZE[1]) if resp >= VIEW_RESP else None
+
+
+def same_view(a: np.ndarray | None, b: np.ndarray | None) -> bool:
+    if a is None or b is None:
+        return False
+    d = view_shift(a, b)
+    return d is not None and max(abs(d[0]), abs(d[1])) <= VIEW_SAME
+
 
 class Shield:
     """Zonen und freigegebene Personen einer Kamera. Die Erkennung schreibt Personen, die Relays schreiben, wo die Zonen
@@ -100,6 +131,7 @@ class Shield:
         self._masks: dict[tuple, tuple[np.ndarray, tuple[int, int, int, int]]] = {}
         self._view: tuple[list | None, float, float, str] = (None, 0.0, 0.0, "searching")
         self._H = None
+        self._img: np.ndarray | None = None  # das Bild zu dieser Lage, klein und grau, nur im Arbeitsspeicher
         self._known = zones
 
     # ---------------- Personen
@@ -116,26 +148,42 @@ class Shield:
                 keep.append((b, t))
             self._open = keep
 
-    def openings(self, t: float | None = None) -> list[tuple[float, float, float, float]]:
+    def openings(self, t: float | None = None, hold: float = HOLD) -> list[tuple[float, float, float, float]]:
         t = time.time() if t is None else t
         with self._lock:
-            return [b for b, s in self._open if t - s < HOLD]
+            return [b for b, s in self._open if t - s < hold]
 
     # ---------------- Lage der Zonen
 
-    def publish(self, polys, speed: float, state: str, t: float | None = None, H=None) -> None:
+    def publish(self, polys, speed: float, state: str, t: float | None = None, H=None, img: np.ndarray | None = None) -> None:
+        """img: das Bild (klein, grau), für das diese Lage gilt. Es wird nicht kopiert und darf sich nicht mehr ändern."""
         with self._lock:
+            self._img = img
             self._view = (polys, speed, time.time() if t is None else t, state)
             self._H = None if H is None else H.copy()
             if polys is not None:
                 self._known = polys
 
     def main_view(self):
-        """Lage aus dem Hauptstream für den Nebenstream: (H, Zustand, Tempo), H None wenn unklar oder veraltet."""
+        """Lage aus dem Hauptstream für den Nebenstream: (H, Zustand, Tempo, Bild dazu), H None wenn unklar oder veraltet."""
         with self._lock:
             _polys, speed, t, state = self._view
-            H = self._H
-        return (H if time.time() - t < 3 else None), state, speed
+            H, img = self._H, self._img
+        return (H if time.time() - t < 3 else None), state, speed, img
+
+    def place(self, img: np.ndarray) -> list | None:
+        """Wo die Zonen in einem beliebigen Bild dieser Kamera liegen, etwa einem Standbild. Es ist womöglich ein paar
+        Zehntelsekunden älter oder neuer als die bekannte Lage, und die Kamera kann dazwischen gefahren sein. Deshalb wird
+        es mit dem Bild verglichen, zu dem die Lage gehört. None: passt nicht zusammen, dann wird alles weich."""
+        if not self.track:
+            return self.zones
+        with self._lock:
+            polys, _speed, t, _state = self._view
+            ref = self._img
+        if polys is None or ref is None or time.time() - t >= 3:
+            return None
+        d = view_shift(ref, img)
+        return None if d is None else [[(x + d[0], y + d[1]) for x, y in z] for z in polys]
 
     def current(self) -> list | None:
         """Wo die Zonen jetzt liegen. None: unklar, dann wird das ganze Bild weichgezeichnet."""
@@ -200,7 +248,7 @@ class Shield:
     def apply(self, img: np.ndarray, openings=None, polys=_CURRENT) -> np.ndarray:
         """Zeichnet ein Bild (Graustufen oder BGR) an Ort und Stelle weich und gibt es zurück."""
         h, w = img.shape[:2]
-        polys = self.current() if polys is _CURRENT else polys
+        polys = self.place(img) if polys is _CURRENT else polys
         opened = self.openings() if openings is None else [_pad(b) for b in openings]
         m, rect = self.mask(w, h, opened, polys, 0 if polys is None or not self.track else w / 160)
         _blur(img, m, rect)
@@ -264,7 +312,7 @@ async def blur_jpeg(cam_id: int, data: bytes | None) -> bytes | None:
 # ---------------------------------------------------------------- Relay
 
 
-# Höchstens so viele Bilder pro Sekunde (genauer: mindestens so viel Abstand) gehen durch das Weichzeichnen. Für Überwachung
+# Höchstens so viele Bilder pro Sekunde gehen durch das Weichzeichnen. Für Überwachung
 # reicht das, und eine Kamera mit 4K und 25 Bildern pro Sekunde wäre sonst für viele Server zu viel.
 MAX_FPS = 15
 # Ab dieser Bildgröße die schnellste Stufe von x264: etwa doppelt so schnell, dafür etwas größere Dateien (die Obergrenze
@@ -293,13 +341,13 @@ def smooth_pts(gap: float) -> str:
     Millisekunden früher oder später, weil der Server gerade etwas anderes tut, ruckelt das Bild sichtbar. Der Filter schätzt
     den Bildabstand (Register 1) und setzt jedes Bild auf die Vorhersage, nur zu 15 % zur echten Ankunft hin verschoben. So
     bleiben die Abstände gleichmäßig und das Bild läuft trotzdem nicht der Uhr davon. Bei einer Lücke von über einer Sekunde
-    gilt wieder die echte Zeit. Der geschätzte Abstand bleibt zwischen dem der höchsten und dem der niedrigsten Stufe, damit
-    ihn ein Schub schnell nacheinander ankommender Bilder nicht auf null drückt."""
-    keep = "st(0,T)"
-    lo, hi = 0.8 / MAX_FPS, 1.25 / LEVELS[-1]
-    smooth = (f"st(2,ld(0)+ld(1))*0+st(1,clip(ld(1)+0.05*(T-ld(0)-ld(1)),{lo:.4f},{hi:.4f}))*0"
+    gilt wieder die echte Zeit. Springt die Uhr des Servers zurück, läuft das Bild im eigenen Takt weiter: Rückwärts laufende
+    Zeitstempel brächen den Strom ab. Der geschätzte Abstand hat Grenzen, damit ihn ein Schub schnell nacheinander
+    ankommender Bilder nicht auf null drückt; nach oben reicht er für Kameras, die nachts nur 1 bis 2 Bilder je Sekunde liefern."""
+    off = "(T-ld(0)-ld(1))"  # Abweichung der Ankunft von der Vorhersage
+    smooth = (f"st(2,ld(0)+ld(1))*0+st(1,clip(ld(1)+0.05*{off},{0.8 / MAX_FPS:.4f},1))*0"
               "+st(0,max(ld(2)+0.15*(T-ld(2)),ld(0)+0.5*ld(1)))")
-    return f"setpts='if(eq(N,0),st(1,{gap:.5f})*0+{keep},if(gt(abs(T-ld(0)-ld(1)),1),{keep},{smooth}))/TB'"
+    return (f"setpts='if(eq(N,0),st(1,{gap:.5f})*0+st(0,T),if(gt({off},1),st(0,T),if(lt({off},-1),st(0,ld(0)+ld(1)),{smooth})))/TB'")
 
 
 def encoder_args(w: int, h: int, fps: float, dst: str, audio: tuple[str, str] | None) -> list[str]:
@@ -344,6 +392,52 @@ def _gap(a: np.ndarray, b: np.ndarray) -> float:
 
     sq = [[(0, 0), (1, 0), (1, 1), (0, 1)]]
     return float(np.abs(np.array(transform(sq, a)) - np.array(transform(sq, b))).max())
+
+
+class Combine:
+    """Lage im Nebenstream aus der eigenen Verfolgung und der des Hauptstreams."""
+
+    def __init__(self, zones):
+        self.zones = zones
+        self.apart = 0.0  # seit wann beide bei stehender Kamera uneins sind
+        self.lost = 0.0  # seit wann die eigene Spur fehlt oder nur grob ist
+        self.steady: tuple | None = None  # (Lage des Hauptstreams, seit wann sie unverändert ist)
+
+    def step(self, tracker, polys, main_H, main_state: str, main_speed: float, main_img, t: float | None = None):
+        """polys kommt aus tracker.step. Gibt (Zonen oder None für alles weich, Tempo) zurück."""
+        from .privacy_track import transform
+
+        t = time.time() if t is None else t
+        unsure = polys is None or tracker.rough
+        self.lost = (self.lost or t) if unsure else 0.0
+        if main_H is None:
+            self.apart, self.steady = 0.0, None
+            return (None if unsure else polys), tracker.blur_speed
+        if main_state != "ok" or self.steady is None or _gap(self.steady[0], main_H) > 0.01:
+            self.steady = (main_H, t)
+        if unsure:
+            self.apart = 0.0
+            # Im Ausnahmefall (Bilder nicht vergleichbar, etwa verschiedene Bildausschnitte) entscheidet die Zeit: Steht der
+            # Hauptstream, seit die Spur hier verloren ging, länger still, als die Streams auseinanderliegen können, stimmt
+            # seine Lage auch hier.
+            if not (same_view(main_img, tracker.gray) or t - max(self.steady[1], self.lost) > LAG):
+                return None, tracker.blur_speed
+            tracker.adopt(main_H)
+            return transform(self.zones, main_H), max(main_speed, 20.0)
+        # Übernehmen, wenn beide stehen und fast übereinstimmen (schleichende Fehler). Weichen sie stark ab, hat meist einer
+        # von beiden die Fahrt noch nicht gesehen: dann beide Flächen weich, bis das Bild oder die Zeit entscheidet.
+        gap = _gap(tracker.H, main_H)
+        still = main_state == "ok" and not tracker.moving
+        self.apart = (self.apart or t) if still and gap >= 0.01 else 0.0
+        if still and (gap < 0.01 or (t - self.apart > 1 and same_view(main_img, tracker.gray)) or t - self.apart > LAG):
+            tracker.adopt(main_H)
+            polys = transform(self.zones, main_H)
+        # Eigene Schätzung und die des Hauptstreams zusammen weichzeichnen: Die eine kommt ohne Verzögerung, die andere ist
+        # sicher. Steht die Kamera, ist es dieselbe Fläche.
+        main, speed = transform(self.zones, main_H), tracker.blur_speed
+        if max(abs(a - b) for z1, z2 in zip(polys, main) for p1, p2 in zip(z1, z2) for a, b in zip(p1, p2)) > 0.004:
+            polys, speed = polys + main, max(speed, main_speed)
+        return polys, speed
 
 
 class _Speed(threading.Thread):
@@ -561,15 +655,18 @@ class Relay(threading.Thread):
         stamps: deque[float] = deque(maxlen=25)
         first = shields.get(self.cam_id)
         tracker = None
-        apart = 0.0  # seit wann Haupt- und Nebenstream bei stehender Kamera uneins sind
+        both = None
         # Die genaue Lage bestimmt der Hauptstream: Er ist scharf und gut kodiert. Der Nebenstream folgt der Bewegung
         # selbst von Bild zu Bild, denn beide Streams kommen mit unterschiedlicher Verzögerung an, und bei einer schnellen
         # Fahrt läge die Lage des Hauptstreams ein paar Bilder daneben. Steht die Kamera, übernimmt er die Lage des
-        # Hauptstreams. Verliert er die Spur, gilt die Lage des Hauptstreams, sonst wird alles weich.
+        # Hauptstreams. Verliert er die Spur, gilt die Lage des Hauptstreams erst, wenn dessen Bild dieselbe Ansicht zeigt.
+        # Bis dahin wird alles weich: Der Hauptstream kennt den Schwenk vielleicht noch nicht, und seine alte Lage ließe
+        # das Fenster scharf.
         if first is not None and first.track:
-            from .privacy_track import SIZE, Tracker, transform
+            from .privacy_track import SIZE, Tracker
 
             tracker = Tracker(first.zones, first.map, follower=self.quality != "main")
+            both = Combine(first.zones)
             small = (SIZE, max(2, round(h * SIZE / w))) if w > SIZE else None
         try:
             while not self._halt.is_set():
@@ -632,7 +729,7 @@ class Relay(threading.Thread):
                                  pace.errors, f" (last: {pace.last_error})" if pace.errors else "")
                         self.full = self.large = pace.errors = 0
                 t0 = time.perf_counter()
-                frame = np.frombuffer(buf, np.uint8)  # beschreibbar, keine Kopie (siehe _Latest)
+                frame = np.frombuffer(buf, np.uint8)  # beschreibbar, keine Kopie (siehe _Frames)
                 s = shields.get(self.cam_id)
                 if s is not first:
                     return  # Zone geändert oder entfernt: nichts mehr durchreichen, der Manager baut neu auf
@@ -640,44 +737,22 @@ class Relay(threading.Thread):
                 if tracker and not tracker.follower:
                     y = frame[:w * h].reshape(h, w)
                     polys = tracker.step(cv2.resize(y, small, interpolation=cv2.INTER_AREA) if small else y, openings)
-                    s.publish(polys, tracker.blur_speed, tracker.state, H=tracker.H if polys is not None else None)
+                    s.publish(polys, tracker.blur_speed, tracker.state, H=tracker.H if polys is not None else None, img=tracker.gray)
                     if (tracker.state == "searching") != (self.view == "searching"):
                         log.info("Privacy zone camera %s: %s", self.cam_id,
                                  "position unclear, whole image blurred" if tracker.state == "searching" else "zone found, following the camera")
                     self.view = tracker.state
                     self._count(polys)
-                    s.apply_yuv(frame, w, h, openings, polys, tracker.blur_speed)
+                    s.apply_yuv(frame, w, h, openings if polys is not None and not tracker.moving else s.openings(hold=HOLD_MOVING),
+                                polys, tracker.blur_speed)
                 elif tracker:
-                    main_H, main_state, main_speed = s.main_view()
-                    if main_H is not None:
-                        # Übernehmen, wenn der Nebenstream nichts weiß, oder beide stehen und fast übereinstimmen
-                        # (schleichende Fehler). Weichen sie stark ab, hat meist einer von beiden die Fahrt noch nicht
-                        # gesehen: dann beide Flächen weich, und erst nach 2 s Uneinigkeit gilt der Hauptstream.
-                        gap = _gap(tracker.H, main_H) if tracker.H is not None else 1.0
-                        if gap < 0.01 or not (main_state == "ok" and not tracker.moving):
-                            apart = 0.0
-                        else:
-                            apart = apart or time.time()
-                        if tracker.H is None or (main_state == "ok" and not tracker.moving and (gap < 0.01 or time.time() - apart > 2)):
-                            tracker.adopt(main_H)
                     y = frame[:w * h].reshape(h, w)
                     polys = tracker.step(cv2.resize(y, small, interpolation=cv2.INTER_AREA) if small else y, openings)
-                    speed = tracker.blur_speed
-                    if main_H is not None:
-                        # Eigene Schätzung und die des Hauptstreams zusammen weichzeichnen: Die eine kommt ohne
-                        # Verzögerung, die andere ist sicher. Steht die Kamera, ist es dieselbe Fläche.
-                        main = transform(s.zones, main_H)
-                        if polys is None:
-                            polys, speed = main, max(main_speed, 20.0)
-                        elif max(abs(a - b) for z1, z2 in zip(polys, main) for p1, p2 in zip(z1, z2) for a, b in zip(p1, p2)) > 0.004:
-                            polys, speed = polys + main, max(speed, main_speed)
-                    if tracker.rough and main_state != "ok":
-                        # Eigene Spur nur grob (verwischt), und auch der Hauptstream ist noch unterwegs: für diese
-                        # wenigen Bilder lieber alles weich.
-                        polys = None
+                    polys, speed = both.step(tracker, polys, *s.main_view())
                     self.view = tracker.state if polys is not None else "searching"
                     self._count(polys)
-                    s.apply_yuv(frame, w, h, openings, polys, speed)
+                    s.apply_yuv(frame, w, h, openings if polys is not None and not tracker.moving else s.openings(hold=HOLD_MOVING),
+                                polys, speed)
                 else:
                     s.apply_yuv(frame, w, h, openings, s.zones)
                 self.frame_ms.append((time.perf_counter() - t0) * 1000)

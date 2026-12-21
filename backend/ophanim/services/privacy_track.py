@@ -258,9 +258,20 @@ class Tracker:
 
     # ---------------- Schritt
 
+    @property
+    def gray(self) -> np.ndarray | None:
+        """Das zuletzt verarbeitete Bild, klein und grau. Eine eigene Kopie, sie ändert sich nicht mehr."""
+        return self._prev
+
     def adopt(self, H: np.ndarray) -> None:
         """Lage von außen übernehmen (Nebenstream vom Hauptstream). Die verfolgten Punkte bleiben gültig."""
         self.H, self.rough = H.copy(), False
+        if self.state == "searching":
+            self.state = "ok"
+        if self._pts is None and self._prev is not None:
+            # Gleich Punkte in diesem Bild suchen, sonst wäre schon der nächste Schritt wieder nur grob.
+            h, w = self._prev.shape
+            self._pts = self._features(self._prev, self._allowed(w, h, self.H, ()))
 
     def _follow(self, gray: np.ndarray, people, t: float) -> list | None:
         if self.H is None:
@@ -280,6 +291,10 @@ class Tracker:
             if not self._phase(gray, people, t):
                 self._lose(gray)
                 return None
+        if self.rough and t - self._rough_at > CONFIRM:
+            # Der Hauptstream hat die grobe Lage nicht bestätigt: selbst in der Karte suchen.
+            self._lose(gray)
+            return None
         if self.moving:
             self._settled = False
         self.state = "moving" if self.moving or self.rough else "ok"

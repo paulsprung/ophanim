@@ -242,7 +242,7 @@ const de: Record<string, string> = {
   "Ophanim is looking for the zone in the current image. Until it finds it, the whole image is blurred.": "Ophanim sucht die Zone gerade im aktuellen Bild. Bis es sie findet, ist das ganze Bild weichgezeichnet.",
   "The zone moves with the camera when it pans or zooms. If Ophanim loses it, the whole image is blurred until it finds it again.": "Die Zone wandert beim Schwenken und Zoomen mit. Verliert Ophanim sie, wird das ganze Bild weichgezeichnet, bis es sie wiederfindet.",
   "Privacy zone in full resolution": "Privatzone in voller Auflösung",
-  "Blurs and records in the camera's full resolution, for example 4K, instead of at most 2560×1440. Needs about twice the CPU time and storage.": "Zeichnet weich und nimmt in der vollen Auflösung der Kamera auf, etwa 4K, statt höchstens in 2560×1440. Braucht etwa doppelt so viel Rechenzeit und Speicher.",
+  "Blurs and records in the camera's full resolution, for example 4K, instead of at most 2560×1440. Needs about twice the CPU time and more disk space.": "Zeichnet weich und nimmt in der vollen Auflösung der Kamera auf, etwa 4K, statt höchstens in 2560×1440. Braucht etwa doppelt so viel Rechenzeit und mehr Speicherplatz.",
   "The camera sends {w}×{h}.": "Die Kamera liefert {w}×{h}.",
 };
 export default de;

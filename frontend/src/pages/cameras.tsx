@@ -382,7 +382,7 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
 const fullResHint = (cam: CameraFull) => {
   const src = cam.status?.privacy?.find((r) => r.stream === "main")?.source;
   const res = src && src[0] ? t("The camera sends {w}×{h}.", { w: src[0], h: src[1] }) : "";
-  return `${t("Blurs and records in the camera's full resolution, for example 4K, instead of at most 2560×1440. Needs about twice the CPU time and storage.")} ${res}`.trim();
+  return `${t("Blurs and records in the camera's full resolution, for example 4K, instead of at most 2560×1440. Needs about twice the CPU time and more disk space.")} ${res}`.trim();
 };
 
 /** Was eine Privatzone kostet und wo das Original trotzdem noch liegt. Knapp, weil es neben dem Editor steht. */
@@ -390,11 +390,11 @@ function PrivacyNotes({ cam, server, camAi, view }: { cam: CameraFull; server: b
   return (
     <div className="stack" style={{ gap: 8, marginTop: 12 }}>
       {view?.tracking && view.state === "searching" && <div className="note warn">{t("Ophanim is looking for the zone in the current image. Until it finds it, the whole image is blurred.")}</div>}
-      <div className="note">
-        {view?.tracking && <span className="line">{t("The zone moves with the camera when it pans or zooms. If Ophanim loses it, the whole image is blurred until it finds it again.")}</span>}
-        <span className="line">{t("People in the room in front of the zone become sharp once they reach below its lower edge. Whoever lies entirely inside the zone counts as outside: no event, no face recognition.")}</span>
-        <span className="line">{t("Ophanim re-encodes this camera for it. That takes about one to two CPU cores, and the live view is about half a second behind.")}</span>
-      </div>
+      <div className="note"><div className="stack" style={{ gap: 6 }}>
+        {view?.tracking && <div>{t("The zone moves with the camera when it pans or zooms. If Ophanim loses it, the whole image is blurred until it finds it again.")}</div>}
+        <div>{t("People in the room in front of the zone become sharp once they reach below its lower edge. Whoever lies entirely inside the zone counts as outside: no event, no face recognition.")}</div>
+        <div>{t("Ophanim re-encodes this camera for it. That takes about one to two CPU cores, and the live view is about half a second behind.")}</div>
+      </div></div>
       {!server && <div className="note warn">{t("Without server AI, nobody becomes sharp. Recording still works.")}</div>}
       {camAi && <div className="note warn">{t("The camera AI also sees through the window and can report events from outside. Use only the server AI for this camera.")}</div>}
       {cam.kind === "reolink" && <div className="note warn">{t("The camera's SD card records without the blur. Ophanim does not show it for this camera.")} <Link to={`/admin/cameras/${cam.id}/sd`}>{t("Turn off SD recording")}</Link></div>}

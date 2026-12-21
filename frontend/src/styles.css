@@ -520,6 +520,7 @@ button.clock small svg { color: var(--ink-3); }
 .panel.flush .empty { padding: 24px 20px 28px; }
 .panel.danger { border-color: color-mix(in srgb, var(--red) 35%, var(--line)); }
 .panel .settings > .setting:last-child { padding-bottom: 2px; }
+.panel .settings.sub > .setting:last-child { padding-bottom: 11px; }
 .panel .note { background: var(--raise); }
 /* Einstellungsseiten: eine Spalte, mittig. */
 .page-in.narrow { max-width: 880px; gap: 16px; }

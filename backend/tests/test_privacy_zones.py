@@ -1,12 +1,16 @@
 """Privatzonen: Weichzeichnen, Freigabe für Personen im Raum, keine Wege am Weichzeichnen vorbei."""
 
 import asyncio
+import re
+import subprocess
 import time
 
 import cv2
 import numpy as np
+import pytest
 from test_app import Camera, add_cam, boss, clean, client, session  # noqa: F401
 
+from ophanim.config import settings
 from ophanim.models import Camera as CameraModel
 from ophanim.services import go2rtc, privacy
 from ophanim.services.detector import CameraDetector
@@ -107,6 +111,25 @@ def test_go2rtc_never_serves_the_original_under_the_usual_names():
     plain = CameraModel(id=8, name="Tor", kind="rtsp", enabled=True, zones=[{**ZONE, "mode": "ignore"}],
                         main_url=cam.main_url)
     assert set(g._streams_for(plain)) == {"cam8_main", "cam8_sub", "cam8_h264"}
+
+
+@pytest.mark.parametrize("arrival, n, gap", [
+    ("100+N/15+0.03*sin(N*2.3)", 200, 1 / 15),  # Bilder kommen mal früher, mal später an
+    ("100+N/2", 100, 1 / 2),  # Kamera mit sehr langer Belichtung bei Nacht
+    ("100+N/15-5*gte(N,100)", 200, 1 / 15),  # die Uhr des Servers wird um 5 s zurückgestellt
+    ("100+if(lt(N,100),N/15,100/15+(N-100)/5)", 250, 1 / 5),  # Stufe gesenkt: 15 auf 5 Bilder pro Sekunde
+])
+def test_frame_times_are_even_and_never_run_backwards(arrival, n, gap):
+    """Der Zeitglätter, mit echtem ffmpeg und vorgegebenen Ankunftszeiten."""
+    r = subprocess.run([settings.ffmpeg_bin, "-hide_banner", "-f", "lavfi", "-i", f"color=s=16x16:r=1000:d={n / 1000},setpts='({arrival})/TB'",
+                        "-vf", f"{privacy.smooth_pts(1 / 15)},settb=1/90000,showinfo", "-fps_mode", "passthrough", "-f", "null", "-"],
+                       capture_output=True, text=True, timeout=60)
+    times = [float(x) for x in re.findall(r"pts_time:\s*(-?[\d.]+)", r.stderr)]
+    assert len(times) == n
+    steps = np.diff(times)
+    assert steps.min() > 0  # rückwärts laufende Zeitstempel brächen den Strom ab
+    settled = steps[len(steps) * 3 // 4:]
+    assert abs(settled.mean() - gap) < 0.05 * gap and settled.std() < 0.1 * gap
 
 
 def test_encoder_reads_only_from_the_pipe_and_writes_locally():
@@ -510,3 +533,61 @@ def test_full_resolution_is_a_camera_setting(boss):  # noqa: F811
     assert boss.get(f"/api/cameras/{cid}").json()["privacy_full_res"] is True
     r = privacy.Relay(cid, "main", "rtsp://x", "rtsp://y", False, full_res=True)
     assert r.full_res and r.status()["full_res"]
+
+
+def _covered(polys, truth) -> float:
+    """Wie viel des echten Fensters die Zonen bedecken, 0 bis 1. None heißt: alles weich."""
+    if polys is None:
+        return 1.0
+    a, b = np.zeros((360, 640), np.uint8), np.zeros((360, 640), np.uint8)
+    for z in polys:
+        cv2.fillPoly(a, [np.round(np.array(z) * (640, 360)).astype(np.int32)], 1)
+    cv2.fillPoly(b, [np.round(np.array(truth) * (640, 360)).astype(np.int32)], 1)
+    b = cv2.erode(b, np.ones((9, 9), np.uint8))  # der Rand der Zone deckt ein paar Pixel mehr ab
+    return float((a & b).sum() / max(1, b.sum()))
+
+
+@pytest.mark.parametrize("lag", [0, 7, 20])
+def test_sub_stream_never_shows_the_window_after_a_sudden_jump(tmp_path, monkeypatch, lag):
+    """Gefunden im Dauertest: Stockt die Verbindung während einer Fahrt, springt das Bild. Der Nebenstream verlor die Spur und
+    übernahm die Lage des Hauptstreams, der den Sprung noch nicht kannte. Das Fenster war etwa eine halbe Sekunde scharf."""
+    monkeypatch.setattr(privacy_track.settings, "data_dir", tmp_path)
+    place = lambda i: 1500 if i < 60 else 1250 if i < 150 else 1620  # noqa: E731
+    _g, win = _view(1500, 500, 1.0, 0)
+    fmap = privacy_track.Map(5, privacy_track.zones_hash([win]))
+    main, sub = privacy_track.Tracker([win], fmap), privacy_track.Tracker([win], fmap, follower=True)
+    s = privacy.Shield([win], 5, track=True)
+    both, blurred = privacy.Combine(s.zones), 0
+    for i in range(240):
+        t = i / 15
+        g, _w = _view(place(max(0, i - lag)), 500, 1.0, t)  # der Hauptstream kommt um lag Bilder später an
+        polys = main.step(g, [], t=t)
+        s.publish(polys, main.blur_speed, main.state, H=main.H if polys is not None else None, img=main.gray)
+        g, truth = _view(place(i), 500, 1.0, t)
+        own = sub.step(g, [], t=t)
+        got, _speed = both.step(sub, own, *s.main_view(), t=t)
+        assert _covered(got, truth) > 0.97, f"Bild {i}: Fenster scharf"
+        blurred += got is None
+    assert blurred < 3 * (lag + 20)  # danach wieder nur das Fenster, nicht dauerhaft alles
+    assert got is not None and _err(got, truth) < 6
+
+
+def test_stills_are_checked_against_the_view_they_belong_to(tmp_path, monkeypatch):
+    """Ereignisbild und Vorschau sind oft neuer als die bekannte Lage. Fährt die Kamera, darf das Fenster nicht scharf sein."""
+    monkeypatch.setattr(privacy_track.settings, "data_dir", tmp_path)
+    g, win = _view(1500, 500, 1.0, 0)
+    s = privacy.Shield([win], 9, track=True)
+    s.publish([win], 0.0, "ok", img=g)
+    same = s.place(cv2.resize(g, (1280, 720)))
+    assert _err(same, win) < 3
+    panned, truth = _view(1580, 500, 1.0, 0)
+    assert _covered(s.place(panned), truth) > 0.97  # leicht weitergefahren: Zone wandert mit
+    assert s.place(_view(2300, 700, 1.0, 0)[0]) is None  # ganz woanders: alles weich
+    s.publish([win], 0.0, "ok", img=None)
+    assert s.place(g) is None  # ohne Vergleichsbild keine Aussage
+
+
+def test_people_stay_open_only_briefly_while_the_camera_moves():
+    s = privacy.Shield([WINDOW], 9)
+    s.people([(0.35, 0.25, 0.50, 0.95)], t=100)
+    assert s.openings(t=101) and not s.openings(t=101, hold=privacy.HOLD_MOVING)

@@ -87,7 +87,7 @@ export function HomePage() {
             <span><i className="bar" />{t("recorded")}</span>
             {([["person", t("People")], ["vehicle", t("Vehicles")], ["animal", t("Animals")]] as const).filter(([l]) => l === "person" || count(l) > 0).map(([l, n]) => <span key={l}><i className="dot" style={{ "--c": `var(--ev-${l})` } as React.CSSProperties} />{n} <b className="num" style={{ color: "var(--ink)", fontWeight: 600 }}>{count(l)}</b></span>)}
           </div>
-          {!!openEv?.length && <p className="small" style={{ textAlign: "center" }}><Link to="/search?open=1&when=week">{plural(openEv.length >= 200 ? 200 : openEv.length, "{n} event not yet acknowledged", "{n} events not yet acknowledged")}{openEv.length >= 200 ? "+" : ""}</Link></p>}
+          {!!openEv?.length && <p className="small" style={{ textAlign: "center" }}><Link to="/search?open=1&when=week">{plural(openEv.length, "{n} event not yet acknowledged", "{n} events not yet acknowledged", openEv.length >= 200 ? { n: "200+" } : undefined)}</Link></p>}
           {rows.length > 1 && <p className="muted small" style={{ textAlign: "center" }}>{t("From the outer ring inward: {names}.", { names: rows.slice(0, 8).map((c) => c.name).join(", ") })}{rows.length > 8 && ` ${t("You can find {n} more in Search.", { n: rows.length - 8 })}`}</p>}
         </div>}
       </div>}
