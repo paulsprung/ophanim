@@ -159,7 +159,7 @@ class CameraDetector(threading.Thread):
         self.want_motion = cam.detect_motion_events and events
         self.sensitivity = max(1, min(100, cam.motion_sensitivity))
         self.zones = [z for z in (cam.zones or []) if len(z.get("points", [])) >= 3 and z.get("mode") != "privacy"]
-        self.privacy = shield.zones if shield else []
+        self._mask_key = None
         self.w = 640
         # Kameras können jede Bildgröße behaupten, deshalb begrenzt.
         self.h = min(1280, max(160, int(round(640 * height / max(width, 1) / 2)) * 2))
@@ -177,6 +177,14 @@ class CameraDetector(threading.Thread):
         self._mask = self._build_mask()
         self._tick = 0
         self._room_seen = 0.0
+
+    @property
+    def privacy(self) -> list:
+        """Privatzonen, wie sie jetzt im Bild liegen. Fährt eine schwenkbare Kamera und die Lage ist gerade unklar,
+        gilt die zuletzt sichere Lage. Das betrifft nur, wer als im Raum gilt, weichgezeichnet wird dann ohnehin alles."""
+        if not self.shield:
+            return []
+        return self.shield.current() or self.shield.known()
 
     def _build_mask(self) -> np.ndarray | None:
         # Bewegung hinter einer Privatzone (Bäume, Autos draußen) zählt nicht, wie in einer Zone zum Ignorieren.
@@ -246,6 +254,11 @@ class CameraDetector(threading.Thread):
         cv2.accumulateWeighted(gf, self._bg, 0.06)
         thr = 34 - 0.24 * self.sensitivity  # 10 bis 34 Graustufen
         fg = (diff > thr).astype(np.uint8) * 255
+        if self.shield and self.shield.track:
+            # Die Privatzone wandert mit der Kamera, die Maske mit ihr.
+            key = tuple(round(v * 200) for z in self.privacy for p in z for v in p)
+            if key != self._mask_key:
+                self._mask_key, self._mask = key, self._build_mask()
         if self._mask is not None:
             fg = cv2.bitwise_and(fg, cv2.resize(self._mask, (fg.shape[1], fg.shape[0]), interpolation=cv2.INTER_NEAREST))
         fg = cv2.dilate(fg, None, iterations=2)
@@ -294,7 +307,8 @@ class CameraDetector(threading.Thread):
     def _free(self, dets, t: float) -> None:
         """Personen im Raum für das Weichzeichnen freigeben. Wer ganz in einer Privatzone liegt, ist draußen."""
         size = np.array([self.w, self.h, self.w, self.h], np.float32)
-        room = [b / size for label, _s, b in dets if label == "person" and privacy.in_room(b / size, self.privacy)]
+        zones = self.privacy
+        room = [b / size for label, _s, b in dets if label == "person" and privacy.in_room(b / size, zones)]
         if room:
             self._room_seen = t
             self.shield.people(room, t)
@@ -360,7 +374,7 @@ class CameraDetector(threading.Thread):
         if any(z.get("mode") == "ignore" and in_polygon(fx, fy, z["points"]) for z in self.zones):
             return None
         # Draußen hinter der Scheibe: kein Ereignis, keine Gesichtserkennung, keine Meldung.
-        if self.privacy and not privacy.in_room(box, self.privacy):
+        if self.shield and not privacy.in_room(box, self.privacy):
             return None
         include = [z for z in self.zones if z.get("mode") != "ignore"]
         if not include:

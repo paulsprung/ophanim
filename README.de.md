@@ -170,6 +170,9 @@ Drei Dinge solltest du beim Vergeben wissen:
   keine Gesichtserkennung). Die Regel: Wer im Raum steht, reicht unter den unteren Rand der Zone, wer draußen hinter der Scheibe ist,
   nicht. Das Original sieht nur die Server-KI, im Arbeitsspeicher. Die SD-Karte der Kamera nimmt ohne Weichzeichnen auf, deshalb zeigt
   und übernimmt Ophanim sie bei so einer Kamera nicht. Kostet etwa ein bis zwei CPU-Kerne je Kamera.
+- Bei Kameras, die schwenken oder zoomen, bleibt die Privatzone während der Fahrt am Fenster: Ophanim folgt dem Bild Bild für Bild
+  und findet die Zone nach einem Neustart über eine Karte mit Merkmalen des Raums wieder (gespeichert wird kein Bild). Verliert es
+  die Zone, wird das ganze Bild weichgezeichnet, bis es sie wiederfindet.
 - Alternativ schwärzt die Kamera Privatzonen selbst (immer schwarz, auch wenn jemand davor steht): Flächen in der Reolink-App zeichnen,
   in Ophanim ein- und ausschalten.
 - Das Protokoll hält fest, wer wann welche Kamera angesehen oder exportiert hat. Jeder Eintrag trägt eine Prüfsumme über sich und seinen
@@ -319,7 +322,7 @@ Zwei unabhängige Prüfungen des Codes haben vor der Veröffentlichung Lücken g
 
 - Durchsagen brauchen eine Kamera, deren RTSP-Dienst einen Rückkanal anbietet. Das ist bei Reolink je nach Modell und Firmware verschieden.
 - H.265 spielt nicht jeder Browser ab. Live wird dann auf dem Server umgerechnet (kostet CPU), in der Wiedergabe nimmst du SD.
-- Zonen der Server-KI sind Bildkoordinaten. Bei schwenkbaren Kameras passen sie nur in der Grundposition.
+- Überwachen- und Ignorieren-Zonen sind Bildkoordinaten. Bei schwenkbaren Kameras passen sie nur in der Grundposition. Privatzonen wandern mit.
 - Eine Privatzone lässt nur Personen durch, die die Server-KI erkennt. Ohne sie, oder solange sie jemanden übersieht, bleibt die Zone unscharf.
 
 ## Entwicklung

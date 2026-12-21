@@ -169,6 +169,9 @@ Three things to know when granting permissions:
   as outside (no event, no face recognition). The rule: someone in the room reaches below the lower edge of the zone, someone
   outside behind the glass does not. Only the server AI sees the original, in memory. The camera's SD card records without
   the blur, so Ophanim neither shows nor imports it for such a camera. Costs about one to two CPU cores per camera.
+- On cameras that pan or zoom, the privacy zone stays on the window while the camera moves: Ophanim follows the image frame by
+  frame and finds the zone again after a restart from a map of features of the room (no image is stored). If it loses the
+  zone, the whole image is blurred until it finds it again.
 - Alternatively the camera itself blacks out privacy zones (always black, also when someone stands in front): draw the areas
   in the Reolink app, turn them on and off in Ophanim.
 - The audit log records who viewed or exported which camera and when. Each entry carries a checksum over itself and its
@@ -321,7 +324,7 @@ Two independent code reviews found vulnerabilities before release. All known one
 
 - Talk needs a camera whose RTSP service offers a back channel. With Reolink this depends on model and firmware.
 - Not every browser plays H.265. Live view is then transcoded on the server (costs CPU), for playback use SD.
-- Server AI zones are image coordinates. On pan-tilt cameras they only fit in the home position.
+- Watch and ignore zones are image coordinates. On pan-tilt cameras they only fit in the home position. Privacy zones move along.
 - A privacy zone only lets people through who the server AI recognises. Without it, or while it misses someone, the zone stays blurred.
 
 ## Development

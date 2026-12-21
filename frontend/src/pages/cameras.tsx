@@ -1,7 +1,7 @@
 import { ChevronLeft, Plus, Trash2, VideoOff } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { api, apiPath, fBytes, isId, fDuration, fTime, fromLocalInput, labelName, toLocalInput, type CameraFull, type Group, type PeopleData, type Zone } from "../api";
+import { api, apiPath, fBytes, isId, fDuration, fTime, fromLocalInput, labelName, toLocalInput, type CamStatus, type CameraFull, type Group, type PeopleData, type Zone } from "../api";
 import { useApp } from "../app";
 import { t } from "../i18n";
 import { Img } from "../media";
@@ -317,7 +317,16 @@ const TRIGGERS = ["person", "vehicle", "animal", "motion"] as const;
 
 function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<void> }) {
   const admin = useApp().me.role === "admin";
-  const { f, set, dirty, reset } = useDraft({ detect_camera: cam.detect_camera, detect_server: cam.detect_server, detect_labels: cam.detect_labels, detect_motion_events: cam.detect_motion_events, detect_threshold: cam.detect_threshold, motion_sensitivity: cam.motion_sensitivity, zones: cam.zones, face_recognition: !!cam.face_recognition });
+  // Hat die Kamera geschwenkt, liegen die Privatzonen jetzt woanders im Bild. Der Editor zeigt sie dort, wo sie gerade sind,
+  // und gespeichert wird diese Lage. Das Bild von jetzt wird damit zum neuen Bezugsbild.
+  const view = cam.status?.privacy_view;
+  const zonesNow = useMemo(() => {
+    if (!view?.tracking || !view.zones) return cam.zones;
+    let i = 0;
+    return cam.zones.map((z) => (z.mode === "privacy" && z.points.length >= 3 && view.zones![i] ? { ...z, points: view.zones![i++].map(([x, y]) => [Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4] as [number, number]) } : z));
+    // Nur neu, wenn sich die gespeicherten Zonen ändern. Sonst würde eine Kamerafahrt mitten ins Bearbeiten springen.
+  }, [JSON.stringify(cam.zones)]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { f, set, dirty, reset } = useDraft({ detect_camera: cam.detect_camera, detect_server: cam.detect_server, detect_labels: cam.detect_labels, detect_motion_events: cam.detect_motion_events, detect_threshold: cam.detect_threshold, motion_sensitivity: cam.motion_sensitivity, zones: zonesNow, face_recognition: !!cam.face_recognition });
   const [busy, save] = useSave(cam, reload);
   const ctl = useControls(cam);
   const camAi = ctl.data?.filter((c) => c.group === "camera-ai") ?? [];
@@ -352,9 +361,9 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
         {cam.record_mode === "events" && nothingTriggers({ ...f, kind: cam.kind }) && <div className="note warn">{t("Nothing triggers an event here, so nothing is recorded. Turn on an AI and a trigger.")}</div>}
       </Section>
       {/* Privatzonen wirken auch ohne Server-KI, deshalb steht der Abschnitt immer da. */}
-      <Section title={t("Zones")} about={`${f.detect_server ? t("Watch: events only trigger here. Ignore: never here.") : t("Without server AI, only privacy zones apply.")} ${t("Privacy zone: blurred before anything is stored or shown.")} ${t("On PTZ cameras, zones apply only in the home position.")}`}>
+      <Section title={t("Zones")} about={`${f.detect_server ? t("Watch: events only trigger here. Ignore: never here.") : t("Without server AI, only privacy zones apply.")} ${t("Privacy zone: blurred before anything is stored or shown.")} ${cam.info?.ptz || cam.info?.zoom ? t("Watch and ignore zones apply only in the home position, privacy zones move with the camera.") : ""}`}>
         <ZoneEditor cam={cam} zones={f.zones} server={f.detect_server} onChange={(zones) => set({ ...f, zones })} />
-        {f.zones.some((z) => z.mode === "privacy") && <PrivacyNotes cam={cam} server={f.detect_server} camAi={cam.kind === "reolink" && f.detect_camera} />}
+        {f.zones.some((z) => z.mode === "privacy") && <PrivacyNotes cam={cam} server={f.detect_server} camAi={cam.kind === "reolink" && f.detect_camera} view={view} />}
       </Section>
       </fieldset>
       <SaveBar dirty={dirty} busy={busy} onReset={reset} />
@@ -363,10 +372,12 @@ function Detection({ cam, reload }: { cam: CameraFull; reload: () => Promise<voi
 }
 
 /** Was eine Privatzone kostet und wo das Original trotzdem noch liegt. Knapp, weil es neben dem Editor steht. */
-function PrivacyNotes({ cam, server, camAi }: { cam: CameraFull; server: boolean; camAi: boolean }) {
+function PrivacyNotes({ cam, server, camAi, view }: { cam: CameraFull; server: boolean; camAi: boolean; view?: CamStatus["privacy_view"] }) {
   return (
     <div className="stack" style={{ gap: 8, marginTop: 12 }}>
+      {view?.tracking && view.state === "searching" && <div className="note warn">{t("Ophanim is looking for the zone in the current image. Until it finds it, the whole image is blurred.")}</div>}
       <div className="note">
+        {view?.tracking && <span className="line">{t("The zone moves with the camera when it pans or zooms. If Ophanim loses it, the whole image is blurred until it finds it again.")}</span>}
         <span className="line">{t("People in the room in front of the zone become sharp once they reach below its lower edge. Whoever lies entirely inside the zone counts as outside: no event, no face recognition.")}</span>
         <span className="line">{t("Ophanim re-encodes this camera for it. That takes about one to two CPU cores, and the live view is about half a second behind.")}</span>
       </div>

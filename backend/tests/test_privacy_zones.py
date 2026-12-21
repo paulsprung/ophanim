@@ -182,3 +182,121 @@ def test_privacy_zone_via_api_and_sd_card_is_closed(boss):  # noqa: F811
         assert r.status_code == 409 and "privacy zone" in r.json()["detail"], path
     r = boss.post(f"/api/cameras/{cid}/sd/import", json={"start": t - 600, "end": t - 60})
     assert r.status_code == 409
+
+
+# ---------------------------------------------------------------- Schwenkbare Kameras: Die Zone bleibt am Fenster
+
+from ophanim.services import privacy_track  # noqa: E402
+
+_rng = np.random.default_rng(3)
+_WORLD = np.full((1100, 3000), 120, np.uint8)
+for _ in range(900):  # Raum: Racks, Kanten, Schilder
+    _x, _y, _w, _h = (int(v) for v in (_rng.integers(0, 3000), _rng.integers(0, 1100), _rng.integers(8, 90), _rng.integers(8, 90)))
+    cv2.rectangle(_WORLD, (_x, _y), (_x + _w, _y + _h), int(_rng.integers(0, 255)), -1)
+_WIN = (1300, 250, 1800, 600)  # Fenster in Weltkoordinaten
+
+
+def _view(cx, cy, zoom, t):
+    """Was eine Kamera mit 640 Pixel Breite sieht, die auf (cx, cy) zeigt. Hinter dem Fenster fahren Autos."""
+    img = _WORLD.copy()
+    out = img[_WIN[1]:_WIN[3], _WIN[0]:_WIN[2]]
+    out[:] = 200
+    for k in range(6):
+        cv2.circle(out, (int((t * 40 + k * 90) % 500), 100 + k * 40), 25, 30 + k * 30, -1)
+    w, h = 1280 / zoom, 720 / zoom
+    x0, y0 = cx - w / 2, cy - h / 2
+    m = np.array([[640 / w, 0, -x0 * 640 / w], [0, 360 / h, -y0 * 360 / h]])
+    win = [((_WIN[0] - x0) / w, (_WIN[1] - y0) / h), ((_WIN[2] - x0) / w, (_WIN[1] - y0) / h),
+           ((_WIN[2] - x0) / w, (_WIN[3] - y0) / h), ((_WIN[0] - x0) / w, (_WIN[3] - y0) / h)]
+    return cv2.warpAffine(img, m, (640, 360), flags=cv2.INTER_AREA), win
+
+
+def _err(polys, truth) -> float:
+    return float(np.abs(np.array(polys[0]) - np.array(truth)).max() * 640)
+
+
+def _tracker(tmp_path, monkeypatch, start=(1500, 500, 1.0)):
+    monkeypatch.setattr(privacy_track.settings, "data_dir", tmp_path)
+    g, win = _view(*start, 0)
+    fmap = privacy_track.Map(5, privacy_track.zones_hash([win]))
+    return privacy_track.Tracker([win], fmap), fmap
+
+
+def test_zone_follows_pan_and_zoom(tmp_path, monkeypatch):
+    tr, _ = _tracker(tmp_path, monkeypatch)
+    path, (cx, cy, z) = [], (1500, 500, 1.0)
+    path += [(cx, cy, z)] * 10
+    for _ in range(60):
+        cx += 9
+        path.append((cx, cy, z))
+    for _ in range(30):
+        z *= 1.012
+        path.append((cx, cy, z))
+    for _ in range(50):
+        cx, cy = cx - 14, cy + 2
+        path.append((cx, cy, z))
+    worst = 0.0
+    for i, p in enumerate(path):
+        g, win = _view(*p, i / 15)
+        polys = tr.step(g, [], t=i / 15)
+        assert polys is not None, f"Bild {i}: Zone verloren"
+        worst = max(worst, _err(polys, win))
+    assert worst < 4, worst  # Pixel bei 640 Breite
+
+
+def test_still_camera_does_not_drift_when_people_move(tmp_path, monkeypatch):
+    tr, _ = _tracker(tmp_path, monkeypatch)
+    for i in range(80):
+        g, win = _view(1500, 500, 1.0, i / 15)
+        x = 50 + i * 7  # jemand läuft dicht vor der Kamera durchs Bild, ohne erkannt zu werden
+        cv2.rectangle(g, (x, 40), (x + 220, 360), 60, -1)
+        cv2.rectangle(g, (x + 30, 80), (x + 80, 200), 200, -1)
+        polys = tr.step(g, [], t=i / 15)
+        assert polys is not None and _err(polys, win) < 1.5
+
+
+def test_light_switch_keeps_the_zone(tmp_path, monkeypatch):
+    """Infrarot an, Licht aus: Das Bild sieht plötzlich anders aus, die Kamera hat sich aber nicht bewegt."""
+    tr, _ = _tracker(tmp_path, monkeypatch)
+    for i in range(80):
+        g, win = _view(1500, 500, 1.0, i / 15)
+        if i >= 40:
+            g = cv2.equalizeHist(255 - g)
+        polys = tr.step(g, [], t=i / 15)
+        assert polys is not None and _err(polys, win) < 1.5
+
+
+def test_found_again_after_restart_and_map_holds_no_image(tmp_path, monkeypatch):
+    tr, fmap = _tracker(tmp_path, monkeypatch)
+    g, _win = _view(1500, 500, 1.0, 0)
+    tr.step(g, [], t=0)
+    with np.load(fmap.path) as d:
+        assert set(d.files) == {"zhash", "pts", "desc", "sets"}  # nur Merkmale, kein Bild
+    # Ophanim war aus, jemand hat die Kamera gedreht und gezoomt.
+    again = privacy_track.Map(5, fmap.zhash)
+    assert again.load()
+    tr2 = privacy_track.Tracker(tr.zones, again)
+    g, win = _view(1720, 540, 1.25, 3)
+    polys = tr2.step(g, [], t=100)
+    assert polys is not None and _err(polys, win) < 10
+    # Andere Zonen: Die alte Karte gilt nicht mehr.
+    assert not privacy_track.Map(5, "anders").load()
+
+
+def test_unknown_position_blurs_everything_but_people():
+    s = privacy.Shield([WINDOW], 9, track=False)
+    raw = _frame()
+    person = (0.70, 0.30, 0.80, 0.95)
+    out = s.apply(raw.copy(), openings=[person], polys=None)
+    assert _detail(out, 0.05, 0.05, 0.25, 0.9) < _detail(raw, 0.05, 0.05, 0.25, 0.9) / 4  # ganzes Bild weich
+    assert np.array_equal(out[90:150, 230:250], raw[90:150, 230:250])  # die Person bleibt scharf
+
+
+def test_tracking_shield_without_fresh_position_blurs_everything(tmp_path, monkeypatch):
+    monkeypatch.setattr(privacy_track.settings, "data_dir", tmp_path)
+    s = privacy.Shield([WINDOW], 9, track=True)
+    assert s.current() is None and s.describe()["state"] == "searching"
+    s.publish([WINDOW], 0.0, "ok")
+    assert s.current() == [WINDOW]
+    s.publish([WINDOW], 0.0, "ok", t=time.time() - 10)  # Relay steht seit 10 s
+    assert s.current() is None and s.known() == [WINDOW]

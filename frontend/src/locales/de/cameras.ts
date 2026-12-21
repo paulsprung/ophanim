@@ -238,5 +238,8 @@ const de: Record<string, string> = {
   "Privacy zone {n}": "Privatzone {n}",
   "Privacy zone": "Privatzone",
   "This camera has a privacy zone. The SD card records it without the blur, so Ophanim does not show or import it.": "Diese Kamera hat eine Privatzone. Die SD-Karte nimmt sie ohne Weichzeichnen auf, deshalb zeigt und übernimmt Ophanim sie nicht.",
+  "Watch and ignore zones apply only in the home position, privacy zones move with the camera.": "Überwachen- und Ignorieren-Zonen gelten nur in der Grundposition, Privatzonen wandern mit der Kamera mit.",
+  "Ophanim is looking for the zone in the current image. Until it finds it, the whole image is blurred.": "Ophanim sucht die Zone gerade im aktuellen Bild. Bis es sie findet, ist das ganze Bild weichgezeichnet.",
+  "The zone moves with the camera when it pans or zooms. If Ophanim loses it, the whole image is blurred until it finds it again.": "Die Zone wandert beim Schwenken und Zoomen mit. Verliert Ophanim sie, wird das ganze Bild weichgezeichnet, bis es sie wiederfindet.",
 };
 export default de;

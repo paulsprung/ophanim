@@ -20,6 +20,8 @@ export interface CamStatus {
   online: boolean; link: { online: boolean; error: string } | null;
   recorders: { stream: string; state: string; error: string; last_segment: number; probe: { codec: string; width: number; height: number; fps: number } | null }[];
   detector: { state: string; fps: number; motion: number } | null;
+  /** Privatzonen: wo sie gerade im Bild liegen. Bei schwenkbaren Kameras wandern sie mit. zones null: Lage unklar, alles weich. */
+  privacy_view?: { tracking: boolean; state: "static" | "ok" | "moving" | "searching"; zones: [number, number][][] | null } | null;
 }
 export interface Zone { name: string; mode: "include" | "ignore" | "privacy"; points: [number, number][]; labels: string[]; dwell: number }
 export interface Sched { days: number[]; start: string; end: string }

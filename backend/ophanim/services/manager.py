@@ -135,11 +135,19 @@ class Manager:
                 self._detect_jobs[cam_id] = i18n.detached(self._start_detector(cam))
 
     def _shield(self, cam: Camera) -> bool:
+        from .privacy_track import remove_map
+
         zones = privacy.zones_of(cam) if cam.enabled else []
         if zones:
-            privacy.shields[cam.id] = privacy.Shield(zones)
+            # Kameras, die schwenken oder zoomen können, bekommen eine mitwandernde Zone. Weiß Ophanim es noch nicht
+            # (Reolink vor der ersten Verbindung), sicherheitshalber auch.
+            info = cam.info or {}
+            track = bool(info.get("ptz") or info.get("zoom")) or (cam.kind == "reolink" and "ptz" not in info)
+            privacy.shields[cam.id] = privacy.Shield(zones, cam.id, track)
         else:
             privacy.shields.pop(cam.id, None)
+            if cam.enabled:
+                remove_map(cam.id)
         return bool(zones)
 
     async def _stop_camera(self, cam_id: int) -> None:
@@ -156,6 +164,9 @@ class Manager:
     async def remove(self, cam_id: int) -> None:
         await self._stop_camera(cam_id)
         privacy.shields.pop(cam_id, None)
+        from .privacy_track import remove_map
+
+        remove_map(cam_id)
         if not settings.no_services:
             await self.go2rtc.remove(cam_id)
             if self.talk:
@@ -255,6 +266,7 @@ class Manager:
                           for r in self.recorders.get(cam_id, [])],
             "detector": {"state": d.state, "fps": round(d.fps, 1), "motion": round(d.motion_level, 4)} if d else None,
             "privacy": [r.status() for r in self.relays.get(cam_id, [])] or None,
+            "privacy_view": s.describe() if (s := privacy.shield(cam_id)) else None,
         }
 
     def status(self) -> dict[int, dict]:

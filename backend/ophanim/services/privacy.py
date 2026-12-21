@@ -74,14 +74,32 @@ def _overlap(a, b) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
 
-class Shield:
-    """Zonen und freigegebene Personen einer Kamera. Die Erkennung schreibt, Relays und Standbilder lesen."""
+_CURRENT = object()
 
-    def __init__(self, zones: list[list[tuple[float, float]]]):
-        self.zones = zones
+
+class Shield:
+    """Zonen und freigegebene Personen einer Kamera. Die Erkennung schreibt Personen, die Relays schreiben, wo die Zonen
+    gerade liegen, und Standbilder lesen beides.
+
+    zones liegen im Bezugsbild. Bei einer festen Kamera ist das immer das aktuelle Bild. Bei einer schwenkbaren folgt ein
+    Tracker (privacy_track.py) der Kamera, und current() sagt, wo die Zonen jetzt sind, oder None, wenn das unklar ist."""
+
+    def __init__(self, zones: list[list[tuple[float, float]]], cam_id: int = 0, track: bool = False):
+        self.zones, self.cam_id, self.track = zones, cam_id, track
+        self.map = None
+        if track:
+            from .privacy_track import Map, zones_hash
+
+            self.map = Map(cam_id, zones_hash(zones))
+            if not self.map.load():
+                self.map = Map(cam_id, zones_hash(zones))  # leer: das erste Bild wird zum Bezugsbild
         self._open: list[tuple[tuple[float, float, float, float], float]] = []
         self._lock = threading.Lock()
         self._masks: dict[tuple, tuple[np.ndarray, tuple[int, int, int, int]]] = {}
+        self._view: tuple[list | None, float, float, str] = (None, 0.0, 0.0, "searching")
+        self._known = zones
+
+    # ---------------- Personen
 
     def people(self, boxes, t: float | None = None) -> None:
         """Personen im Raum (normierte Rahmen). Ein neuer Rahmen ersetzt einen alten, der sich mit ihm überschneidet,
@@ -100,48 +118,88 @@ class Shield:
         with self._lock:
             return [b for b, s in self._open if t - s < HOLD]
 
-    def _zone_mask(self, w: int, h: int) -> tuple[np.ndarray, tuple[int, int, int, int]]:
-        key = (w, h)
-        if key not in self._masks:
-            m = np.zeros((h, w), np.uint8)
-            for z in self.zones:
-                cv2.fillPoly(m, [np.array([[round(x * w), round(y * h)] for x, y in z], np.int32)], 255)
-            # Etwas über den gezeichneten Rand hinaus, damit am Fensterrahmen kein scharfer Streifen bleibt.
-            m = cv2.dilate(m, None, iterations=max(1, w // 400))
-            if len(self._masks) > 8:
-                self._masks.clear()
-            ys, xs = np.nonzero(m)
-            rect = (int(xs.min()), int(ys.min()), int(xs.max()) + 1, int(ys.max()) + 1) if len(xs) else (0, 0, 0, 0)
-            self._masks[key] = (m, rect)
-        return self._masks[key]
+    # ---------------- Lage der Zonen
 
-    def mask(self, w: int, h: int, openings) -> tuple[np.ndarray, tuple[int, int, int, int]]:
-        """Maske in Bildgröße: 255 = weichzeichnen. Dazu das umschließende Rechteck, damit nur dort gerechnet wird."""
-        base, rect = self._zone_mask(w, h)
-        if not openings:
-            return base, rect
-        m = base.copy()
-        for x1, y1, x2, y2 in openings:
-            center = (round((x1 + x2) / 2 * w), round((y1 + y2) / 2 * h))
-            axes = (max(1, round((x2 - x1) / 2 * w * ELLIPSE)), max(1, round((y2 - y1) / 2 * h * ELLIPSE)))
-            cv2.ellipse(m, center, axes, 0, 0, 360, 0, -1)
+    def publish(self, polys, speed: float, state: str, t: float | None = None) -> None:
+        with self._lock:
+            self._view = (polys, speed, time.time() if t is None else t, state)
+            if polys is not None:
+                self._known = polys
+
+    def current(self) -> list | None:
+        """Wo die Zonen jetzt liegen. None: unklar, dann wird das ganze Bild weichgezeichnet."""
+        if not self.track:
+            return self.zones
+        with self._lock:
+            polys, _speed, t, _state = self._view
+        return polys if time.time() - t < 3 else None  # Relay steht: lieber alles weich
+
+    def known(self) -> list:
+        """Zuletzt sichere Lage. Nur für die Frage, ob jemand im Raum steht, nie fürs Weichzeichnen."""
+        with self._lock:
+            return self._known
+
+    def describe(self) -> dict:
+        with self._lock:
+            polys, _speed, t, state = self._view
+        if not self.track:
+            return {"tracking": False, "state": "static", "zones": self.zones}
+        fresh = time.time() - t < 3
+        return {"tracking": True, "state": state if fresh else "searching", "zones": polys if fresh else None}
+
+    # ---------------- Weichzeichnen
+
+    def mask(self, w: int, h: int, openings, polys, pad: float = 0.0) -> tuple[np.ndarray, tuple[int, int, int, int]]:
+        """Maske in Bildgröße: 255 = weichzeichnen, dazu das umschließende Rechteck. polys None: das ganze Bild."""
+        grow = max(1, w // 400) + round(pad)
+        key = (w, h, grow, None if polys is None else tuple(round(v * 2000) for z in polys for p in z for v in p), tuple(openings))
+        hit = self._masks.get(key)
+        if hit is not None:
+            return hit
+        if polys is None:
+            m, rect = np.full((h, w), 255, np.uint8), (0, 0, w, h)
+        else:
+            m = np.zeros((h, w), np.uint8)
+            pts = [np.round(np.array(z, np.float64) * (w, h)).astype(np.int32) for z in polys]
+            for p in pts:
+                cv2.fillPoly(m, [p], 255)
+                # Etwas über den gezeichneten Rand hinaus, damit am Fensterrahmen kein scharfer Streifen bleibt.
+                cv2.polylines(m, [p], True, 255, 2 * grow + 1)
+            allp = np.concatenate(pts)
+            x1, y1 = np.clip(allp.min(0) - grow - 1, 0, (w, h))
+            x2, y2 = np.clip(allp.max(0) + grow + 2, 0, (w, h))
+            rect = (int(x1), int(y1), int(x2), int(y2))
+        if openings:
+            m = m.copy()
+            for x1, y1, x2, y2 in openings:
+                center = (round((x1 + x2) / 2 * w), round((y1 + y2) / 2 * h))
+                axes = (max(1, round((x2 - x1) / 2 * w * ELLIPSE)), max(1, round((y2 - y1) / 2 * h * ELLIPSE)))
+                cv2.ellipse(m, center, axes, 0, 0, 360, 0, -1)
+        if len(self._masks) > 8:
+            self._masks.clear()
+        self._masks[key] = (m, rect)
         return m, rect
 
-    def apply(self, img: np.ndarray, openings=None) -> np.ndarray:
+    def apply(self, img: np.ndarray, openings=None, polys=_CURRENT) -> np.ndarray:
         """Zeichnet ein Bild (Graustufen oder BGR) an Ort und Stelle weich und gibt es zurück."""
         h, w = img.shape[:2]
-        m, rect = self.mask(w, h, self.openings() if openings is None else [_pad(b) for b in openings])
+        polys = self.current() if polys is _CURRENT else polys
+        opened = self.openings() if openings is None else [_pad(b) for b in openings]
+        m, rect = self.mask(w, h, opened, polys, 0 if polys is None or not self.track else w / 160)
         _blur(img, m, rect)
         return img
 
-    def apply_yuv(self, frame: np.ndarray, w: int, h: int, openings) -> None:
-        """Ein Bild im Format yuv420p (flach, w*h*3/2 Bytes) an Ort und Stelle weichzeichnen."""
+    def apply_yuv(self, frame: np.ndarray, w: int, h: int, openings, polys=_CURRENT, speed: float = 0.0) -> None:
+        """Ein Bild im Format yuv420p (flach, w*h*3/2 Bytes) an Ort und Stelle weichzeichnen.
+        speed: wie schnell die Kamera gerade fährt (Pixel pro Bild bei 640 Breite). Der Rand wächst damit mit."""
+        polys = self.current() if polys is _CURRENT else polys
         y = frame[:w * h].reshape(h, w)
         u = frame[w * h:w * h * 5 // 4].reshape(h // 2, w // 2)
         v = frame[w * h * 5 // 4:].reshape(h // 2, w // 2)
-        m, rect = self.mask(w, h, openings)
+        pad = speed * 0.5 * w / 640
+        m, rect = self.mask(w, h, openings, polys, pad)
         _blur(y, m, rect)
-        mc, rc = self.mask(w // 2, h // 2, openings)
+        mc, rc = self.mask(w // 2, h // 2, openings, polys, pad / 2)
         _blur(u, mc, rc)
         _blur(v, mc, rc)
 
@@ -212,6 +270,7 @@ class Relay(threading.Thread):
         super().__init__(daemon=True, name=f"privacy-{cam_id}-{quality}")
         self.cam_id, self.quality, self.src, self.dst, self.audio = cam_id, quality, src, dst, audio
         self.state, self.error, self.fps = "starting", "", 0.0
+        self.view = "static"  # bei schwenkbaren Kameras: searching, ok oder moving
         self.frame_ms: deque[float] = deque(maxlen=50)
         self._halt = threading.Event()
         self._procs: list[subprocess.Popen] = []
@@ -263,6 +322,13 @@ class Relay(threading.Thread):
         self._procs = [dec, enc]
         n = w * h * 3 // 2
         stamps: deque[float] = deque(maxlen=25)
+        first = shields.get(self.cam_id)
+        tracker = None
+        if first is not None and first.track:
+            from .privacy_track import SIZE, Tracker
+
+            tracker = Tracker(first.zones, first.map)
+            small = (SIZE, max(2, round(h * SIZE / w))) if w > SIZE else None
         try:
             while not self._halt.is_set():
                 buf = dec.stdout.read(n)
@@ -271,9 +337,17 @@ class Relay(threading.Thread):
                 t0 = time.perf_counter()
                 frame = np.frombuffer(buf, np.uint8).copy()
                 s = shields.get(self.cam_id)
-                if s is None:
-                    return  # Zone gerade entfernt: nichts Ungefiltertes mehr durchreichen, der Manager baut neu auf
-                s.apply_yuv(frame, w, h, s.openings())
+                if s is not first:
+                    return  # Zone geändert oder entfernt: nichts mehr durchreichen, der Manager baut neu auf
+                openings = s.openings()
+                if tracker:
+                    y = frame[:w * h].reshape(h, w)
+                    polys = tracker.step(cv2.resize(y, small, interpolation=cv2.INTER_AREA) if small else y, openings)
+                    s.publish(polys, tracker.speed, tracker.state)
+                    self.view = tracker.state
+                    s.apply_yuv(frame, w, h, openings, polys, tracker.speed)
+                else:
+                    s.apply_yuv(frame, w, h, openings, s.zones)
                 self.frame_ms.append((time.perf_counter() - t0) * 1000)
                 try:
                     enc.stdin.write(frame.data)
@@ -298,6 +372,6 @@ class Relay(threading.Thread):
 
     def status(self) -> dict:
         ms = self.frame_ms
-        return {"stream": self.quality, "state": self.state, "error": self.error, "fps": round(self.fps, 1),
+        return {"stream": self.quality, "state": self.state, "error": self.error, "fps": round(self.fps, 1), "view": self.view,
                 "frame_ms": round(sum(ms) / len(ms), 1) if ms else None}
 
